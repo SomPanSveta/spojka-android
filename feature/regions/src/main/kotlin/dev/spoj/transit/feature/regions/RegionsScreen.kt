@@ -2,6 +2,7 @@ package dev.spoj.transit.feature.regions
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -54,6 +55,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -165,6 +168,7 @@ fun RegionsScreen(
                 Text(
                     text = stringResource(R.string.regions_title),
                     style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.semantics { heading() },
                 )
             }
             Spacer(Modifier.height(8.dp))
@@ -193,6 +197,7 @@ fun RegionsScreen(
                 text = stringResource(R.string.regions_available_section),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.semantics { heading() },
             )
         }
 
@@ -285,6 +290,14 @@ private fun RegionCard(
                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
             } else {
                 MaterialTheme.colorScheme.surface
+            },
+        ),
+        border = BorderStroke(
+            width = if (card.isActive) 1.5.dp else 1.dp,
+            color = if (card.isActive) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outlineVariant
             },
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),

@@ -1,5 +1,6 @@
 package dev.spoj.transit.feature.departures
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -51,6 +53,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -217,7 +222,9 @@ fun DeparturesBoardContent(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .clickable { showStopSwitcher = !showStopSwitcher },
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clickable(role = Role.Button) { showStopSwitcher = !showStopSwitcher },
+                        verticalArrangement = Arrangement.Center,
                     ) {
                         Text(
                             text = state.selectedStopGroup?.primaryStop?.stopName
@@ -225,6 +232,7 @@ fun DeparturesBoardContent(
                             style = MaterialTheme.typography.headlineSmall,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.semantics { heading() },
                         )
                         val platformSummary = state.selectedStopGroup?.platforms
                             ?.takeIf { it.size > 1 }
@@ -263,7 +271,10 @@ fun DeparturesBoardContent(
                         )
                     }
                     IconButton(onClick = onRefresh, enabled = state.selectedStopGroup != null) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null)
+                        Icon(
+                            Icons.Rounded.Refresh,
+                            contentDescription = stringResource(R.string.dep_refresh_cd),
+                        )
                     }
                 }
 
@@ -308,15 +319,17 @@ fun DeparturesBoardContent(
                                 Surface(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable {
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .clickable(role = Role.Button) {
                                             showStopSwitcher = false
                                             onSelectStopGroup(group)
                                         },
                                     shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                 ) {
                                     Text(
                                         text = group.primaryStop.stopName,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
                                         style = MaterialTheme.typography.bodyMedium,
                                     )
                                 }
@@ -457,9 +470,12 @@ private fun DepartureRowCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .defaultMinSize(minHeight = 56.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) {},
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
         Row(

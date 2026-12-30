@@ -56,12 +56,16 @@ object TransportModeStyles {
         val parsedBg = parseHexColorOrNull(routeColorHex)
         if (parsedBg == null) return base
 
-        val parsedFg = parseHexColorOrNull(routeTextColorHex)
-            ?: if (parsedBg.luminance() > 0.45f) Color(0xFF111111) else Color.White
+        val preferredFg = parseHexColorOrNull(routeTextColorHex)
+        val accessibleFg = ContrastUtils.accessibleOnColor(
+            background = parsedBg,
+            preferred = preferredFg,
+            minRatio = ContrastUtils.WCAG_AA_NORMAL_TEXT,
+        )
 
         return base.copy(
             badgeColor = parsedBg,
-            onBadgeColor = parsedFg,
+            onBadgeColor = accessibleFg,
         )
     }
 

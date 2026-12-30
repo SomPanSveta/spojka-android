@@ -13,6 +13,7 @@
     <string name="dep_filter_reset">Zrušit filtry</string>
     <string name="dep_favorite_add">Přidat do oblíbených</string>
     <string name="dep_favorite_remove">Odebrat z oblíbených</string>
+    <string name="dep_refresh_cd">Obnovit odjezdy</string>
     <string name="dep_empty_no_region_title">Žádný aktivní region</string>
     <string name="dep_empty_no_region_body">Stáhněte si datový balíček regionu v sekci Regiony pro zobrazení odjezdů.</string>
     <string name="dep_empty_no_departures_title">Žádné nejbližší odjezdy</string>

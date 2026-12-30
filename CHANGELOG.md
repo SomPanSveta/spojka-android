@@ -5,6 +5,18 @@ All notable changes to **Spoj** (`dev.spoj.transit`) will be documented in this 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.3] - 2026-12-30
+
+### Improved (Accessibility & Visual Visibility — WCAG 2.1 AA)
+- **Guaranteed WCAG 2.1 AA Contrast Engine (`ContrastUtils`, `SpojTheme`, `TransportModeStyles`, `SpojComponents`):**
+  - Added exact W3C WCAG 2.1 luminance & contrast-ratio helpers (`ContrastUtils`) and automated unit tests (`ContrastAndAccessibilityTest`) verifying every Light, Dark, and AMOLED color token (`>= 4.5:1` text, `>= 3.0:1` UI borders/outlines), every transport mode badge, and arbitrary GTFS `route_color`/`route_text_color` pairs.
+  - Strengthened Light, Dark, and AMOLED background/surface separation (`#EEF2F7` vs `#FFFFFF`, deeper `onSurfaceVariant` & `outline`) and added crisp `1.dp` `outlineVariant` borders across cards, badges, inputs, and map sheets for superior outdoor legibility.
+  - Fixed Dark/AMOLED contrast bugs in `VehicleSourceBadge`, `MapLiveStatusPill`, `LiveVehicleCurrentStopPill`, canceled-trip indicators, and tight-transfer warning banners (`#EF6C00` 3.3:1 → `#B45309` 5.0:1).
+- **48dp Minimum Touch Targets & Complete TalkBack Semantics (`:feature:search`, `:feature:departures`, `:feature:map`, `:feature:regions`):**
+  - Fixed all unlabeled `IconButton`s (`HomeSearchScreen` clear/expand/close buttons and `DeparturesScreen` refresh button) with localized SK/CS `contentDescription`s.
+  - Enlarged all undersized interactive touch targets (`28dp`–`34dp` → `>= 48dp × 48dp`) across `HomeSearchScreen`, `ConnectionDetailScreen`, `DeparturesScreen`, and `MapBottomSheets`.
+  - Added `semantics { heading() }` to screen/section titles, `semantics(mergeDescendants = true)` + `Role.Button` to composite departure/result/favorite cards, `stateDescription` to expandable sections, and `LiveRegionMode.Polite` to alerts, live vehicle banners, and reminder feedback.
+
 ## [0.4.2] - 2026-12-30
 
 ### Fixed & Improved

@@ -1,6 +1,7 @@
 package dev.spoj.transit.feature.search
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -86,6 +88,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -413,6 +418,7 @@ private fun HomeQuickStartContent(
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
             ) {
                 Column(
@@ -467,7 +473,7 @@ private fun HomeQuickStartContent(
                                         ) {
                                             Icon(
                                                 Icons.Rounded.Close,
-                                                contentDescription = null,
+                                                contentDescription = stringResource(R.string.action_clear),
                                                 modifier = Modifier.size(18.dp),
                                             )
                                         }
@@ -546,7 +552,7 @@ private fun HomeQuickStartContent(
                                         ) {
                                             Icon(
                                                 Icons.Rounded.Close,
-                                                contentDescription = null,
+                                                contentDescription = stringResource(R.string.action_clear),
                                                 modifier = Modifier.size(18.dp),
                                             )
                                         }
@@ -855,6 +861,7 @@ private fun HomeQuickStartContent(
                     text = stringResource(R.string.home_pinned_routes_title),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.semantics { heading() },
                 )
             }
             items(
@@ -876,15 +883,21 @@ private fun HomeQuickStartContent(
                     text = stringResource(R.string.home_favorites_title),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.semantics { heading() },
                 )
             }
             items(state.favoriteCards, key = { "fav_${it.favorite.stopId}" }) { card ->
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onOpenStopDepartures(card.favorite.regionId, card.favorite.stopId) },
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clickable(role = Role.Button) {
+                            onOpenStopDepartures(card.favorite.regionId, card.favorite.stopId)
+                        }
+                        .semantics(mergeDescendants = true) {},
                     shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 ) {
                     Column(
                         modifier = Modifier
@@ -923,6 +936,7 @@ private fun HomeQuickStartContent(
                 text = stringResource(R.string.home_nearby_title),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.semantics { heading() },
             )
         }
         if (state.nearbyStops.isEmpty()) {
@@ -938,9 +952,14 @@ private fun HomeQuickStartContent(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onOpenStopDepartures(activeRegionId, nearby.stop.stopId) },
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clickable(role = Role.Button) {
+                            onOpenStopDepartures(activeRegionId, nearby.stop.stopId)
+                        }
+                        .semantics(mergeDescendants = true) {},
                     shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 ) {
                     Column(
                         modifier = Modifier
@@ -994,15 +1013,19 @@ private fun HomeQuickStartContent(
                     text = stringResource(R.string.home_history_title),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.semantics { heading() },
                 )
             }
             items(state.searchHistory.take(6), key = { "hist_${it.id}" }) { entry ->
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onRepeatHistory(entry) },
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clickable(role = Role.Button) { onRepeatHistory(entry) }
+                        .semantics(mergeDescendants = true) {},
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1052,15 +1075,17 @@ private fun PinnedRouteCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .defaultMinSize(minHeight = 52.dp)
+            .clickable(role = Role.Button, onClick = onClick),
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -1079,13 +1104,13 @@ private fun PinnedRouteCard(
             )
             IconButton(
                 onClick = onRemove,
-                modifier = Modifier.size(32.dp),
+                modifier = Modifier.size(48.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = stringResource(R.string.pinned_route_remove_cd),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(18.dp),
                 )
             }
         }
@@ -1229,7 +1254,8 @@ private fun InlinePlaceSuggestionsPanel(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         tonalElevation = 1.dp,
     ) {
         Column(
@@ -1255,7 +1281,8 @@ private fun InlinePlaceSuggestionsPanel(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable {
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clickable(role = Role.Button) {
                                     val place = if (group.platforms.size > 1) {
                                         RoutePlace.StationGroupPlace(
                                             stationName = group.primaryStop.stopName,
@@ -1274,7 +1301,7 @@ private fun InlinePlaceSuggestionsPanel(
                                     }
                                     onSelectPlace(place)
                                 }
-                                .padding(horizontal = 6.dp, vertical = 8.dp),
+                                .padding(horizontal = 6.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
@@ -1303,12 +1330,15 @@ private fun InlinePlaceSuggestionsPanel(
                             if (group.platforms.size > 1) {
                                 IconButton(
                                     onClick = { onToggleStopGroup(group.primaryStop.stopId) },
-                                    modifier = Modifier.size(28.dp),
+                                    modifier = Modifier.size(48.dp),
                                 ) {
                                     Icon(
                                         imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
+                                        contentDescription = stringResource(
+                                            if (isExpanded) dev.spoj.transit.core.ui.R.string.alerts_collapse
+                                            else dev.spoj.transit.core.ui.R.string.alerts_expand
+                                        ),
+                                        modifier = Modifier.size(20.dp),
                                     )
                                 }
                             }
@@ -1364,7 +1394,8 @@ private fun InlinePlaceSuggestionsPanel(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable {
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clickable(role = Role.Button) {
                                 onSelectPlace(
                                     RoutePlace.CoordinatePlace(
                                         lat = address.lat,
@@ -1443,11 +1474,11 @@ private fun InlinePlaceSuggestionsPanel(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
                         Icon(
                             Icons.Rounded.Close,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
+                            contentDescription = stringResource(R.string.action_close),
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
@@ -1467,17 +1498,21 @@ private fun ShortcutCard(
     modifier: Modifier = Modifier,
 ) {
     Card(
-        modifier = modifier.combinedClickable(
-            onClick = onClick,
-            onLongClick = onEdit,
-        ),
+        modifier = modifier
+            .defaultMinSize(minHeight = 56.dp)
+            .combinedClickable(
+                role = Role.Button,
+                onClick = onClick,
+                onLongClick = onEdit,
+            ),
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(start = 12.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
@@ -1492,11 +1527,11 @@ private fun ShortcutCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            IconButton(onClick = onEdit, modifier = Modifier.size(28.dp)) {
+            IconButton(onClick = onEdit, modifier = Modifier.size(48.dp)) {
                 Icon(
                     Icons.Rounded.Edit,
                     contentDescription = stringResource(R.string.shortcut_edit_cd),
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(18.dp),
                 )
             }
         }

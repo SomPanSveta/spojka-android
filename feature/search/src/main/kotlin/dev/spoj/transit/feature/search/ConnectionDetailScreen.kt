@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -61,6 +62,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -76,6 +83,7 @@ import dev.spoj.transit.core.routing.TransferRisk
 import dev.spoj.transit.core.ui.components.DelayBadge
 import dev.spoj.transit.core.ui.components.LineBadge
 import dev.spoj.transit.core.ui.components.VehicleAttributeRow
+import dev.spoj.transit.core.ui.theme.ContrastUtils
 import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.abs
@@ -118,7 +126,9 @@ fun ConnectionDetailScreen(
                 Text(
                     text = stringResource(R.string.detail_title),
                     style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { heading() },
                 )
                 IconButton(onClick = { shareItinerary(context, itinerary, summaryLocale) }) {
                     Icon(Icons.Rounded.Share, contentDescription = stringResource(R.string.detail_share))
@@ -314,7 +324,8 @@ private fun DepartureReminderCard(
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(
             modifier = Modifier
@@ -357,6 +368,7 @@ private fun DepartureReminderCard(
                     text = feedbackText,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
         }
@@ -368,7 +380,8 @@ private fun WalkLegCard(leg: ItineraryLeg.WalkLeg) {
     val mins = ((leg.durationSec + 30) / 60).coerceAtLeast(1)
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(
             modifier = Modifier
@@ -403,9 +416,10 @@ private fun TransferLegCard(
     onNavigateToStop: (lat: Double, lon: Double, stopName: String) -> Unit,
 ) {
     val waitMin = ((leg.waitDurationSec + 30) / 60).coerceAtLeast(0)
+    val surfaceColor = MaterialTheme.colorScheme.surface
     val riskColor = when (leg.transferRisk) {
-        TransferRisk.MISSED -> Color(0xFFD32F2F)
-        TransferRisk.TIGHT -> Color(0xFFEF6C00)
+        TransferRisk.MISSED -> ContrastUtils.errorForeground(surfaceColor)
+        TransferRisk.TIGHT -> ContrastUtils.warningForeground(surfaceColor)
         TransferRisk.SAFE -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val navLat = if (leg.toLat > 1.0 && leg.toLon > 1.0) leg.toLat else leg.fromLat
@@ -415,12 +429,13 @@ private fun TransferLegCard(
 
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -454,13 +469,13 @@ private fun TransferLegCard(
             if (hasValidCoords) {
                 IconButton(
                     onClick = { onNavigateToStop(navLat, navLon, navName) },
-                    modifier = Modifier.size(34.dp),
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Directions,
                         contentDescription = stringResource(R.string.detail_navigate_stop_cd),
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(22.dp),
                     )
                 }
             }
@@ -479,6 +494,7 @@ private fun TransitLegCard(
     Card(
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
         Column(
@@ -518,14 +534,15 @@ private fun TransitLegCard(
             }
 
             if (leg.realtimeStatus == RealtimeTripStatus.CANCELED) {
+                val canceledColor = ContrastUtils.errorForeground(MaterialTheme.colorScheme.surface)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = Color(0xFFD32F2F), modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = canceledColor, modifier = Modifier.size(16.dp))
                     Text(
                         text = stringResource(R.string.results_canceled),
-                        color = Color(0xFFD32F2F),
+                        color = canceledColor,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                     )
@@ -544,13 +561,20 @@ private fun TransitLegCard(
                 },
             )
 
-            // Expandable intermediate stops
+            // Expandable intermediate stops (48dp accessible touch target)
             if (leg.intermediateStops.isNotEmpty()) {
+                val expandState = stringResource(
+                    if (expanded) dev.spoj.transit.core.ui.R.string.alerts_collapse
+                    else dev.spoj.transit.core.ui.R.string.alerts_expand
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable(onClick = onToggleExpanded)
-                        .padding(vertical = 4.dp),
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(role = Role.Button, onClick = onToggleExpanded)
+                        .semantics(mergeDescendants = true) { stateDescription = expandState }
+                        .padding(horizontal = 4.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -619,15 +643,26 @@ private fun LiveVehicleCurrentStopPill(info: LiveVehicleStopInfo) {
         delayMin < 0 -> stringResource(R.string.detail_vehicle_at_stop_early, info.stopName, abs(delayMin))
         else -> stringResource(R.string.detail_vehicle_at_stop_on_time, info.stopName)
     }
-    val accent = when {
-        delayMin != null && delayMin > 0 -> Color(0xFFD84315)
-        else -> Color(0xFF2E7D32)
+    val surface = MaterialTheme.colorScheme.surface
+    val isLate = delayMin != null && delayMin > 0
+    val accent = if (isLate) {
+        ContrastUtils.warningForeground(surface)
+    } else {
+        ContrastUtils.liveGreenForeground(surface)
+    }
+    val pillBg = if (isLate) {
+        if (ContrastUtils.isDarkSurface(surface)) Color(0xFF3E2414) else Color(0xFFFFF3E0)
+    } else {
+        ContrastUtils.liveGreenContainer(surface)
     }
 
     Surface(
+        modifier = Modifier.semantics(mergeDescendants = true) {
+            liveRegion = LiveRegionMode.Polite
+        },
         shape = RoundedCornerShape(999.dp),
-        color = accent.copy(alpha = 0.12f),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.40f)),
+        color = pillBg,
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -687,13 +722,13 @@ private fun StopEndpointRow(
         if (onNavigateClick != null) {
             IconButton(
                 onClick = onNavigateClick,
-                modifier = Modifier.size(32.dp),
+                modifier = Modifier.size(48.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Directions,
                     contentDescription = stringResource(R.string.detail_navigate_stop_cd),
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }

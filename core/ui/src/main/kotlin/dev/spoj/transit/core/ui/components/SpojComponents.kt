@@ -52,6 +52,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,6 +66,7 @@ import dev.spoj.transit.core.model.RouteType
 import dev.spoj.transit.core.model.ServiceAlert
 import dev.spoj.transit.core.model.VehiclePositionSource
 import dev.spoj.transit.core.ui.R
+import dev.spoj.transit.core.ui.theme.ContrastUtils
 import dev.spoj.transit.core.ui.theme.TransportModeStyles
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -82,11 +89,18 @@ fun LineBadge(
         routeColorHex = routeColorHex,
         routeTextColorHex = routeTextColorHex,
     )
+    val modeLabel = stringResource(style.labelRes)
+    val needsBorder = ContrastUtils.contrastRatio(style.badgeColor, MaterialTheme.colorScheme.surface) < 2.2
     Surface(
-        modifier = modifier.defaultMinSize(minWidth = 42.dp, minHeight = 28.dp),
+        modifier = modifier
+            .defaultMinSize(minWidth = 44.dp, minHeight = 30.dp)
+            .semantics(mergeDescendants = true) {
+                contentDescription = "$modeLabel $routeShortName"
+            },
         shape = RoundedCornerShape(8.dp),
         color = style.badgeColor,
         contentColor = style.onBadgeColor,
+        border = if (needsBorder) BorderStroke(1.dp, MaterialTheme.colorScheme.outline) else null,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -96,7 +110,7 @@ fun LineBadge(
             if (showModeIcon) {
                 Icon(
                     imageVector = style.icon,
-                    contentDescription = stringResource(style.labelRes),
+                    contentDescription = null,
                     modifier = Modifier.size(14.dp),
                 )
                 Spacer(Modifier.width(4.dp))
@@ -113,11 +127,11 @@ fun LineBadge(
 }
 
 /**
- * High-contrast delay indicator pill:
- *  - Green "Načas" / "Včas" when live and within +-60s
- *  - Orange-red "+X min" when late
- *  - Blue "-X min" when early
- *  - Muted "Plán" / "JŘ" when scheduled-only
+ * High-contrast WCAG 2.1 AA delay indicator pill:
+ *  - Deep green "Načas" / "Včas" when live and within +-60s (>= 7.9:1)
+ *  - Deep crimson "+X min" when late (>= 5.6:1)
+ *  - Deep blue "-X min" when early (>= 8.6:1)
+ *  - Outlined "Plán" / "JŘ" when scheduled-only
  */
 @Composable
 fun DelayBadge(
@@ -125,27 +139,28 @@ fun DelayBadge(
     isRealtime: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val (bg, fg, label) = if (!isRealtime || delaySeconds == null) {
+    val isScheduledOnly = !isRealtime || delaySeconds == null
+    val (bg, fg, label) = if (isScheduledOnly) {
         Triple(
             MaterialTheme.colorScheme.surfaceVariant,
             MaterialTheme.colorScheme.onSurfaceVariant,
             stringResource(R.string.delay_scheduled),
         )
     } else {
-        val delayMin = (delaySeconds / 60.0).roundToInt()
+        val delayMin = (delaySeconds!! / 60.0).roundToInt()
         when {
             delayMin > 0 -> Triple(
-                Color(0xFFD84315),
+                Color(0xFFC62828),
                 Color.White,
                 stringResource(R.string.delay_late_min, delayMin),
             )
             delayMin < 0 -> Triple(
-                Color(0xFF1565C0),
+                Color(0xFF0D47A1),
                 Color.White,
                 stringResource(R.string.delay_early_min, abs(delayMin)),
             )
             else -> Triple(
-                Color(0xFF2E7D32),
+                Color(0xFF1B5E20),
                 Color.White,
                 stringResource(R.string.delay_on_time),
             )
@@ -157,12 +172,13 @@ fun DelayBadge(
         shape = RoundedCornerShape(6.dp),
         color = bg,
         contentColor = fg,
+        border = if (isScheduledOnly) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
     ) {
         Text(
             text = label,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
             style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Bold,
             maxLines = 1,
         )
     }
@@ -242,34 +258,39 @@ fun VehicleSourceBadge(
         label = "pulse_alpha",
     )
 
+    val surface = MaterialTheme.colorScheme.surface
+    val liveFg = ContrastUtils.liveGreenForeground(surface)
+    val liveBg = ContrastUtils.liveGreenContainer(surface)
+
     Surface(
-        modifier = modifier,
+        modifier = modifier.semantics(mergeDescendants = true) {},
         shape = RoundedCornerShape(999.dp),
-        color = if (isLive) Color(0xFF1B5E20).copy(alpha = 0.14f) else Color.Transparent,
+        color = if (isLive) liveBg else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
         border = if (isLive) {
-            BorderStroke(1.dp, Color(0xFF2E7D32).copy(alpha = 0.45f))
+            BorderStroke(1.dp, liveFg.copy(alpha = 0.55f))
         } else {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
         },
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Box(
                 modifier = Modifier
                     .size(8.dp)
-                    .alpha(if (isLive) pulseAlpha else 0.7f)
+                    .alpha(if (isLive) pulseAlpha else 0.85f)
                     .clip(CircleShape)
-                    .background(if (isLive) Color(0xFF2E7D32) else MaterialTheme.colorScheme.outline)
+                    .background(if (isLive) liveFg else MaterialTheme.colorScheme.onSurfaceVariant)
             )
             Text(
                 text = stringResource(
                     if (isLive) R.string.vehicle_source_live_gps else R.string.vehicle_source_estimated
                 ),
                 style = MaterialTheme.typography.labelMedium,
-                color = if (isLive) Color(0xFF2E7D32) else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.SemiBold,
+                color = if (isLive) liveFg else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -299,20 +320,30 @@ fun ServiceAlertBanner(
     } else {
         MaterialTheme.colorScheme.onTertiaryContainer
     }
+    val expandStateDesc = stringResource(
+        if (expanded) R.string.alerts_collapse else R.string.alerts_expand
+    )
 
     Card(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Polite },
         colors = CardDefaults.cardColors(
             containerColor = containerColor,
             contentColor = contentColor,
         ),
+        border = BorderStroke(1.dp, contentColor.copy(alpha = 0.35f)),
         shape = RoundedCornerShape(14.dp),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { expanded = !expanded }
+                    .defaultMinSize(minHeight = 48.dp)
+                    .clickable(role = Role.Button) { expanded = !expanded }
+                    .semantics(mergeDescendants = true) {
+                        stateDescription = expandStateDesc
+                    }
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -329,13 +360,12 @@ fun ServiceAlertBanner(
                         stringResource(R.string.alerts_banner_title_many, alerts.size)
                     },
                     style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f),
                 )
                 Icon(
                     imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = stringResource(
-                        if (expanded) R.string.alerts_collapse else R.string.alerts_expand
-                    ),
+                    contentDescription = null,
                 )
             }
 

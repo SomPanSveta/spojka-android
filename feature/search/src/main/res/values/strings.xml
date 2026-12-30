@@ -115,4 +115,5 @@
     <string name="companion_alert_body">Linka %1$s prichádza na zastávku %2$s o %3$d min.</string>
     <string name="action_back">Späť</string>
     <string name="action_close">Zavrieť</string>
+    <string name="action_clear">Vyčistiť pole</string>
 </resources>

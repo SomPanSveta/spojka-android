@@ -1,5 +1,6 @@
 package dev.spoj.transit.feature.search
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -39,6 +41,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -51,6 +56,7 @@ import dev.spoj.transit.core.ui.components.EmptyStateCard
 import dev.spoj.transit.core.ui.components.LineBadge
 import dev.spoj.transit.core.ui.components.ServiceAlertBanner
 import dev.spoj.transit.core.ui.components.SkeletonList
+import dev.spoj.transit.core.ui.theme.ContrastUtils
 import dev.spoj.transit.core.ui.theme.TransportModeStyles
 
 @Composable
@@ -78,6 +84,7 @@ fun ConnectionResultsScreen(
                     Text(
                         text = stringResource(R.string.results_title),
                         style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.semantics { heading() },
                     )
                     state.query?.let { q ->
                         Text(
@@ -198,9 +205,12 @@ private fun ItineraryResultCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .defaultMinSize(minHeight = 48.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) {},
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
     ) {
         Column(
@@ -300,12 +310,12 @@ private fun ItineraryResultCard(
                 }
             }
 
-            // At-risk / missed transfer or canceled banner
+            // At-risk / missed transfer or canceled banner (WCAG AA >= 5.0:1)
             if (itinerary.hasCanceledLeg || worstRisk != TransferRisk.SAFE) {
                 val isCritical = itinerary.hasCanceledLeg || worstRisk == TransferRisk.MISSED
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = if (isCritical) Color(0xFFD32F2F) else Color(0xFFEF6C00),
+                    color = if (isCritical) Color(0xFFC62828) else ContrastUtils.warningBannerBackground(),
                     contentColor = Color.White,
                 ) {
                     Row(

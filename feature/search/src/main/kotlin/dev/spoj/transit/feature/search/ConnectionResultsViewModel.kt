@@ -123,6 +123,30 @@ class ConnectionResultsViewModel(
         }
     }
 
+    fun loadEarlier() {
+        val q = _uiState.value.query ?: return
+        val baseSec = _uiState.value.itineraries.firstOrNull()?.departureTimeSec ?: q.departureTimeSec
+        val targetSec = baseSec - 30 * 60
+        val nextQuery = if (targetSec < 0) {
+            q.copy(serviceDate = q.serviceDate.minusDays(1), departureTimeSec = targetSec + 86_400, isArriveBy = false)
+        } else {
+            q.copy(departureTimeSec = targetSec, isArriveBy = false)
+        }
+        search(nextQuery)
+    }
+
+    fun loadLater() {
+        val q = _uiState.value.query ?: return
+        val lastDep = _uiState.value.itineraries.lastOrNull()?.departureTimeSec
+        val targetSec = if (lastDep != null) lastDep + 60 else q.departureTimeSec + 30 * 60
+        val nextQuery = if (targetSec >= 86_400) {
+            q.copy(serviceDate = q.serviceDate.plusDays(1), departureTimeSec = targetSec - 86_400, isArriveBy = false)
+        } else {
+            q.copy(departureTimeSec = targetSec, isArriveBy = false)
+        }
+        search(nextQuery)
+    }
+
     fun selectItinerary(itinerary: Itinerary) {
         _uiState.update { it.copy(selectedItinerary = itinerary) }
     }

@@ -94,6 +94,7 @@ class HomeSearchViewModel(
 
     private var favoritesJob: Job? = null
     private var historyJob: Job? = null
+    private var userClearedOrigin: Boolean = false
 
     init {
         viewModelScope.launch {
@@ -164,6 +165,7 @@ class HomeSearchViewModel(
     }
 
     fun prefillOrigin(place: RoutePlace) {
+        userClearedOrigin = false
         _uiState.update {
             it.copy(
                 origin = place,
@@ -173,7 +175,19 @@ class HomeSearchViewModel(
         }
     }
 
+    fun selectOriginAndSearchIfReady(place: RoutePlace): RouteQuery? {
+        userClearedOrigin = false
+        _uiState.update {
+            it.copy(
+                origin = place,
+                useMyLocationAsOrigin = false,
+            )
+        }
+        return if (_uiState.value.destination != null) launchSearch() else null
+    }
+
     fun clearOrigin() {
+        userClearedOrigin = true
         _uiState.update {
             it.copy(
                 origin = null,
@@ -189,6 +203,11 @@ class HomeSearchViewModel(
                 activeRouteQuery = null,
             )
         }
+    }
+
+    fun selectDestinationAndSearch(place: RoutePlace): RouteQuery? {
+        _uiState.update { it.copy(destination = place) }
+        return if (_uiState.value.canSearch) launchSearch() else null
     }
 
     fun clearDestination() {
@@ -491,11 +510,18 @@ class HomeSearchViewModel(
                     nextDepartures = toSnippets(deps, vehicles, nowSec),
                 )
             }
-            _uiState.update {
-                it.copy(
+            _uiState.update { current ->
+                val shouldAutoFillGpsOrigin = current.origin == null && !userClearedOrigin
+                current.copy(
                     currentLocation = loc,
                     nearbyStops = cards,
                     isLoadingNearby = false,
+                    origin = if (shouldAutoFillGpsOrigin) {
+                        RoutePlace.CoordinatePlace(loc.lat, loc.lon, label = null)
+                    } else {
+                        current.origin
+                    },
+                    useMyLocationAsOrigin = if (shouldAutoFillGpsOrigin) true else current.useMyLocationAsOrigin,
                 )
             }
         }

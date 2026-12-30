@@ -63,6 +63,9 @@
     <string name="results_risk_tight">Tesný prestup</string>
     <string name="results_risk_missed">Ohrozený / zmeškaný prestup</string>
     <string name="results_canceled">Zrušený spoj</string>
+    <string name="results_earlier">← Skoršie</string>
+    <string name="results_later">Neskoršie →</string>
+    <string name="quick_suggestions_title">Rýchly výber</string>
 
     <!-- Connection Detail & Trip Companion -->
     <string name="detail_title">Detail spojenia</string>

@@ -156,6 +156,8 @@ fun HomeSearchScreen(
                     homeViewModel.clearActiveRouteQuery()
                 },
                 onSelectItinerary = resultsViewModel::selectItinerary,
+                onLoadEarlier = resultsViewModel::loadEarlier,
+                onLoadLater = resultsViewModel::loadLater,
                 modifier = modifier,
             )
         }
@@ -164,8 +166,8 @@ fun HomeSearchScreen(
             HomeQuickStartContent(
                 state = homeState,
                 placeSearchViewModel = placeSearchViewModel,
-                onSelectInlineOrigin = homeViewModel::prefillOrigin,
-                onSelectInlineDestination = homeViewModel::prefillDestination,
+                onSelectInlineOrigin = { homeViewModel.selectOriginAndSearchIfReady(it) },
+                onSelectInlineDestination = { homeViewModel.selectDestinationAndSearch(it) },
                 onClearOrigin = homeViewModel::clearOrigin,
                 onClearDestination = homeViewModel::clearDestination,
                 onSwap = homeViewModel::swapOriginAndDestination,
@@ -590,6 +592,42 @@ private fun HomeQuickStartContent(
                     }
 
                     // Inline live suggestions right below Odkiaľ / Kam (zero modal bottom sheet!)
+                    val quickPlaces = remember(state.favoriteCards, state.nearbyStops) {
+                        val list = mutableListOf<Pair<String, RoutePlace>>()
+                        val seenIds = mutableSetOf<String>()
+                        state.favoriteCards.take(4).forEach { fav ->
+                            val f = fav.favorite
+                            if (seenIds.add(f.stopId)) {
+                                list.add(
+                                    f.stopName to RoutePlace.StopPlace(
+                                        stopId = f.stopId,
+                                        stopName = f.stopName,
+                                        lat = f.lat,
+                                        lon = f.lon,
+                                    )
+                                )
+                            }
+                        }
+                        state.nearbyStops.take(4).forEach { nb ->
+                            val s = nb.stop
+                            if (seenIds.add(s.stopId)) {
+                                list.add(
+                                    s.stopName to RoutePlace.StopPlace(
+                                        stopId = s.stopId,
+                                        stopName = s.stopName,
+                                        lat = s.lat,
+                                        lon = s.lon,
+                                    )
+                                )
+                            }
+                        }
+                        list.take(6)
+                    }
+
+                    val showQuickIdleSuggestions = activeInlineField != null &&
+                        searchState.query.trim().isEmpty() &&
+                        quickPlaces.isNotEmpty()
+
                     val hasInlineSuggestions = activeInlineField != null && (
                         searchState.isSearching ||
                             searchState.stopGroups.isNotEmpty() ||
@@ -597,7 +635,45 @@ private fun HomeQuickStartContent(
                             searchState.matchingRoutes.isNotEmpty() ||
                             searchState.query.trim().length >= 2
                         )
-                    if (hasInlineSuggestions) {
+
+                    if (showQuickIdleSuggestions) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.quick_suggestions_title),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 4.dp),
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    quickPlaces.forEach { (label, place) ->
+                                        AssistChip(
+                                            onClick = { handleInlinePlacePicked(place) },
+                                            label = {
+                                                Text(
+                                                    text = label,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else if (hasInlineSuggestions) {
                         InlinePlaceSuggestionsPanel(
                             searchState = searchState,
                             onSelectPlace = ::handleInlinePlacePicked,

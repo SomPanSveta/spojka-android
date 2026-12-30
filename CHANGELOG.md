@@ -5,6 +5,15 @@ All notable changes to **Spoj** (`dev.spoj.transit`) will be documented in this 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-30
+
+### Improved
+- **Minimal-step connection search (`HomeSearchViewModel`, `HomeSearchScreen`, `ConnectionResultsScreen`):**
+  - Automatically pre-fills `Odkiaľ` with GPS (`Moja poloha`) on startup when location is available so most searches only require entering `Kam`.
+  - Instantly launches connection search as soon as `Kam` (or `Odkiaľ` when `Kam` is already set) is selected — eliminating the extra tap on `Hľadať spojenie`.
+  - Shows 1-tap quick suggestions (Favorite & Nearby stops) immediately when focusing `Odkiaľ` or `Kam` before typing a single character.
+  - Added 1-tap `← Skoršie` / `Neskoršie →` (`← Dřívější` / `Pozdější →`) buttons directly in Connection Results to browse adjacent departures without returning to Home.
+
 ## [0.2.5] - 2026-12-30
 
 ### Fixed

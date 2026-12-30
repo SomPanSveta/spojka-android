@@ -693,17 +693,27 @@ private fun VehicleTimelineRow(
         }
 
         Column(horizontalAlignment = Alignment.End) {
+            val estimatedText = GtfsTime.formatToDisplayTime(stopEta.estimatedDepartureSec)
+            val scheduledText = GtfsTime.formatToDisplayTime(stopEta.scheduledDepartureSec)
             Text(
-                text = GtfsTime.formatToDisplayTime(stopEta.estimatedDepartureSec),
+                text = estimatedText,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = if (stopEta.isNextStop) FontWeight.Bold else FontWeight.SemiBold,
-                color = if (stopEta.isNextStop) lineColor else MaterialTheme.colorScheme.onSurface,
+                color = if (stopEta.isNextStop) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
             )
-            if (hasDelay && stopEta.estimatedDepartureSec != stopEta.scheduledDepartureSec) {
+            if (hasDelay && estimatedText != scheduledText) {
                 Text(
-                    text = GtfsTime.formatToDisplayTime(stopEta.scheduledDepartureSec),
+                    text = scheduledText,
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (stopEta.isNextStop) {
+                        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                 )
             }
         }

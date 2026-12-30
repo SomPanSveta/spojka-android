@@ -5,6 +5,11 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.7] - 2026-12-30
+
+### Fixed
+- **High-Contrast Next-Stop Time in Vehicle Timeline (`MapBottomSheets`):** Replaced the low-contrast badge `lineColor` on the highlighted next-stop departure time with `MaterialTheme.colorScheme.onPrimaryContainer` for crisp readability in both dark and light modes, and suppressed duplicate minute-identical scheduled timestamps (e.g. `22:29` / `22:29` when delay is under 30 seconds).
+
 ## [0.12.6] - 2026-12-30
 
 ### Fixed

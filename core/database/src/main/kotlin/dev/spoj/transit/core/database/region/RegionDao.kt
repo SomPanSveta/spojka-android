@@ -57,6 +57,24 @@ data class TripTimelineStop(
     val lat: Double,
     val lon: Double,
     val wheelchairBoarding: Int,
+    val zoneId: String? = null,
+)
+
+/**
+ * Result of finding the previous (`direction < 0`) or next (`direction > 0`) scheduled trip
+ * on the same route connecting the boarding stop (or sibling platform) to the alighting stop.
+ */
+data class AdjacentLegTripMatch(
+    val tripId: String,
+    val boardStopSequence: Int,
+    val alightStopSequence: Int,
+    val departureSec: Int,
+    val arrivalSec: Int,
+    val headsign: String,
+    val shapeId: String?,
+    val wheelchairAccessible: Boolean,
+    val bikesAllowed: Boolean,
+    val timelineSlice: List<TripTimelineStop>,
 )
 
 data class RouteDirectionInfo(
@@ -537,7 +555,8 @@ class RegionDao(
     fun getTripTimeline(tripId: String): List<TripTimelineStop> {
         val sql = """
             SELECT st.stop_sequence, st.stop_id, s.stop_name, s.platform_code,
-                   st.arrival_sec, st.departure_sec, s.stop_lat, s.stop_lon, s.wheelchair_boarding
+                   st.arrival_sec, st.departure_sec, s.stop_lat, s.stop_lon, s.wheelchair_boarding,
+                   s.zone_id
             FROM stop_times st
             JOIN stops s ON s.stop_id = st.stop_id
             WHERE st.trip_id = ?
@@ -557,11 +576,163 @@ class RegionDao(
                             lat = cursor.getDouble(6),
                             lon = cursor.getDouble(7),
                             wheelchairBoarding = cursor.getInt(8),
+                            zoneId = cursor.getString(9),
                         )
                     )
                 }
             }
         }
+    }
+
+    /**
+     * Finds the immediately previous (`direction < 0`) or next (`direction > 0`) trip on [routeId]
+     * connecting [fromStopId] to [toStopId] (also matching sibling platforms of the same
+     * `parent_station` so platform changes on trains/hubs work seamlessly).
+     */
+    fun findAdjacentTripForLeg(
+        routeId: String,
+        fromStopId: String,
+        toStopId: String,
+        serviceDate: LocalDate,
+        currentScheduledDepartureSec: Int,
+        currentTripId: String,
+        direction: Int,
+    ): AdjacentLegTripMatch? {
+        if (direction == 0 || routeId.isBlank() || fromStopId.isBlank() || toStopId.isBlank()) return null
+
+        val fromStopIds = expandSiblingPlatformIds(fromStopId)
+        val toStopIds = expandSiblingPlatformIds(toStopId)
+
+        val todayServices = getActiveServiceIds(GtfsDate.toInt(serviceDate))
+        val yesterdayServices = if (currentScheduledDepartureSec < 5 * GtfsTime.SECONDS_PER_HOUR) {
+            getActiveServiceIds(GtfsDate.toInt(serviceDate.minusDays(1)))
+        } else {
+            emptySet()
+        }
+
+        data class RawCandidate(
+            val tripId: String,
+            val boardSeq: Int,
+            val alightSeq: Int,
+            val depSec: Int,
+            val arrSec: Int,
+            val headsign: String,
+            val shapeId: String?,
+            val wheelchair: Boolean,
+            val bikes: Boolean,
+            val timeOffsetSec: Int,
+        )
+
+        fun queryServiceSet(services: Set<String>, timeOffsetSec: Int): RawCandidate? {
+            if (services.isEmpty()) return null
+            val shiftedCurrentSec = currentScheduledDepartureSec - timeOffsetSec
+            val svcList = services.toList()
+            val fromPh = fromStopIds.joinToString(",") { "?" }
+            val toPh = toStopIds.joinToString(",") { "?" }
+            val svcPh = svcList.joinToString(",") { "?" }
+            val cmpOp = if (direction > 0) ">" else "<"
+            val orderDir = if (direction > 0) "ASC" else "DESC"
+            val extraNightFilter = if (timeOffsetSec < 0) " AND st1.departure_sec >= ${GtfsTime.SECONDS_PER_DAY}" else ""
+
+            val sql = """
+                SELECT t.trip_id, st1.stop_sequence, st2.stop_sequence,
+                       st1.departure_sec, st2.arrival_sec,
+                       COALESCE(t.trip_headsign, ''), t.shape_id,
+                       t.wheelchair_accessible, t.bikes_allowed
+                FROM trips t
+                JOIN stop_times st1 ON st1.trip_id = t.trip_id
+                  AND st1.stop_id IN ($fromPh)
+                  AND st1.pickup_type != 1
+                JOIN stop_times st2 ON st2.trip_id = t.trip_id
+                  AND st2.stop_id IN ($toPh)
+                  AND st2.drop_off_type != 1
+                WHERE t.route_id = ?
+                  AND t.service_id IN ($svcPh)
+                  AND st1.stop_sequence < st2.stop_sequence
+                  $extraNightFilter
+                  AND (st1.departure_sec $cmpOp ? OR (st1.departure_sec = ? AND t.trip_id $cmpOp ?))
+                ORDER BY st1.departure_sec $orderDir, st2.arrival_sec $orderDir, t.trip_id $orderDir
+                LIMIT 1
+            """.trimIndent()
+
+            val args = buildList<String>(fromStopIds.size + toStopIds.size + svcList.size + 4) {
+                addAll(fromStopIds)
+                addAll(toStopIds)
+                add(routeId)
+                addAll(svcList)
+                add(shiftedCurrentSec.toString())
+                add(shiftedCurrentSec.toString())
+                add(currentTripId)
+            }.toTypedArray()
+
+            return db.rawQuery(sql, args).use { c ->
+                if (c.moveToNext()) {
+                    RawCandidate(
+                        tripId = c.getString(0).orEmpty(),
+                        boardSeq = c.getInt(1),
+                        alightSeq = c.getInt(2),
+                        depSec = c.getInt(3) + timeOffsetSec,
+                        arrSec = c.getInt(4) + timeOffsetSec,
+                        headsign = c.getString(5).orEmpty(),
+                        shapeId = c.getString(6),
+                        wheelchair = c.getInt(7) == 1,
+                        bikes = c.getInt(8) == 1,
+                        timeOffsetSec = timeOffsetSec,
+                    )
+                } else {
+                    null
+                }
+            }
+        }
+
+        val candidates = listOfNotNull(
+            queryServiceSet(todayServices, 0),
+            queryServiceSet(yesterdayServices, -GtfsTime.SECONDS_PER_DAY),
+        )
+        val best = if (direction > 0) {
+            candidates.minWithOrNull(compareBy<RawCandidate> { it.depSec }.thenBy { it.arrSec })
+        } else {
+            candidates.maxWithOrNull(compareBy<RawCandidate> { it.depSec }.thenBy { it.arrSec })
+        } ?: return null
+
+        val fullTimeline = getTripTimeline(best.tripId)
+        val slice = fullTimeline
+            .filter { it.stopSequence in best.boardSeq..best.alightSeq }
+            .map { stop ->
+                if (best.timeOffsetSec == 0) {
+                    stop
+                } else {
+                    stop.copy(
+                        arrivalSec = stop.arrivalSec + best.timeOffsetSec,
+                        departureSec = stop.departureSec + best.timeOffsetSec,
+                    )
+                }
+            }
+        if (slice.size < 2) return null
+
+        return AdjacentLegTripMatch(
+            tripId = best.tripId,
+            boardStopSequence = best.boardSeq,
+            alightStopSequence = best.alightSeq,
+            departureSec = best.depSec,
+            arrivalSec = best.arrSec,
+            headsign = best.headsign.ifBlank { slice.last().stopName },
+            shapeId = best.shapeId,
+            wheelchairAccessible = best.wheelchair,
+            bikesAllowed = best.bikes,
+            timelineSlice = slice,
+        )
+    }
+
+    private fun expandSiblingPlatformIds(stopId: String): List<String> {
+        val stop = getStopById(stopId) ?: return listOf(stopId)
+        val parentId = when {
+            stop.locationType == 1 -> stop.stopId
+            !stop.parentStation.isNullOrBlank() -> stop.parentStation
+            else -> null
+        } ?: return listOf(stopId)
+        val kids = getChildStops(parentId).map { it.stopId }
+        return if (kids.isEmpty()) listOf(stopId) else (listOf(stopId) + kids).distinct()
     }
 
     fun getActiveServiceIds(yyyymmdd: Int): Set<String> {

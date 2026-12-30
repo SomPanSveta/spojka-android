@@ -7,6 +7,7 @@ import dev.spoj.transit.core.model.VehiclePosition
 import dev.spoj.transit.core.model.VehiclePositionSource
 import dev.spoj.transit.core.routing.Itinerary
 import dev.spoj.transit.core.routing.ItineraryLeg
+import dev.spoj.transit.core.routing.ItineraryLegShifter
 import dev.spoj.transit.core.routing.RealtimeItineraryOverlay
 import dev.spoj.transit.core.routing.RouteQuery
 import dev.spoj.transit.core.routing.RoutingResult
@@ -18,6 +19,17 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+
+enum class LegShiftDirection {
+    EARLIER,
+    LATER,
+}
+
+data class LegShiftNotice(
+    val legIndex: Int,
+    val routeShortName: String,
+    val direction: LegShiftDirection,
+)
 
 data class ConnectionResultsUiState(
     val query: RouteQuery? = null,
@@ -31,6 +43,8 @@ data class ConnectionResultsUiState(
     val computeTimeMs: Long? = null,
     val errorMessage: String? = null,
     val selectedItinerary: Itinerary? = null,
+    val shiftingLegIndex: Int? = null,
+    val legShiftNotice: LegShiftNotice? = null,
     val isRoutePinned: Boolean = false,
     val liveVehicleStopsByTripId: Map<String, LiveVehicleStopInfo> = emptyMap(),
 )
@@ -47,6 +61,7 @@ class ConnectionResultsViewModel(
     private var laterJob: Job? = null
     private var pinnedObserveJob: Job? = null
     private var liveStopsJob: Job? = null
+    private var shiftLegJob: Job? = null
 
     private var earliestAnchorDate: LocalDate? = null
     private var earliestAnchorSec: Int = 0
@@ -298,13 +313,104 @@ class ConnectionResultsViewModel(
     }
 
     fun selectItinerary(itinerary: Itinerary) {
-        _uiState.update { it.copy(selectedItinerary = itinerary, liveVehicleStopsByTripId = emptyMap()) }
+        shiftLegJob?.cancel()
+        _uiState.update {
+            it.copy(
+                selectedItinerary = itinerary,
+                shiftingLegIndex = null,
+                legShiftNotice = null,
+                liveVehicleStopsByTripId = emptyMap(),
+            )
+        }
         refreshLiveVehicleStops()
     }
 
     fun clearSelectedItinerary() {
         liveStopsJob?.cancel()
-        _uiState.update { it.copy(selectedItinerary = null, liveVehicleStopsByTripId = emptyMap()) }
+        shiftLegJob?.cancel()
+        _uiState.update {
+            it.copy(
+                selectedItinerary = null,
+                shiftingLegIndex = null,
+                legShiftNotice = null,
+                liveVehicleStopsByTripId = emptyMap(),
+            )
+        }
+    }
+
+    fun clearLegShiftNotice() {
+        _uiState.update { it.copy(legShiftNotice = null) }
+    }
+
+    /**
+     * Independently shifts a single transit leg inside the selected itinerary to the previous
+     * (`direction < 0`) or next (`direction > 0`) departure of that same line, leaving all other
+     * legs untouched while recalculating transfer wait times, transfer risks, and total duration.
+     */
+    fun shiftTransitLeg(legIndex: Int, direction: Int) {
+        if (direction == 0) return
+        val state = _uiState.value
+        val query = state.query ?: return
+        val itinerary = state.selectedItinerary ?: return
+        val targetLeg = itinerary.legs.getOrNull(legIndex) as? ItineraryLeg.TransitLeg ?: return
+        if (state.shiftingLegIndex != null) return
+
+        val effectiveDate = parseServiceDate(itinerary.serviceDateIso) ?: query.serviceDate
+
+        shiftLegJob?.cancel()
+        shiftLegJob = viewModelScope.launch {
+            _uiState.update { it.copy(shiftingLegIndex = legIndex, legShiftNotice = null) }
+
+            val replacement = repository.findAdjacentTransitLeg(
+                regionId = query.regionId,
+                serviceDate = effectiveDate,
+                leg = targetLeg,
+                direction = direction,
+            )
+
+            if (replacement == null) {
+                _uiState.update { current ->
+                    current.copy(
+                        shiftingLegIndex = null,
+                        legShiftNotice = LegShiftNotice(
+                            legIndex = legIndex,
+                            routeShortName = targetLeg.routeShortName,
+                            direction = if (direction < 0) LegShiftDirection.EARLIER else LegShiftDirection.LATER,
+                        ),
+                    )
+                }
+                return@launch
+            }
+
+            // Recalculate itinerary immediately so the swipe feels instant
+            val shiftedBase = ItineraryLegShifter.replaceTransitLeg(
+                itinerary = itinerary,
+                legIndex = legIndex,
+                replacementLeg = replacement,
+                minTransferTimeSec = query.preferences.minTransferTimeSec,
+            )
+
+            _uiState.update { current ->
+                current.copy(
+                    selectedItinerary = shiftedBase,
+                    shiftingLegIndex = null,
+                    legShiftNotice = null,
+                )
+            }
+
+            // Overlay live delay for the newly chosen trip (if currently tracked) and refresh vehicle banner
+            val overlaid = applyRealtimeToBatch(query, listOf(shiftedBase)).firstOrNull()
+            if (overlaid != null && overlaid != shiftedBase) {
+                _uiState.update { current ->
+                    if (current.selectedItinerary == shiftedBase) {
+                        current.copy(selectedItinerary = overlaid)
+                    } else {
+                        current
+                    }
+                }
+            }
+            refreshLiveVehicleStops()
+        }
     }
 
     fun refreshLiveVehicleStops() {

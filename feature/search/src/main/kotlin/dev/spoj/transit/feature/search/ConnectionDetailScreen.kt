@@ -4,9 +4,12 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.CalendarContract
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +30,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Directions
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -35,12 +40,14 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.StopCircle
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.TransferWithinAStation
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -52,6 +59,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,7 +68,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -97,6 +108,9 @@ fun ConnectionDetailScreen(
     onShowOnFullMap: (Itinerary) -> Unit,
     smsTickets: List<SmsTicketOption> = emptyList(),
     liveVehicleStops: Map<String, LiveVehicleStopInfo> = emptyMap(),
+    shiftingLegIndex: Int? = null,
+    legShiftNotice: LegShiftNotice? = null,
+    onShiftTransitLeg: (legIndex: Int, direction: Int) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -123,13 +137,23 @@ fun ConnectionDetailScreen(
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.action_back))
                 }
-                Text(
-                    text = stringResource(R.string.detail_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier
-                        .weight(1f)
-                        .semantics { heading() },
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.detail_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    val totalMin = ((itinerary.totalDurationSec + 30) / 60).coerceAtLeast(1)
+                    Text(
+                        text = "${GtfsTime.formatToDisplayTime(itinerary.departureTimeSec)} → " +
+                            "${GtfsTime.formatToDisplayTime(itinerary.arrivalTimeSec)} • " +
+                            stringResource(R.string.results_duration_min, totalMin),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 IconButton(onClick = { shareItinerary(context, itinerary, summaryLocale) }) {
                     Icon(Icons.Rounded.Share, contentDescription = stringResource(R.string.detail_share))
                 }
@@ -245,6 +269,7 @@ fun ConnectionDetailScreen(
             }
 
             // Step-by-step legs
+            val hasTransfers = itinerary.transitLegs.size > 1
             itemsIndexed(itinerary.legs, key = { idx, _ -> "leg_$idx" }) { idx, leg ->
                 when (leg) {
                     is ItineraryLeg.WalkLeg -> WalkLegCard(leg)
@@ -254,17 +279,28 @@ fun ConnectionDetailScreen(
                             openExternalMapsForStop(context, lat, lon, name)
                         },
                     )
-                    is ItineraryLeg.TransitLeg -> TransitLegCard(
-                        leg = leg,
-                        liveVehicleStop = liveVehicleStops[leg.tripId],
-                        expanded = expandedIntermediates[idx] == true,
-                        onToggleExpanded = {
-                            expandedIntermediates[idx] = !(expandedIntermediates[idx] == true)
-                        },
-                        onNavigateToStop = { lat, lon, name ->
-                            openExternalMapsForStop(context, lat, lon, name)
-                        },
-                    )
+                    is ItineraryLeg.TransitLeg -> {
+                        val isDirectSameStopTransfer = idx > 0 &&
+                            itinerary.legs[idx - 1] is ItineraryLeg.TransitLeg
+                        val noticeForThisLeg = legShiftNotice?.takeIf { it.legIndex == idx }
+                        TransitLegCard(
+                            leg = leg,
+                            liveVehicleStop = liveVehicleStops[leg.tripId],
+                            expanded = expandedIntermediates[idx] == true,
+                            isShifting = shiftingLegIndex == idx,
+                            showSwipeHint = hasTransfers,
+                            showSameStopTransferBanner = isDirectSameStopTransfer && leg.transferMarginSec != null,
+                            shiftNotice = noticeForThisLeg,
+                            onShiftEarlier = { onShiftTransitLeg(idx, -1) },
+                            onShiftLater = { onShiftTransitLeg(idx, +1) },
+                            onToggleExpanded = {
+                                expandedIntermediates[idx] = !(expandedIntermediates[idx] == true)
+                            },
+                            onNavigateToStop = { lat, lon, name ->
+                                openExternalMapsForStop(context, lat, lon, name)
+                            },
+                        )
+                    }
                 }
             }
 
@@ -488,21 +524,172 @@ private fun TransitLegCard(
     leg: ItineraryLeg.TransitLeg,
     liveVehicleStop: LiveVehicleStopInfo?,
     expanded: Boolean,
+    isShifting: Boolean,
+    showSwipeHint: Boolean,
+    showSameStopTransferBanner: Boolean,
+    shiftNotice: LegShiftNotice?,
+    onShiftEarlier: () -> Unit,
+    onShiftLater: () -> Unit,
     onToggleExpanded: () -> Unit,
     onNavigateToStop: (lat: Double, lon: Double, stopName: String) -> Unit,
 ) {
-    Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    val density = LocalDensity.current
+    val swipeThresholdPx = with(density) { 56.dp.toPx() }
+    val maxVisualDragPx = with(density) { 64.dp.toPx() }
+    var rawDragOffsetPx by remember(leg.tripId) { mutableFloatStateOf(0f) }
+    val animatedOffsetPx by animateFloatAsState(
+        targetValue = rawDragOffsetPx,
+        animationSpec = spring(stiffness = 500f, dampingRatio = 0.8f),
+        label = "transit_leg_swipe_offset",
+    )
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        // Same-stop transfer banner when two TransitLegs connect directly without a TransferLeg card
+        if (showSameStopTransferBanner) {
+            val marginSec = leg.transferMarginSec ?: 0
+            val marginMin = if (marginSec >= 0) (marginSec + 30) / 60 else (marginSec - 30) / 60
+            val surfaceColor = MaterialTheme.colorScheme.surface
+            val statusColor = when (leg.transferRisk) {
+                TransferRisk.MISSED -> ContrastUtils.errorForeground(surfaceColor)
+                TransferRisk.TIGHT -> ContrastUtils.warningForeground(surfaceColor)
+                TransferRisk.SAFE -> MaterialTheme.colorScheme.onSurfaceVariant
+            }
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(
+                    width = if (leg.transferRisk != TransferRisk.SAFE) 1.5.dp else 1.dp,
+                    color = if (leg.transferRisk != TransferRisk.SAFE) statusColor else MaterialTheme.colorScheme.outlineVariant,
+                ),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = if (leg.transferRisk == TransferRisk.MISSED) {
+                            Icons.Rounded.WarningAmber
+                        } else {
+                            Icons.Rounded.TransferWithinAStation
+                        },
+                        contentDescription = null,
+                        tint = statusColor,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = if (marginSec < 0 || leg.transferRisk == TransferRisk.MISSED) {
+                            stringResource(R.string.detail_same_stop_transfer_missed, marginMin)
+                        } else {
+                            stringResource(R.string.detail_same_stop_transfer, marginMin)
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = if (leg.transferRisk != TransferRisk.SAFE) FontWeight.Bold else FontWeight.SemiBold,
+                        color = statusColor,
+                    )
+                }
+            }
+        }
+
+        Box(modifier = Modifier.fillMaxWidth()) {
+            // Subtle directional peek background visible while dragging left or right
+            if (animatedOffsetPx != 0f) {
+                val pullingRightForEarlier = animatedOffsetPx > 0f
+                Surface(
+                    modifier = Modifier.matchParentSize(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = if (pullingRightForEarlier) {
+                            Arrangement.Start
+                        } else {
+                            Arrangement.End
+                        },
+                    ) {
+                        if (pullingRightForEarlier) {
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronLeft,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = stringResource(R.string.detail_leg_prev),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        } else {
+                            Text(
+                                text = stringResource(R.string.detail_leg_next),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                    }
+                }
+            }
+
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { translationX = animatedOffsetPx }
+                    .pointerInput(leg.tripId, isShifting) {
+                        if (isShifting) return@pointerInput
+                        var cumulativeDrag = 0f
+                        detectHorizontalDragGestures(
+                            onDragStart = { cumulativeDrag = 0f },
+                            onHorizontalDrag = { change, dragAmount ->
+                                change.consume()
+                                cumulativeDrag += dragAmount
+                                rawDragOffsetPx = (cumulativeDrag * 0.55f).coerceIn(-maxVisualDragPx, maxVisualDragPx)
+                            },
+                            onDragCancel = {
+                                rawDragOffsetPx = 0f
+                                cumulativeDrag = 0f
+                            },
+                            onDragEnd = {
+                                val delta = cumulativeDrag
+                                rawDragOffsetPx = 0f
+                                cumulativeDrag = 0f
+                                when {
+                                    delta >= swipeThresholdPx -> onShiftEarlier()
+                                    delta <= -swipeThresholdPx -> onShiftLater()
+                                }
+                            },
+                        )
+                    },
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -630,6 +817,120 @@ private fun TransitLegCard(
                     null
                 },
             )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+
+            // Independent previous/next trip switcher (matches horizontal swipe gesture + 48dp accessible controls)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(
+                            enabled = !isShifting,
+                            role = Role.Button,
+                            onClick = onShiftEarlier,
+                        )
+                        .padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronLeft,
+                        contentDescription = stringResource(R.string.detail_leg_prev_cd),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.detail_leg_prev),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    when {
+                        isShifting -> {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        }
+                        shiftNotice != null -> {
+                            Text(
+                                text = stringResource(
+                                    if (shiftNotice.direction == LegShiftDirection.EARLIER) {
+                                        R.string.detail_leg_no_earlier
+                                    } else {
+                                        R.string.detail_leg_no_later
+                                    },
+                                    shiftNotice.routeShortName,
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ContrastUtils.warningForeground(MaterialTheme.colorScheme.surface),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            )
+                        }
+                        showSwipeHint -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SwapHoriz,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.detail_leg_swipe_hint),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(
+                            enabled = !isShifting,
+                            role = Role.Button,
+                            onClick = onShiftLater,
+                        )
+                        .padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.detail_leg_next),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = stringResource(R.string.detail_leg_next_cd),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+                }
+            }
         }
     }
 }

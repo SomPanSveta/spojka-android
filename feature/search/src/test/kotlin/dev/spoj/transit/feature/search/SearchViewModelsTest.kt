@@ -93,6 +93,7 @@ class SearchViewModelsTest {
 
         var routeResult: RoutingResult = RoutingResult.NoRouteFound("none", RoutingSource.LOCAL_RAPTOR)
         var routeHandler: ((RouteQuery) -> RoutingResult)? = null
+        var adjacentLegHandler: ((ItineraryLeg.TransitLeg, Int) -> ItineraryLeg.TransitLeg?)? = null
         var liveVehicles: List<VehiclePosition> = emptyList()
         var alerts: List<ServiceAlert> = emptyList()
         val preloadedRegions = mutableListOf<Pair<String, LocalDate>>()
@@ -202,6 +203,13 @@ class SearchViewModelsTest {
         override suspend fun preloadRoutingGraph(regionId: String, serviceDate: LocalDate) {
             preloadedRegions.add(regionId to serviceDate)
         }
+
+        override suspend fun findAdjacentTransitLeg(
+            regionId: String,
+            serviceDate: LocalDate,
+            leg: ItineraryLeg.TransitLeg,
+            direction: Int,
+        ): ItineraryLeg.TransitLeg? = adjacentLegHandler?.invoke(leg, direction)
     }
 
     @Before
@@ -600,5 +608,88 @@ class SearchViewModelsTest {
         advanceUntilIdle()
         assertEquals(listOf(34_200, 36_000, 36_900, 37_800), vm.uiState.value.itineraries.map { it.departureTimeSec })
         assertFalse(vm.uiState.value.isLoadingEarlier)
+    }
+
+    @Test
+    fun `ConnectionResultsViewModel shifts individual transfer legs independently and reports boundary notice`() = runTest {
+        val repo = FakeSearchRepository()
+        val leg1 = ItineraryLeg.TransitLeg(
+            tripId = "L1_0800",
+            routeId = "R1",
+            routeShortName = "1",
+            routeType = RouteType.TRAM,
+            headsign = "Česká",
+            fromStopId = "S1",
+            fromStopName = "Hlavní nádraží",
+            toStopId = "S2",
+            toStopName = "Česká",
+            startTimeSec = 28_800,
+            endTimeSec = 29_100,
+        )
+        val leg2 = ItineraryLeg.TransitLeg(
+            tripId = "L2_0810",
+            routeId = "R67",
+            routeShortName = "67",
+            routeType = RouteType.BUS,
+            headsign = "Avion",
+            fromStopId = "S2",
+            fromStopName = "Česká",
+            toStopId = "S3",
+            toStopName = "Avion",
+            startTimeSec = 29_400,
+            endTimeSec = 30_300,
+        )
+        val itinerary = Itinerary(
+            legs = listOf(leg1, leg2),
+            departureTimeSec = 28_800,
+            arrivalTimeSec = 30_300,
+            totalWalkMeters = 0,
+            transferCount = 1,
+            source = RoutingSource.LOCAL_RAPTOR,
+            serviceDateIso = "2026-12-30",
+        )
+        repo.routeResult = RoutingResult.Success(listOf(itinerary), RoutingSource.LOCAL_RAPTOR, 4L)
+        repo.adjacentLegHandler = { leg, dir ->
+            when {
+                leg.tripId == "L2_0810" && dir > 0 -> leg.copy(
+                    tripId = "L2_0825",
+                    startTimeSec = 30_300,
+                    endTimeSec = 31_200,
+                    scheduledStartTimeSec = 30_300,
+                    scheduledEndTimeSec = 31_200,
+                )
+                leg.tripId == "L1_0800" && dir < 0 -> null // no earlier trip on line 1
+                else -> null
+            }
+        }
+
+        val vm = ConnectionResultsViewModel(repo)
+        vm.search(
+            RouteQuery(
+                regionId = "cz_brno_jmk",
+                origin = RoutePlace.StopPlace("S1", "Hlavní nádraží", 49.190, 16.612),
+                destination = RoutePlace.StopPlace("S3", "Avion", 49.160, 16.630),
+                serviceDate = LocalDate.of(2026, 12, 30),
+                departureTimeSec = 28_800,
+            )
+        )
+        advanceUntilIdle()
+        vm.selectItinerary(vm.uiState.value.itineraries.first())
+        advanceUntilIdle()
+
+        // Swipe leg 2 to next departure (+1): leg 1 stays L1_0800, leg 2 becomes L2_0825
+        vm.shiftTransitLeg(legIndex = 1, direction = +1)
+        advanceUntilIdle()
+        val updated = vm.uiState.value.selectedItinerary!!
+        assertEquals("L1_0800", (updated.legs[0] as ItineraryLeg.TransitLeg).tripId)
+        assertEquals("L2_0825", (updated.legs[1] as ItineraryLeg.TransitLeg).tripId)
+        assertEquals(31_200, updated.arrivalTimeSec)
+        assertEquals(null, vm.uiState.value.legShiftNotice)
+
+        // Swipe leg 1 earlier (-1) when no earlier trip exists -> shows notice without mutating itinerary
+        vm.shiftTransitLeg(legIndex = 0, direction = -1)
+        advanceUntilIdle()
+        assertEquals("L1_0800", (vm.uiState.value.selectedItinerary!!.legs[0] as ItineraryLeg.TransitLeg).tripId)
+        assertEquals(LegShiftNotice(0, "1", LegShiftDirection.EARLIER), vm.uiState.value.legShiftNotice)
     }
 }

@@ -32,9 +32,14 @@ import dev.spoj.transit.core.model.ShortcutType
 import dev.spoj.transit.core.model.VehiclePosition
 import dev.spoj.transit.core.network.AddressGeocoder
 import dev.spoj.transit.core.network.GeocoderResult
+import dev.spoj.transit.core.routing.GeoPoint
+import dev.spoj.transit.core.routing.IntermediateStop
+import dev.spoj.transit.core.routing.ItineraryLeg
+import dev.spoj.transit.core.routing.RealtimeTripStatus
 import dev.spoj.transit.core.routing.RouteQuery
 import dev.spoj.transit.core.routing.RoutingEngine
 import dev.spoj.transit.core.routing.RoutingResult
+import dev.spoj.transit.core.routing.TransferRisk
 import dev.spoj.transit.data.gtfs.RegionRegistry
 import dev.spoj.transit.data.realtime.RealtimeRegistry
 import kotlinx.coroutines.flow.Flow
@@ -120,6 +125,12 @@ interface SearchRepository {
     suspend fun loadServiceAlerts(regionId: String): Result<List<ServiceAlert>>
     suspend fun planRoute(query: RouteQuery): RoutingResult
     suspend fun preloadRoutingGraph(regionId: String, serviceDate: LocalDate) {}
+    suspend fun findAdjacentTransitLeg(
+        regionId: String,
+        serviceDate: LocalDate,
+        leg: ItineraryLeg.TransitLeg,
+        direction: Int,
+    ): ItineraryLeg.TransitLeg? = null
 }
 
 class DefaultSearchRepository(
@@ -298,5 +309,75 @@ class DefaultSearchRepository(
 
     override suspend fun preloadRoutingGraph(regionId: String, serviceDate: LocalDate) {
         routingEngine.preload(regionId, serviceDate)
+    }
+
+    override suspend fun findAdjacentTransitLeg(
+        regionId: String,
+        serviceDate: LocalDate,
+        leg: ItineraryLeg.TransitLeg,
+        direction: Int,
+    ): ItineraryLeg.TransitLeg? = regionDatabaseManager.withRegionDao(regionId) { dao ->
+        val match = dao.findAdjacentTripForLeg(
+            routeId = leg.routeId,
+            fromStopId = leg.fromStopId,
+            toStopId = leg.toStopId,
+            serviceDate = serviceDate,
+            currentScheduledDepartureSec = leg.scheduledStartTimeSec,
+            currentTripId = leg.tripId,
+            direction = direction,
+        ) ?: return@withRegionDao null
+
+        val boardStop = match.timelineSlice.first()
+        val alightStop = match.timelineSlice.last()
+        val intermediates = if (match.timelineSlice.size > 2) {
+            match.timelineSlice.subList(1, match.timelineSlice.lastIndex).map { mid ->
+                IntermediateStop(
+                    stopId = mid.stopId,
+                    stopName = mid.stopName,
+                    lat = mid.lat,
+                    lon = mid.lon,
+                    arrivalSec = mid.arrivalSec,
+                    departureSec = mid.departureSec,
+                    platformCode = mid.platformCode,
+                    zoneId = mid.zoneId,
+                )
+            }
+        } else {
+            emptyList()
+        }
+        val polyline = match.timelineSlice
+            .filter { it.lat > 1.0 && it.lon > 1.0 }
+            .map { GeoPoint(it.lat, it.lon) }
+
+        leg.copy(
+            tripId = match.tripId,
+            headsign = match.headsign,
+            fromStopId = boardStop.stopId,
+            fromStopName = boardStop.stopName,
+            fromPlatformCode = boardStop.platformCode,
+            toStopId = alightStop.stopId,
+            toStopName = alightStop.stopName,
+            toPlatformCode = alightStop.platformCode,
+            intermediateStopCount = intermediates.size,
+            shapeId = match.shapeId,
+            startTimeSec = match.departureSec,
+            endTimeSec = match.arrivalSec,
+            fromLat = boardStop.lat,
+            fromLon = boardStop.lon,
+            toLat = alightStop.lat,
+            toLon = alightStop.lon,
+            fromZoneId = boardStop.zoneId ?: leg.fromZoneId,
+            toZoneId = alightStop.zoneId ?: leg.toZoneId,
+            intermediateStops = intermediates,
+            wheelchairAccessible = match.wheelchairAccessible,
+            bikesAllowed = match.bikesAllowed,
+            scheduledStartTimeSec = match.departureSec,
+            scheduledEndTimeSec = match.arrivalSec,
+            delaySeconds = null,
+            realtimeStatus = RealtimeTripStatus.SCHEDULED,
+            transferRisk = TransferRisk.SAFE,
+            transferMarginSec = null,
+            polylineCoordinates = polyline,
+        )
     }
 }

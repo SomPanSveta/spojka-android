@@ -121,4 +121,13 @@
     <string name="results_loading_later">Načítám pozdější spoje…</string>
     <string name="results_no_more_earlier">Žádné dřívější spoje</string>
     <string name="results_no_more_later">Žádné další pozdější spoje</string>
+    <string name="detail_leg_prev">Dřívější</string>
+    <string name="detail_leg_next">Pozdější</string>
+    <string name="detail_leg_prev_cd">Předchozí spoj této linky</string>
+    <string name="detail_leg_next_cd">Další spoj této linky</string>
+    <string name="detail_leg_swipe_hint">Přejeďte doleva/doprava pro jiný spoj</string>
+    <string name="detail_leg_no_earlier">Žádný dřívější spoj linky %1$s</string>
+    <string name="detail_leg_no_later">Žádný pozdější spoj linky %1$s</string>
+    <string name="detail_same_stop_transfer">Přestup na zastávce: %1$d min</string>
+    <string name="detail_same_stop_transfer_missed">Přestup nestihnete (%1$d min)</string>
 </resources>

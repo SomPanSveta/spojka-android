@@ -174,6 +174,9 @@ fun HomeSearchScreen(
                 onShowOnFullMap = { onShowItineraryOnMap(activeQuery.regionId, it) },
                 smsTickets = smsTicketsForRegion(activeQuery.regionId),
                 liveVehicleStops = resultsState.liveVehicleStopsByTripId,
+                shiftingLegIndex = resultsState.shiftingLegIndex,
+                legShiftNotice = resultsState.legShiftNotice,
+                onShiftTransitLeg = resultsViewModel::shiftTransitLeg,
                 modifier = modifier,
             )
         }

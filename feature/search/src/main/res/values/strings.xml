@@ -121,4 +121,13 @@
     <string name="results_loading_later">Načítavam neskoršie spoje…</string>
     <string name="results_no_more_earlier">Žiadne skoršie spoje</string>
     <string name="results_no_more_later">Žiadne ďalšie neskoršie spoje</string>
+    <string name="detail_leg_prev">Skorší</string>
+    <string name="detail_leg_next">Neskorší</string>
+    <string name="detail_leg_prev_cd">Predchádzajúci spoj tejto linky</string>
+    <string name="detail_leg_next_cd">Ďalší spoj tejto linky</string>
+    <string name="detail_leg_swipe_hint">Potiahni doľava/doprava pre iný spoj</string>
+    <string name="detail_leg_no_earlier">Žiadny skorší spoj linky %1$s</string>
+    <string name="detail_leg_no_later">Žiadny neskorší spoj linky %1$s</string>
+    <string name="detail_same_stop_transfer">Prestup na zastávke: %1$d min</string>
+    <string name="detail_same_stop_transfer_missed">Prestup nestíhate (%1$d min)</string>
 </resources>

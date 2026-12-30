@@ -5,6 +5,13 @@ All notable changes to **Spoj** (`dev.spoj.transit`) will be documented in this 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-30
+
+### Added
+- **Independent Swipe-to-Shift on Individual Transfer Legs (`:core:database`, `:core:routing`, `:feature:search`):**
+  - Users can now **swipe left or right** directly on any transit line card inside `ConnectionDetailScreen` (or tap the accessible 48dp `‹ Skorší` / `Neskorší ›` controls) to independently switch that line to its previous or next departure without changing the other legs of the journey.
+  - Added fast indexed SQLite lookup `RegionDao.findAdjacentTripForLeg()` (< 5 ms, supporting sibling platforms of the same `parent_station` and post-midnight spillover trips) and pure-Kotlin `ItineraryLegShifter.replaceTransitLeg()` that recalculates transfer wait times, transfer risks (`SAFE` / `TIGHT` / `MISSED`), same-stop transfer status banners, leading/trailing walk alignment, total duration, fare zones, and live delays on all legs.
+
 ## [0.4.4] - 2026-12-30
 
 ### Improved

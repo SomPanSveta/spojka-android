@@ -5,6 +5,16 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.1] - 2026-12-30
+
+### Fixed & Improved
+- **Instant GPS Centering & Edge-to-Edge Floating Top Menu on Map (`SpojAppShell`, `TransitMapScreen`, `MapViewModel`, `MapLibreHost`):**
+  - Opening or tapping the **Mapa** tab now immediately jumps straight to the user's current GPS position (reusing `HomeSearchViewModel`'s already-resolved location with zero delay and preventing initial region-center/padding animations from overriding the GPS jump).
+  - Removed the separate top status-bar strip above the map so the OpenFreeMap vector canvas renders edge-to-edge behind the status bar with the filter chips and live status pill floating directly on top of the map.
+  - Kept the **Bicykle** bikeshare layer OFF by default (`showBikeshareLayer = false`) and moved its optional toggle chip to the end of the filter strip behind transit modes.
+- **Rock-Solid Vehicle Visibility at All Zoom Levels (`MapLibreHost`):**
+  - Eliminated MapLibre `geojson-vt` tile starvation and 300ms symbol cross-fade flickering that caused buses to disappear until zooming far in: disabled symbol transition fade (`TransitionOptions(0, 0, false)`), reduced GeoJSON tile buffer from `512` (9× tile duplication) to `128`, added generous `2.4×` padded camera-window filtering (`filterVehiclesForCamera`) while keeping all regional vehicles in memory, paused continuous interpolation loops at zoomed-out levels (`zoom < 14.0`), and smoothed street-level updates to `120 ms` (~8 FPS).
+
 ## [0.11.0] - 2026-12-30
 
 ### Refactored & Optimized

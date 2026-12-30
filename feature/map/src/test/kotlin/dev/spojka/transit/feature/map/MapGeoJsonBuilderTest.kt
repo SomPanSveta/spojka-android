@@ -191,4 +191,24 @@ class MapGeoJsonBuilderTest {
         assertFalse(free.hasProperty(MapGeoJsonBuilder.PROP_BIKESHARE_DOCKS_AVAILABLE))
         assertTrue(free.getBooleanProperty(MapGeoJsonBuilder.PROP_BIKESHARE_IS_FREE_FLOATING))
     }
+
+    @Test
+    fun `filterVehiclesForCamera keeps nearby padded window and selected vehicle while pruning far-away markers`() {
+        val centerBounds = dev.spojka.transit.core.model.BoundingBox(49.18, 16.60, 49.20, 16.63)
+        val localVehicles = (1..20).map { i ->
+            val v = VehiclePosition("local_$i", "cz_brno_jmk", "1", routeType = RouteType.TRAM, lat = 49.19 + i * 0.0005, lon = 16.61, source = VehiclePositionSource.LIVE_GPS, timestampEpochMs = 1L)
+            AnimatedVehiclePosition(v, v.lat, v.lon, 0f)
+        }
+        val farVehicles = (1..30).map { i ->
+            val v = VehiclePosition("far_$i", "cz_brno_jmk", "501", routeType = RouteType.BUS, lat = 48.75 + i * 0.001, lon = 16.88, source = VehiclePositionSource.LIVE_GPS, timestampEpochMs = 1L)
+            AnimatedVehiclePosition(v, v.lat, v.lon, 0f)
+        }
+        val all = localVehicles + farVehicles
+
+        val filtered = filterVehiclesForCamera(all, centerBounds, selectedVehicleId = "far_1")
+        val ids = filtered.map { it.vehicle.vehicleId }.toSet()
+        assertTrue("All local vehicles inside padded window must remain visible", localVehicles.all { it.vehicle.vehicleId in ids })
+        assertTrue("Selected vehicle must always remain visible even outside bounds", "far_1" in ids)
+        assertFalse("Unselected far-away regional vehicles should be pruned from tile source", "far_30" in ids)
+    }
 }

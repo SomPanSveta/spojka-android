@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
@@ -145,18 +146,25 @@ fun TransitMapScreen(
 
     // Apply incoming navigation arguments once per distinct navArgs payload
     LaunchedEffect(navArgs) {
-        if (navArgs != MapNavArgs()) {
+        if (hasExplicitMapFocus || navArgs.regionId != null || !navArgs.filterRouteShortName.isNullOrBlank()) {
             viewModel.applyNavArgs(navArgs)
         }
     }
 
-    // Immediately show & center on user GPS location when opening the Map tab
-    LaunchedEffect(hasLocationPermission, navArgs) {
+    // Immediately show & jump to user GPS location whenever the user opens/taps the Map tab
+    LaunchedEffect(hasLocationPermission, navArgs.recenterOnUserNonce, hasExplicitMapFocus) {
         if (hasLocationPermission) {
-            val loc = onRequestUserLocation?.invoke() ?: readBestLastKnownLocation(context)
+            val loc = onRequestUserLocation?.invoke()
+                ?: readBestLastKnownLocation(context)
+                ?: uiState.userLocation
             if (loc != null) {
                 val shouldMove = !hasExplicitMapFocus && !hasAutoCenteredOnUser
-                viewModel.onUserLocationUpdated(loc.lat, loc.lon, moveCamera = shouldMove)
+                viewModel.onUserLocationUpdated(
+                    lat = loc.lat,
+                    lon = loc.lon,
+                    moveCamera = shouldMove,
+                    animate = false,
+                )
                 if (shouldMove) hasAutoCenteredOnUser = true
             }
         } else if (!hasRequestedPermissionOnce) {
@@ -272,12 +280,13 @@ fun TransitMapScreen(
         )
 
         // 2. Top Floating Material 3 Filter Strip + Live Count / Region Status Pill
-        // (Scaffold innerPadding already accounts for the status bar, so align flush at the top.)
+        // Drawn directly over the edge-to-edge vector map (below the transparent status bar).
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .padding(top = 4.dp)
+                .statusBarsPadding()
+                .padding(top = 6.dp)
                 .onGloballyPositioned { coords -> topOverlayHeightPx = coords.size.height },
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -489,50 +498,6 @@ private fun MapFilterChipStrip(
         contentPadding = PaddingValues(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (hasBikeshareInRegion) {
-            item(key = "bikeshare_layer_toggle") {
-                val bikeshareTeal = Color(0xFF00695C)
-                FilterChip(
-                    selected = showBikeshareLayer,
-                    onClick = onToggleBikeshareLayer,
-                    label = {
-                        Text(
-                            text = stringResource(R.string.map_filter_bikeshare),
-                            fontWeight = if (showBikeshareLayer) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.PedalBike,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
-                        labelColor = MaterialTheme.colorScheme.onSurface,
-                        iconColor = bikeshareTeal,
-                        selectedContainerColor = bikeshareTeal,
-                        selectedLabelColor = Color.White,
-                        selectedLeadingIconColor = Color.White,
-                    ),
-                    border = FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = showBikeshareLayer,
-                        borderColor = MaterialTheme.colorScheme.outline,
-                        borderWidth = 1.dp,
-                        selectedBorderColor = bikeshareTeal,
-                        selectedBorderWidth = 1.dp,
-                    ),
-                    elevation = FilterChipDefaults.filterChipElevation(
-                        elevation = 3.dp,
-                        pressedElevation = 4.dp,
-                    ),
-                )
-            }
-        }
         if (!filter.routeShortName.isNullOrBlank()) {
             item(key = "active_route_filter") {
                 InputChip(
@@ -600,7 +565,7 @@ private fun MapFilterChipStrip(
                         }
                     },
                     colors = FilterChipDefaults.filterChipColors(
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
+                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
                         labelColor = MaterialTheme.colorScheme.onSurface,
                         iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         selectedContainerColor = MaterialTheme.colorScheme.primary,
@@ -610,9 +575,54 @@ private fun MapFilterChipStrip(
                     border = FilterChipDefaults.filterChipBorder(
                         enabled = true,
                         selected = selected,
-                        borderColor = MaterialTheme.colorScheme.outline,
+                        borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
                         borderWidth = 1.dp,
                         selectedBorderColor = MaterialTheme.colorScheme.primary,
+                        selectedBorderWidth = 1.dp,
+                    ),
+                    elevation = FilterChipDefaults.filterChipElevation(
+                        elevation = 3.dp,
+                        pressedElevation = 4.dp,
+                    ),
+                )
+            }
+        }
+
+        if (hasBikeshareInRegion) {
+            item(key = "bikeshare_layer_toggle") {
+                val bikeshareTeal = Color(0xFF00695C)
+                FilterChip(
+                    selected = showBikeshareLayer,
+                    onClick = onToggleBikeshareLayer,
+                    label = {
+                        Text(
+                            text = stringResource(R.string.map_filter_bikeshare),
+                            fontWeight = if (showBikeshareLayer) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.PedalBike,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                        labelColor = MaterialTheme.colorScheme.onSurface,
+                        iconColor = bikeshareTeal,
+                        selectedContainerColor = bikeshareTeal,
+                        selectedLabelColor = Color.White,
+                        selectedLeadingIconColor = Color.White,
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = showBikeshareLayer,
+                        borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
+                        borderWidth = 1.dp,
+                        selectedBorderColor = bikeshareTeal,
                         selectedBorderWidth = 1.dp,
                     ),
                     elevation = FilterChipDefaults.filterChipElevation(

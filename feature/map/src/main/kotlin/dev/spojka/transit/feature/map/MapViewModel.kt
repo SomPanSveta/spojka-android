@@ -132,7 +132,9 @@ class MapViewModel(
                     regionRegistry.getById(storedRegionId) != null
                 ) {
                     hasExplicitRegionOverride = false
-                    switchToRegionInternal(storedRegionId, moveCamera = true)
+                    // Keep the camera on the user's GPS position if already known on initial launch
+                    val shouldMoveToRegionCenter = !isFirstEmission || _uiState.value.userLocation == null
+                    switchToRegionInternal(storedRegionId, moveCamera = shouldMoveToRegionCenter)
                 }
             }
         }
@@ -592,17 +594,22 @@ class MapViewModel(
         }
     }
 
-    fun onRecenterToUserLocation(lat: Double, lon: Double) {
-        onUserLocationUpdated(lat = lat, lon = lon, moveCamera = true)
+    fun onRecenterToUserLocation(lat: Double, lon: Double, animate: Boolean = true) {
+        onUserLocationUpdated(lat = lat, lon = lon, moveCamera = true, animate = animate)
     }
 
-    fun onUserLocationUpdated(lat: Double, lon: Double, moveCamera: Boolean = false) {
+    fun onUserLocationUpdated(
+        lat: Double,
+        lon: Double,
+        moveCamera: Boolean = false,
+        animate: Boolean = true,
+    ) {
         if (!MapGeoJsonBuilder.isValidCoordinate(lat, lon)) return
         _uiState.update { state ->
             state.copy(
                 userLocation = GeoPoint(lat, lon),
                 cameraTarget = if (moveCamera) {
-                    createCameraTarget(lat, lon, zoom = USER_LOCATION_ZOOM, animate = true)
+                    createCameraTarget(lat, lon, zoom = USER_LOCATION_ZOOM, animate = animate)
                 } else {
                     state.cameraTarget
                 },

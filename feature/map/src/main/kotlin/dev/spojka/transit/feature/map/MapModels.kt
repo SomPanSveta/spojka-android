@@ -29,6 +29,7 @@ data class MapNavArgs(
     val trackTripId: String? = null,
     val filterRouteShortName: String? = null,
     val highlightRoutePolyline: List<GeoPoint> = emptyList(),
+    val recenterOnUserNonce: Long = 0L,
 )
 
 /**

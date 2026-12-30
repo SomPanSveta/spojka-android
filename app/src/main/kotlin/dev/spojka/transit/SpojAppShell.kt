@@ -42,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -133,7 +134,8 @@ fun SpojAppShell(
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(SpojRootTab.SEARCH) }
     var moreSubTab by rememberSaveable { mutableStateOf(MoreSubTab.OVERVIEW) }
-    var mapNavArgs by remember { mutableStateOf(MapNavArgs()) }
+    var mapNavArgs by remember { mutableStateOf(MapNavArgs(recenterOnUserNonce = 1L)) }
+    var mapOpenNonce by rememberSaveable { mutableLongStateOf(1L) }
     var onboardingDismissed by rememberSaveable { mutableStateOf(false) }
 
     val regionRegistry: RegionRegistry = koinInject()
@@ -291,7 +293,8 @@ fun SpojAppShell(
                 NavigationBarItem(
                     selected = selectedTab == SpojRootTab.MAP,
                     onClick = {
-                        mapNavArgs = MapNavArgs()
+                        mapOpenNonce++
+                        mapNavArgs = MapNavArgs(recenterOnUserNonce = mapOpenNonce)
                         selectedTab = SpojRootTab.MAP
                     },
                     icon = { Icon(Icons.Rounded.Map, contentDescription = null) },
@@ -368,6 +371,9 @@ fun SpojAppShell(
                 viewModel = mapViewModel,
                 navArgs = mapNavArgs,
                 isDarkTheme = false,
+                onRequestUserLocation = {
+                    homeState.currentLocation?.let { GeoPoint(it.lat, it.lon) }
+                },
                 onNavigateFromStop = { _, stop ->
                     homeSearchViewModel.prefillOrigin(
                         RoutePlace.StopPlace(stop.stopId, stop.stopName, stop.lat, stop.lon)
@@ -385,7 +391,10 @@ fun SpojAppShell(
                     departuresViewModel.openStop(regionId, stop.stopId)
                     selectedTab = SpojRootTab.DEPARTURES
                 },
-                modifier = contentModifier,
+                // Let the vector map draw edge-to-edge behind the status bar so floating filter chips sit directly on the map
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(bottom = innerPadding.calculateBottomPadding()),
             )
 
             SpojRootTab.MORE -> MoreHubScreen(

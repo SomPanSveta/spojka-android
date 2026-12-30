@@ -173,12 +173,27 @@ class HomeSearchViewModel(
         }
     }
 
+    fun clearOrigin() {
+        _uiState.update {
+            it.copy(
+                origin = null,
+                useMyLocationAsOrigin = false,
+            )
+        }
+    }
+
     fun prefillDestination(place: RoutePlace) {
         _uiState.update {
             it.copy(
                 destination = place,
                 activeRouteQuery = null,
             )
+        }
+    }
+
+    fun clearDestination() {
+        _uiState.update {
+            it.copy(destination = null)
         }
     }
 

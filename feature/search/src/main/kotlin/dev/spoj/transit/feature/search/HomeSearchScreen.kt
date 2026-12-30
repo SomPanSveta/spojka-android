@@ -21,10 +21,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DirectionsTransit
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Place
@@ -45,9 +52,11 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -55,11 +64,19 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -70,6 +87,7 @@ import dev.spoj.transit.core.model.RouteType
 import dev.spoj.transit.core.model.ShortcutType
 import dev.spoj.transit.core.model.SmsTicketOption
 import dev.spoj.transit.core.routing.Itinerary
+import dev.spoj.transit.core.routing.RoutePlace
 import dev.spoj.transit.core.routing.RoutingPreferences
 import dev.spoj.transit.core.ui.components.DelayBadge
 import dev.spoj.transit.core.ui.components.EmptyStateCard
@@ -135,7 +153,11 @@ fun HomeSearchScreen(
         else -> {
             HomeQuickStartContent(
                 state = homeState,
-                onOpenPicker = homeViewModel::openPlacePicker,
+                placeSearchViewModel = placeSearchViewModel,
+                onSelectInlineOrigin = homeViewModel::prefillOrigin,
+                onSelectInlineDestination = homeViewModel::prefillDestination,
+                onClearOrigin = homeViewModel::clearOrigin,
+                onClearDestination = homeViewModel::clearDestination,
                 onSwap = homeViewModel::swapOriginAndDestination,
                 onToggleMyLocation = homeViewModel::toggleMyLocationAsOrigin,
                 onSelectTimeMode = homeViewModel::setTimeMode,
@@ -151,35 +173,38 @@ fun HomeSearchScreen(
                 },
                 onOpenRegions = onOpenRegions,
                 onOpenStopDepartures = onOpenStopDepartures,
+                onOpenRoute = onOpenRoute,
                 onRepeatHistory = homeViewModel::repeatHistoryEntry,
                 modifier = modifier,
             )
         }
     }
 
-    // Unified Fuzzy Place Picker Modal
+    // Fuzzy Place Picker Modal — used only for assigning pinned Domov / Práca shortcuts
     homeState.activePickerTarget?.let { target ->
-        PlaceSearchSheet(
-            regionId = homeState.activeRegion?.regionId,
-            target = target,
-            currentLocation = homeState.currentLocation,
-            viewModel = placeSearchViewModel,
-            onPlaceSelected = { place ->
-                placeSearchViewModel.reset()
-                homeViewModel.onPlaceSelected(place)
-            },
-            onRouteSelected = { route ->
-                placeSearchViewModel.reset()
-                homeViewModel.dismissPlacePicker()
-                homeState.activeRegion?.regionId?.let { regionId ->
-                    onOpenRoute(regionId, route)
-                }
-            },
-            onDismiss = {
-                placeSearchViewModel.reset()
-                homeViewModel.dismissPlacePicker()
-            },
-        )
+        if (target == PlacePickerTarget.SHORTCUT_HOME || target == PlacePickerTarget.SHORTCUT_WORK) {
+            PlaceSearchSheet(
+                regionId = homeState.activeRegion?.regionId,
+                target = target,
+                currentLocation = homeState.currentLocation,
+                viewModel = placeSearchViewModel,
+                onPlaceSelected = { place ->
+                    placeSearchViewModel.reset()
+                    homeViewModel.onPlaceSelected(place)
+                },
+                onRouteSelected = { route ->
+                    placeSearchViewModel.reset()
+                    homeViewModel.dismissPlacePicker()
+                    homeState.activeRegion?.regionId?.let { regionId ->
+                        onOpenRoute(regionId, route)
+                    }
+                },
+                onDismiss = {
+                    placeSearchViewModel.reset()
+                    homeViewModel.dismissPlacePicker()
+                },
+            )
+        }
     }
 
     // Expandable Search Parameters Sheet
@@ -205,11 +230,15 @@ fun HomeSearchScreen(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun HomeQuickStartContent(
     state: HomeSearchUiState,
-    onOpenPicker: (PlacePickerTarget) -> Unit,
+    placeSearchViewModel: PlaceSearchViewModel,
+    onSelectInlineOrigin: (RoutePlace) -> Unit,
+    onSelectInlineDestination: (RoutePlace) -> Unit,
+    onClearOrigin: () -> Unit,
+    onClearDestination: () -> Unit,
     onSwap: () -> Unit,
     onToggleMyLocation: () -> Unit,
     onSelectTimeMode: (SearchTimeMode) -> Unit,
@@ -221,10 +250,57 @@ private fun HomeQuickStartContent(
     onEditShortcut: (ShortcutType) -> Unit,
     onOpenRegions: () -> Unit,
     onOpenStopDepartures: (regionId: String, stopId: String) -> Unit,
+    onOpenRoute: (regionId: String, route: Route) -> Unit,
     onRepeatHistory: (dev.spoj.transit.core.model.SearchHistoryEntry) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val activeRegionId = state.activeRegion?.regionId
+    val myLocationLabel = stringResource(R.string.search_my_location)
+    val searchState by placeSearchViewModel.uiState.collectAsStateWithLifecycle()
+    val focusManager = LocalFocusManager.current
+    val originFocusRequester = remember { FocusRequester() }
+    val destinationFocusRequester = remember { FocusRequester() }
+
+    var activeInlineField by remember { mutableStateOf<PlacePickerTarget?>(null) }
+    var originText by remember { mutableStateOf(state.origin?.displayLabel(myLocationLabel).orEmpty()) }
+    var destinationText by remember { mutableStateOf(state.destination?.displayLabel(myLocationLabel).orEmpty()) }
+
+    LaunchedEffect(state.origin, myLocationLabel) {
+        if (activeInlineField != PlacePickerTarget.ORIGIN) {
+            originText = state.origin?.displayLabel(myLocationLabel).orEmpty()
+        }
+    }
+    LaunchedEffect(state.destination, myLocationLabel) {
+        if (activeInlineField != PlacePickerTarget.DESTINATION) {
+            destinationText = state.destination?.displayLabel(myLocationLabel).orEmpty()
+        }
+    }
+
+    fun handleInlinePlacePicked(place: RoutePlace) {
+        val label = place.displayLabel(myLocationLabel)
+        when (activeInlineField) {
+            PlacePickerTarget.ORIGIN -> {
+                originText = label
+                onSelectInlineOrigin(place)
+                placeSearchViewModel.reset()
+                if (state.destination == null) {
+                    activeInlineField = PlacePickerTarget.DESTINATION
+                    destinationFocusRequester.requestFocus()
+                } else {
+                    activeInlineField = null
+                    focusManager.clearFocus()
+                }
+            }
+            PlacePickerTarget.DESTINATION -> {
+                destinationText = label
+                onSelectInlineDestination(place)
+                placeSearchViewModel.reset()
+                activeInlineField = null
+                focusManager.clearFocus()
+            }
+            else -> Unit
+        }
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -307,19 +383,161 @@ private fun HomeQuickStartContent(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            PlaceFieldButton(
-                                label = state.origin?.displayLabel(stringResource(R.string.search_my_location))
-                                    ?: stringResource(R.string.search_origin_placeholder),
-                                isPlaceholder = state.origin == null,
-                                leadingIcon = if (state.useMyLocationAsOrigin) Icons.Rounded.MyLocation else Icons.Rounded.Place,
-                                onClick = { onOpenPicker(PlacePickerTarget.ORIGIN) },
+                            OutlinedTextField(
+                                value = originText,
+                                onValueChange = { value ->
+                                    originText = value
+                                    activeInlineField = PlacePickerTarget.ORIGIN
+                                    if (value.isBlank()) onClearOrigin()
+                                    placeSearchViewModel.onQueryChanged(activeRegionId, value)
+                                },
+                                singleLine = true,
+                                placeholder = {
+                                    Text(
+                                        text = stringResource(R.string.search_origin_placeholder),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (state.useMyLocationAsOrigin) Icons.Rounded.MyLocation else Icons.Rounded.Place,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                },
+                                trailingIcon = {
+                                    if (originText.isNotEmpty()) {
+                                        IconButton(
+                                            onClick = {
+                                                originText = ""
+                                                onClearOrigin()
+                                                activeInlineField = PlacePickerTarget.ORIGIN
+                                                placeSearchViewModel.onQueryChanged(activeRegionId, "")
+                                                originFocusRequester.requestFocus()
+                                            },
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Close,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                keyboardActions = KeyboardActions(
+                                    onNext = {
+                                        val firstStop = searchState.stopGroups.firstOrNull()
+                                        if (activeInlineField == PlacePickerTarget.ORIGIN && firstStop != null && state.origin == null) {
+                                            handleInlinePlacePicked(
+                                                RoutePlace.StationGroupPlace(
+                                                    stationName = firstStop.primaryStop.stopName,
+                                                    stopIds = firstStop.allStopIds,
+                                                    parentStationId = firstStop.primaryStop.stopId,
+                                                    lat = firstStop.primaryStop.lat,
+                                                    lon = firstStop.primaryStop.lon,
+                                                )
+                                            )
+                                        } else {
+                                            destinationFocusRequester.requestFocus()
+                                        }
+                                    },
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(originFocusRequester)
+                                    .onFocusChanged { focusState ->
+                                        if (focusState.isFocused) {
+                                            activeInlineField = PlacePickerTarget.ORIGIN
+                                            if (state.useMyLocationAsOrigin) {
+                                                originText = ""
+                                                placeSearchViewModel.onQueryChanged(activeRegionId, "")
+                                            } else if (originText.isNotBlank() && state.origin == null) {
+                                                placeSearchViewModel.onQueryChanged(activeRegionId, originText)
+                                            }
+                                        }
+                                    },
                             )
-                            PlaceFieldButton(
-                                label = state.destination?.displayLabel(stringResource(R.string.search_my_location))
-                                    ?: stringResource(R.string.search_destination_placeholder),
-                                isPlaceholder = state.destination == null,
-                                leadingIcon = Icons.Rounded.Search,
-                                onClick = { onOpenPicker(PlacePickerTarget.DESTINATION) },
+
+                            OutlinedTextField(
+                                value = destinationText,
+                                onValueChange = { value ->
+                                    destinationText = value
+                                    activeInlineField = PlacePickerTarget.DESTINATION
+                                    if (value.isBlank()) onClearDestination()
+                                    placeSearchViewModel.onQueryChanged(activeRegionId, value)
+                                },
+                                singleLine = true,
+                                placeholder = {
+                                    Text(
+                                        text = stringResource(R.string.search_destination_placeholder),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Search,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                },
+                                trailingIcon = {
+                                    if (destinationText.isNotEmpty()) {
+                                        IconButton(
+                                            onClick = {
+                                                destinationText = ""
+                                                onClearDestination()
+                                                activeInlineField = PlacePickerTarget.DESTINATION
+                                                placeSearchViewModel.onQueryChanged(activeRegionId, "")
+                                                destinationFocusRequester.requestFocus()
+                                            },
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Close,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(
+                                    onSearch = {
+                                        val firstStop = searchState.stopGroups.firstOrNull()
+                                        if (activeInlineField == PlacePickerTarget.DESTINATION && firstStop != null && state.destination == null) {
+                                            handleInlinePlacePicked(
+                                                RoutePlace.StationGroupPlace(
+                                                    stationName = firstStop.primaryStop.stopName,
+                                                    stopIds = firstStop.allStopIds,
+                                                    parentStationId = firstStop.primaryStop.stopId,
+                                                    lat = firstStop.primaryStop.lat,
+                                                    lon = firstStop.primaryStop.lon,
+                                                )
+                                            )
+                                        } else if (state.canSearch) {
+                                            activeInlineField = null
+                                            focusManager.clearFocus()
+                                            onSearchClick()
+                                        }
+                                    },
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(destinationFocusRequester)
+                                    .onFocusChanged { focusState ->
+                                        if (focusState.isFocused) {
+                                            activeInlineField = PlacePickerTarget.DESTINATION
+                                            if (destinationText.isNotBlank() && state.destination == null) {
+                                                placeSearchViewModel.onQueryChanged(activeRegionId, destinationText)
+                                            }
+                                        }
+                                    },
                             )
                         }
 
@@ -327,7 +545,14 @@ private fun HomeQuickStartContent(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            IconButton(onClick = onToggleMyLocation) {
+                            IconButton(
+                                onClick = {
+                                    activeInlineField = null
+                                    placeSearchViewModel.reset()
+                                    focusManager.clearFocus()
+                                    onToggleMyLocation()
+                                },
+                            ) {
                                 Icon(
                                     imageVector = Icons.Rounded.MyLocation,
                                     contentDescription = stringResource(R.string.search_my_location),
@@ -338,13 +563,47 @@ private fun HomeQuickStartContent(
                                     },
                                 )
                             }
-                            IconButton(onClick = onSwap) {
+                            IconButton(
+                                onClick = {
+                                    activeInlineField = null
+                                    placeSearchViewModel.reset()
+                                    focusManager.clearFocus()
+                                    onSwap()
+                                },
+                            ) {
                                 Icon(
                                     imageVector = Icons.Rounded.SwapVert,
                                     contentDescription = stringResource(R.string.search_swap_cd),
                                 )
                             }
                         }
+                    }
+
+                    // Inline live suggestions right below Odkiaľ / Kam (zero modal bottom sheet!)
+                    val hasInlineSuggestions = activeInlineField != null && (
+                        searchState.isSearching ||
+                            searchState.stopGroups.isNotEmpty() ||
+                            searchState.addresses.isNotEmpty() ||
+                            searchState.matchingRoutes.isNotEmpty() ||
+                            searchState.query.trim().length >= 2
+                        )
+                    if (hasInlineSuggestions) {
+                        InlinePlaceSuggestionsPanel(
+                            searchState = searchState,
+                            onSelectPlace = ::handleInlinePlacePicked,
+                            onToggleStopGroup = placeSearchViewModel::toggleStopGroupExpanded,
+                            onSelectRoute = { route ->
+                                placeSearchViewModel.reset()
+                                activeInlineField = null
+                                focusManager.clearFocus()
+                                onOpenRoute(activeRegionId, route)
+                            },
+                            onDismiss = {
+                                activeInlineField = null
+                                placeSearchViewModel.reset()
+                                focusManager.clearFocus()
+                            },
+                        )
                     }
 
                     // Time picker row + quick presets
@@ -599,47 +858,241 @@ private fun HomeQuickStartContent(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PlaceFieldButton(
-    label: String,
-    isPlaceholder: Boolean,
-    leadingIcon: androidx.compose.ui.graphics.vector.ImageVector,
-    onClick: () -> Unit,
+private fun InlinePlaceSuggestionsPanel(
+    searchState: PlaceSearchUiState,
+    onSelectPlace: (RoutePlace) -> Unit,
+    onToggleStopGroup: (String) -> Unit,
+    onSelectRoute: (Route) -> Unit,
+    onDismiss: () -> Unit,
 ) {
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        tonalElevation = 1.dp,
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(
-                imageVector = leadingIcon,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-                tint = if (isPlaceholder) {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                } else {
-                    MaterialTheme.colorScheme.primary
-                },
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (isPlaceholder) FontWeight.Normal else FontWeight.SemiBold,
-                color = if (isPlaceholder) {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (searchState.isSearching) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+
+            if (searchState.stopGroups.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.picker_section_stops),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+                searchState.stopGroups.take(6).forEach { group ->
+                    val isExpanded = group.primaryStop.stopId in searchState.expandedStopGroupKeys
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    val place = if (group.platforms.size > 1) {
+                                        RoutePlace.StationGroupPlace(
+                                            stationName = group.primaryStop.stopName,
+                                            stopIds = group.allStopIds,
+                                            parentStationId = group.primaryStop.stopId,
+                                            lat = group.primaryStop.lat,
+                                            lon = group.primaryStop.lon,
+                                        )
+                                    } else {
+                                        RoutePlace.StopPlace(
+                                            stopId = group.primaryStop.stopId,
+                                            stopName = group.primaryStop.stopName,
+                                            lat = group.primaryStop.lat,
+                                            lon = group.primaryStop.lon,
+                                        )
+                                    }
+                                    onSelectPlace(place)
+                                }
+                                .padding(horizontal = 6.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.DirectionsTransit,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = group.primaryStop.stopName,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (group.platforms.size > 1) {
+                                    Text(
+                                        text = stringResource(R.string.picker_platforms_expand, group.platforms.size),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            if (group.platforms.size > 1) {
+                                IconButton(
+                                    onClick = { onToggleStopGroup(group.primaryStop.stopId) },
+                                    modifier = Modifier.size(28.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        if (isExpanded && group.platforms.size > 1) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 28.dp, bottom = 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                group.platforms.forEach { platform ->
+                                    val platLabel = platform.platformCode?.takeIf { it.isNotBlank() } ?: platform.stopId
+                                    Surface(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                onSelectPlace(
+                                                    RoutePlace.StopPlace(
+                                                        stopId = platform.stopId,
+                                                        stopName = "${platform.stopName} ($platLabel)",
+                                                        lat = platform.lat,
+                                                        lon = platform.lon,
+                                                    )
+                                                )
+                                            },
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.surface,
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.picker_platform_item, platLabel),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (searchState.addresses.isNotEmpty()) {
+                if (searchState.stopGroups.isNotEmpty()) HorizontalDivider()
+                Text(
+                    text = stringResource(R.string.picker_section_addresses),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+                searchState.addresses.take(4).forEach { address ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                onSelectPlace(
+                                    RoutePlace.CoordinatePlace(
+                                        lat = address.lat,
+                                        lon = address.lon,
+                                        label = address.label,
+                                    )
+                                )
+                            }
+                            .padding(horizontal = 6.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.LocationOn,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = address.label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+
+            if (searchState.matchingRoutes.isNotEmpty()) {
+                if (searchState.stopGroups.isNotEmpty() || searchState.addresses.isNotEmpty()) HorizontalDivider()
+                Text(
+                    text = stringResource(R.string.picker_section_lines),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                ) {
+                    searchState.matchingRoutes.take(8).forEach { route ->
+                        Surface(
+                            modifier = Modifier.clickable { onSelectRoute(route) },
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                        ) {
+                            LineBadge(
+                                routeShortName = route.shortName,
+                                routeType = route.routeType,
+                                routeColorHex = route.color,
+                                routeTextColorHex = route.textColor,
+                                modifier = Modifier.padding(4.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (!searchState.isSearching &&
+                searchState.stopGroups.isEmpty() &&
+                searchState.addresses.isEmpty() &&
+                searchState.matchingRoutes.isEmpty() &&
+                searchState.query.trim().length >= 2
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = stringResource(R.string.picker_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
         }
     }
 }

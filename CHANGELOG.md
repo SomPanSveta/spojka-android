@@ -5,6 +5,11 @@ All notable changes to **Spoj** (`dev.spoj.transit`) will be documented in this 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.2] - 2026-12-30
+
+### Improved
+- **Direct inline stop & address typing (`HomeSearchScreen`):** Replaced the modal bottom sheet on the `Odkiaľ` / `Kam` inputs with direct inline `OutlinedTextField` inputs and an instant live suggestion list right below the search fields (grouped stops with expandable platforms, OSM Photon/Nominatim addresses, and matching line numbers), with automatic focus progression from Origin to Destination for minimal taps.
+
 ## [0.2.1] - 2026-12-30
 
 ### Changed

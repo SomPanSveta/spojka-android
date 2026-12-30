@@ -750,7 +750,18 @@ class MapViewModel(
 
         result.fold(
             onSuccess = { fetched ->
-                val validVehicles = fetched.filter { MapGeoJsonBuilder.isValidCoordinate(it.lat, it.lon) }
+                // Deduplicate physical vehicles by vehicleId (e.g. KORDIS emits paired FeedEntities
+                // for split urban/regional calendar trips on the same bus), preferring entries
+                // with a resolved delay and the freshest timestamp.
+                val validVehicles = fetched
+                    .asSequence()
+                    .filter { MapGeoJsonBuilder.isValidCoordinate(it.lat, it.lon) }
+                    .sortedWith(
+                        compareByDescending<VehiclePosition> { it.delaySeconds != null }
+                            .thenByDescending { it.timestampEpochMs }
+                    )
+                    .distinctBy { it.vehicleId }
+                    .toList()
                 val now = clock()
                 var autoSelectVehicleId: String? = null
 

@@ -8,7 +8,9 @@ import dev.spojka.transit.core.model.VehiclePosition
 import dev.spojka.transit.core.model.VehiclePositionSource
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
+import io.ktor.client.request.header
 import io.ktor.client.statement.readRawBytes
+import io.ktor.http.HttpHeaders
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -84,9 +86,18 @@ class GtfsRtRealtimeProvider(
             val delaysByTripId = loadTripDelaysSafe(feed, url)
             val nowMs = System.currentTimeMillis()
 
+            val feedTimestamp = feed.timestampEpochSec
             val candidatePositions = feed.vehiclePositions.filter { vp ->
-                SchedulePositionInterpolator.isValidCoordinate(vp.lat, vp.lon) &&
-                    (bbox == null || bbox.contains(vp.lat, vp.lon))
+                if (!SchedulePositionInterpolator.isValidCoordinate(vp.lat, vp.lon)) return@filter false
+                if (bbox != null && !bbox.contains(vp.lat, vp.lon)) return@filter false
+                // Drop stale vehicles parked in depots (e.g. KORDIS keeps vehicles in feed
+                // for hours after their last GPS update).
+                if (feedTimestamp != null && vp.timestampEpochSec != null &&
+                    (feedTimestamp - vp.timestampEpochSec) > MAX_VEHICLE_AGE_SEC
+                ) {
+                    return@filter false
+                }
+                true
             }
 
             val tripIds = candidatePositions.mapNotNull { it.tripId?.takeIf(String::isNotBlank) }.toSet()
@@ -103,7 +114,15 @@ class GtfsRtRealtimeProvider(
                 val shortName = meta?.routeShortName?.takeIf { it.isNotBlank() }
                     ?: routeShortNameResolver(vp.routeId)?.trim()?.takeIf { it.isNotEmpty() }
                     ?: vp.routeId?.takeIf { it.isNotBlank() }
-                    ?: vp.vehicleLabel?.takeIf { it.isNotBlank() }
+                    // Only fall back to vehicleLabel when no DB tripMetadataResolver is wired
+                    // and the vehicle actually belongs to a trip; otherwise depot vehicles
+                    // (tripId == null, vehicleLabel = fleet number like "1101") would appear
+                    // as bogus transit lines.
+                    ?: if (resolver == null && !vp.tripId.isNullOrBlank()) {
+                        vp.vehicleLabel?.takeIf { it.isNotBlank() }
+                    } else {
+                        null
+                    }
                     ?: return@mapNotNull null
 
                 if (!routeShortNames.isNullOrEmpty() && shortName !in routeShortNames) {
@@ -210,7 +229,13 @@ class GtfsRtRealtimeProvider(
     }
 
     private suspend fun fetchBytes(url: String): ByteArray {
-        val response = httpClient.get(url)
+        val response = httpClient.get(url) {
+            // Explicitly advertise binary protobuf / wildcard so strict servers (e.g. KORDIS IIS)
+            // never return HTTP 406 Not Acceptable when Ktor ContentNegotiation adds application/json,
+            // and bypass any intermediate proxy cache (KORDIS sets Cache-Control: max-age=86400).
+            header(HttpHeaders.Accept, "application/x-protobuf, application/octet-stream, */*")
+            header(HttpHeaders.CacheControl, "no-cache")
+        }
         check(response.status.isSuccess()) {
             "GTFS-RT feed $url returned HTTP ${response.status.value}"
         }
@@ -218,6 +243,8 @@ class GtfsRtRealtimeProvider(
     }
 
     companion object {
+        /** Maximum allowed age of a vehicle's GPS fix relative to the feed header timestamp. */
+        const val MAX_VEHICLE_AGE_SEC: Long = 300L
         /**
          * Normalizes zero-padded KORDIS stop IDs (`U01664Z01` -> `U1664Z1`) so GTFS-RT stop_ids
          * match static GTFS `stop_times.stop_id` rows without regex overhead.

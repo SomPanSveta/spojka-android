@@ -5,6 +5,14 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.5] - 2026-12-30
+
+### Fixed
+- **Brno / IDS JMK Live GPS & Real-Time Delays Fixed (`SpojHttpClientFactory`, `GtfsRtRealtimeProvider`, `MapViewModel`):**
+  - Fixed the root cause of Brno falling back to schedule estimates (`200 odhad` / `Plán`) instead of live KORDIS GPS & delays: Ktor's `ContentNegotiation` previously sent a bare `Accept: application/json` header, which Microsoft IIS on `kordis-jmk.cz/gtfs/gtfsReal.dat` rejected with **HTTP 406 Not Acceptable**. Adding `*/*` to `SpojHttpClientFactory` default headers plus `Accept: application/x-protobuf, application/octet-stream, */*` and `Cache-Control: no-cache` in `GtfsRtRealtimeProvider` restores live KORDIS GPS positions and real-time delays (the same KORDIS data source powering IRIS `mapa.idsjmk.cz`) across the Map, Departure Board, Home cards, Connection Results, and Glance Widget.
+  - Filtered out stale depot vehicles (> 5 minutes older than feed header) and out-of-service vehicles without a trip/route so parked depot units never appear as fake transit lines.
+  - Deduplicated paired KORDIS calendar-split entities by `vehicleId` on the Map so each physical vehicle renders once while keeping all `trip_id` mappings available for departure and routing delay lookups.
+
 ## [0.11.4] - 2026-12-30
 
 ### Fixed

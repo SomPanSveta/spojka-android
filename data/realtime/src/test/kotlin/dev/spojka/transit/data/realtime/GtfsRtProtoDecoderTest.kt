@@ -479,6 +479,115 @@ class GtfsRtProtoDecoderTest {
         assertEquals(OccupancyStatus.UNKNOWN, vehicles.last().occupancyStatus)
     }
 
+    @Test
+    fun `GtfsRtRealtimeProvider sends wildcard Accept header and filters stale or depot vehicles`() = runTest {
+        val headerTs = 1_798_662_800L
+        val feedBytes = protoMessage {
+            writeMessage(1) {
+                writeString(1, "2.0")
+                writeVarint(3, headerTs)
+            }
+            // 1. Fresh active vehicle (4s old, valid tripId)
+            writeRawField(
+                2,
+                protoMessage {
+                    writeString(1, "e_active")
+                    writeMessage(4) {
+                        writeMessage(1) { writeString(1, "31637") }
+                        writeMessage(2) {
+                            writeFloat(1, 49.195f)
+                            writeFloat(2, 16.607f)
+                        }
+                        writeVarint(5, headerTs - 4L)
+                        writeMessage(8) {
+                            writeString(1, "10880")
+                            writeString(2, "1088")
+                        }
+                    }
+                },
+            )
+            // 2. Stale depot vehicle (40 minutes old)
+            writeRawField(
+                2,
+                protoMessage {
+                    writeString(1, "e_stale")
+                    writeMessage(4) {
+                        writeMessage(1) { writeString(1, "34096") }
+                        writeMessage(2) {
+                            writeFloat(1, 49.192f)
+                            writeFloat(2, 16.573f)
+                        }
+                        writeVarint(5, headerTs - 2_400L)
+                        writeMessage(8) {
+                            writeString(1, "11170")
+                            writeString(2, "1117")
+                        }
+                    }
+                },
+            )
+            // 3. Out-of-service depot vehicle (fresh timestamp, but no tripId and no routeId)
+            writeRawField(
+                2,
+                protoMessage {
+                    writeString(1, "e_depot")
+                    writeMessage(4) {
+                        writeMessage(2) {
+                            writeFloat(1, 49.192f)
+                            writeFloat(2, 16.573f)
+                        }
+                        writeVarint(5, headerTs - 2L)
+                        writeMessage(8) {
+                            writeString(1, "11010")
+                            writeString(2, "1101")
+                        }
+                    }
+                },
+            )
+        }
+
+        var capturedAccept = ""
+        var capturedCacheControl = ""
+        val engine = MockEngine { request ->
+            capturedAccept = request.headers.getAll(HttpHeaders.Accept).orEmpty().joinToString(", ")
+            capturedCacheControl = request.headers[HttpHeaders.CacheControl].orEmpty()
+            // Mimic Microsoft IIS strict content negotiation: reject bare Accept: application/json
+            if (!capturedAccept.contains("*/*") && !capturedAccept.contains("application/octet-stream")) {
+                respond(content = ByteArray(0), status = HttpStatusCode.NotAcceptable)
+            } else {
+                respond(
+                    content = feedBytes,
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, "application/octet-stream"),
+                )
+            }
+        }
+
+        val provider = GtfsRtRealtimeProvider(
+            httpClient = SpojHttpClientFactory.create(engine),
+            regionId = "cz_brno_jmk",
+            vehiclePositionsUrl = "https://kordis-jmk.cz/gtfs/gtfsReal.dat",
+            tripMetadataResolver = { ids ->
+                ids.filter { it == "31637" || it == "34096" }.associateWith { tid ->
+                    GtfsRtTripMeta(
+                        tripId = tid,
+                        routeId = "L1",
+                        routeShortName = "1",
+                        routeType = RouteType.TRAM,
+                        headsign = "Řečkovice",
+                    )
+                }
+            },
+        )
+
+        val vehicles = provider.fetchVehicles().getOrThrow()
+        assertTrue("Expected Accept header to include */*, got: $capturedAccept", capturedAccept.contains("*/*"))
+        assertEquals("no-cache", capturedCacheControl)
+        assertEquals(1, vehicles.size)
+        assertEquals("10880", vehicles.first().vehicleId)
+        assertEquals("1", vehicles.first().routeShortName)
+        assertEquals(VehiclePositionSource.LIVE_GPS, vehicles.first().source)
+    }
+
     private fun protoMessage(block: ProtoBuilder.() -> Unit): ByteArray =
         ProtoBuilder().apply(block).toByteArray()
 }

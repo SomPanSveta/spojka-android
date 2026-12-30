@@ -36,6 +36,10 @@ object SpojHttpClientFactory {
             }
             install(DefaultRequest) {
                 header(HttpHeaders.UserAgent, userAgent)
+                // Ktor's ContentNegotiation appends Accept: application/json; including */*
+                // prevents strict servers (e.g. Microsoft IIS serving KORDIS gtfsReal.dat)
+                // from rejecting binary/protobuf/ZIP/HTML requests with HTTP 406 Not Acceptable.
+                header(HttpHeaders.Accept, "*/*")
             }
             followRedirects = true
         }

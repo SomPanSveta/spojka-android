@@ -49,12 +49,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.spoj.transit.core.database.meta.AppSettings
+import dev.spoj.transit.core.model.ShortcutType
 import dev.spoj.transit.core.routing.RoutePlace
 import dev.spoj.transit.core.ui.components.ServiceAlertBanner
 import dev.spoj.transit.core.ui.components.SkeletonList
 import dev.spoj.transit.core.ui.locale.AppLanguage
 import dev.spoj.transit.core.ui.locale.LocaleHelper
 import dev.spoj.transit.core.ui.theme.SpojThemeMode
+import dev.spoj.transit.data.gtfs.RegionRegistry
 import dev.spoj.transit.feature.departures.DeparturesModeTab
 import dev.spoj.transit.feature.departures.DeparturesScreen
 import dev.spoj.transit.feature.departures.DeparturesViewModel
@@ -64,6 +66,7 @@ import dev.spoj.transit.feature.map.GeoPoint
 import dev.spoj.transit.feature.map.MapNavArgs
 import dev.spoj.transit.feature.map.MapViewModel
 import dev.spoj.transit.feature.map.TransitMapScreen
+import dev.spoj.transit.feature.regions.OnboardingRegionPicker
 import dev.spoj.transit.feature.regions.RegionsScreen
 import dev.spoj.transit.feature.regions.RegionsViewModel
 import dev.spoj.transit.feature.regions.SettingsScreen
@@ -72,6 +75,7 @@ import dev.spoj.transit.feature.search.HomeSearchScreen
 import dev.spoj.transit.feature.search.HomeSearchViewModel
 import dev.spoj.transit.feature.search.PlaceSearchViewModel
 import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
 
 enum class SpojRootTab {
     SEARCH,
@@ -86,28 +90,39 @@ enum class MoreSubTab {
     SETTINGS,
 }
 
-data class DeepLinkDeparturesTarget(
-    val regionId: String,
-    val stopId: String,
-    val requestId: Long = System.nanoTime(),
-)
+sealed interface SpojDeepLink {
+    val requestId: Long
+
+    data class Departures(
+        val regionId: String,
+        val stopId: String,
+        override val requestId: Long = System.nanoTime(),
+    ) : SpojDeepLink
+
+    data class QuickRoute(
+        val shortcutType: ShortcutType,
+        override val requestId: Long = System.nanoTime(),
+    ) : SpojDeepLink
+}
 
 /**
  * Complete Material 3 4-tab Bottom Navigation shell integrating Search, Departures,
  * MapLibre Map, and More (Service Alerts + Favorites + Regions Manager + Settings)
- * with seamless cross-tab handoffs and Glance Widget deep linking.
+ * with seamless cross-tab handoffs, first-run Onboarding, and Glance Widget deep linking.
  */
 @Composable
 fun SpojAppShell(
     settings: AppSettings,
-    deepLinkTarget: DeepLinkDeparturesTarget?,
+    deepLinkTarget: SpojDeepLink?,
     onDeepLinkConsumed: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(SpojRootTab.SEARCH) }
     var moreSubTab by rememberSaveable { mutableStateOf(MoreSubTab.OVERVIEW) }
     var mapNavArgs by remember { mutableStateOf(MapNavArgs()) }
+    var onboardingDismissed by rememberSaveable { mutableStateOf(false) }
 
+    val regionRegistry: RegionRegistry = koinInject()
     val homeSearchViewModel: HomeSearchViewModel = koinViewModel()
     val placeSearchViewModel: PlaceSearchViewModel = koinViewModel()
     val connectionResultsViewModel: ConnectionResultsViewModel = koinViewModel()
@@ -120,14 +135,79 @@ fun SpojAppShell(
     val regionsViewModel: RegionsViewModel = koinViewModel()
     val moreOverviewViewModel: MoreOverviewViewModel = koinViewModel()
 
-    // Handle incoming Glance Widget deep link: spoj://departures/{regionId}/{stopId}
+    val regionsState by regionsViewModel.uiState.collectAsStateWithLifecycle()
+    val homeState by homeSearchViewModel.uiState.collectAsStateWithLifecycle()
+    val languageTag = LocaleHelper.effectiveLanguageTag(AppLanguage.fromStored(settings.appLanguage))
+
+    // Handle incoming Glance Widget deep links:
+    //  - spoj://departures/{regionId}/{stopId}
+    //  - spoj://route/home & spoj://route/work
     LaunchedEffect(deepLinkTarget) {
-        if (deepLinkTarget != null) {
-            departuresViewModel.selectTab(DeparturesModeTab.BOARD)
-            departuresViewModel.openStop(deepLinkTarget.regionId, deepLinkTarget.stopId)
-            selectedTab = SpojRootTab.DEPARTURES
-            onDeepLinkConsumed()
+        when (deepLinkTarget) {
+            is SpojDeepLink.Departures -> {
+                onboardingDismissed = true
+                departuresViewModel.selectTab(DeparturesModeTab.BOARD)
+                departuresViewModel.openStop(deepLinkTarget.regionId, deepLinkTarget.stopId)
+                selectedTab = SpojRootTab.DEPARTURES
+                onDeepLinkConsumed()
+            }
+            is SpojDeepLink.QuickRoute -> {
+                onboardingDismissed = true
+                selectedTab = SpojRootTab.SEARCH
+                homeSearchViewModel.triggerPinnedShortcut(deepLinkTarget.shortcutType)
+                onDeepLinkConsumed()
+            }
+            null -> Unit
         }
+    }
+
+    val showOnboarding = regionsState.hasLoadedInstalledRegions &&
+        regionsState.enabledRegions.none { it.isInstalled } &&
+        !onboardingDismissed
+
+    if (showOnboarding) {
+        val detectedRegionId = homeState.currentLocation?.let { loc ->
+            regionRegistry.findByCoordinates(loc.lat, loc.lon, onlyEnabled = true).firstOrNull()?.id
+        }
+        Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
+            OnboardingRegionPicker(
+                enabledRegions = regionsState.enabledRegions,
+                detectedRegionId = detectedRegionId,
+                progressMap = regionsState.progressMap,
+                onDownloadRegion = { regionId ->
+                    regionsViewModel.requestDownloadOrUpdate(regionId, force = false, languageTag = languageTag)
+                },
+                onSkip = { onboardingDismissed = true },
+                languageTag = languageTag,
+                modifier = Modifier.padding(innerPadding),
+            )
+            regionsState.pendingCellularDownload?.let { pending ->
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = regionsViewModel::dismissCellularDownload,
+                    title = { Text(stringResource(dev.spoj.transit.core.ui.R.string.dialog_cellular_title)) },
+                    text = {
+                        Text(
+                            stringResource(
+                                dev.spoj.transit.core.ui.R.string.dialog_cellular_body,
+                                pending.regionName,
+                                dev.spoj.transit.feature.regions.RegionFormatters.formatBytes(pending.estimatedBytes),
+                            )
+                        )
+                    },
+                    confirmButton = {
+                        androidx.compose.material3.Button(onClick = regionsViewModel::confirmCellularDownload) {
+                            Text(stringResource(dev.spoj.transit.core.ui.R.string.dialog_cellular_confirm))
+                        }
+                    },
+                    dismissButton = {
+                        androidx.compose.material3.TextButton(onClick = regionsViewModel::dismissCellularDownload) {
+                            Text(stringResource(dev.spoj.transit.core.ui.R.string.dialog_cancel))
+                        }
+                    },
+                )
+            }
+        }
+        return
     }
 
     val themeMode = SpojThemeMode.fromStored(settings.themeMode)
@@ -203,6 +283,9 @@ fun SpojAppShell(
                         highlightRoutePolyline = polyline,
                     )
                     selectedTab = SpojRootTab.MAP
+                },
+                smsTicketsForRegion = { regionId ->
+                    regionRegistry.getById(regionId)?.definition?.smsTickets.orEmpty()
                 },
                 modifier = contentModifier,
             )
@@ -427,6 +510,9 @@ private fun MoreHubScreen(
                 onMaxTransfersChange = regionsViewModel::updateMaxTransfers,
                 onMinTransferTimeChange = regionsViewModel::updateMinTransferTimeSec,
                 onWalkingSpeedChange = regionsViewModel::updateWalkingSpeedMps,
+                currentVersionName = regionsState.currentVersionName,
+                appUpdateState = regionsState.appUpdateState,
+                onCheckAppUpdate = regionsViewModel::checkForAppUpdate,
             )
         }
     }

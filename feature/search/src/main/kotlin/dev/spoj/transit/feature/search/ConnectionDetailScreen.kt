@@ -3,7 +3,6 @@ package dev.spoj.transit.feature.search
 import android.content.Context
 import android.content.Intent
 import android.provider.CalendarContract
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,9 +23,9 @@ import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material.icons.rounded.TransferWithinAStation
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -46,21 +44,19 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.spoj.transit.core.model.GtfsTime
-import dev.spoj.transit.core.routing.GeoPoint
+import dev.spoj.transit.core.model.SmsTicketOption
 import dev.spoj.transit.core.routing.Itinerary
 import dev.spoj.transit.core.routing.ItineraryLeg
 import dev.spoj.transit.core.routing.ItineraryTextFormatter
@@ -80,12 +76,14 @@ fun ConnectionDetailScreen(
     itinerary: Itinerary,
     onBack: () -> Unit,
     onShowOnFullMap: (Itinerary) -> Unit,
+    smsTickets: List<SmsTicketOption> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val companionState by TripCompanionStateHolder.activeTrip.collectAsStateWithLifecycle()
     val isTrackingThis = companionState != null && companionState?.itinerary == itinerary
     val expandedIntermediates = remember { mutableStateMapOf<Int, Boolean>() }
+    var showSmsSheet by remember { mutableStateOf(false) }
     val summaryLocale = if (Locale.getDefault().language.startsWith("cs", ignoreCase = true)) {
         SummaryLocale.CS
     } else {
@@ -122,11 +120,11 @@ fun ConnectionDetailScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Top Mini-Map Preview Card
+            // Top Interactive MapLibre Mini-Map
             item(key = "mini_map_preview") {
-                MiniMapPreviewCard(
-                    points = itinerary.polylineCoordinates,
-                    onShowOnFullMap = { onShowOnFullMap(itinerary) },
+                ItineraryMiniMap(
+                    itinerary = itinerary,
+                    onShowItineraryOnMap = { onShowOnFullMap(itinerary) },
                 )
             }
 
@@ -197,7 +195,20 @@ fun ConnectionDetailScreen(
                 }
             }
 
-            // Bottom Share + Add to Calendar row
+            // Bottom SMS ticket (when configured on region) + Share + Add to Calendar
+            if (smsTickets.isNotEmpty()) {
+                item(key = "sms_ticket_cta") {
+                    FilledTonalButton(
+                        onClick = { showSmsSheet = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Rounded.Sms, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.detail_sms_ticket))
+                    }
+                }
+            }
+
             item(key = "share_calendar_row") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -223,69 +234,12 @@ fun ConnectionDetailScreen(
             }
         }
     }
-}
 
-@Composable
-private fun MiniMapPreviewCard(
-    points: List<GeoPoint>,
-    onShowOnFullMap: () -> Unit,
-) {
-    val lineColor = MaterialTheme.colorScheme.primary
-    val nodeColor = MaterialTheme.colorScheme.secondary
-
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.detail_mini_map_title),
-                style = MaterialTheme.typography.titleSmall,
-            )
-
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(110.dp),
-            ) {
-                val valid = points.filter { it.lat > 1.0 && it.lon > 1.0 }
-                if (valid.size >= 2) {
-                    val minLat = valid.minOf { it.lat }
-                    val maxLat = valid.maxOf { it.lat }
-                    val minLon = valid.minOf { it.lon }
-                    val maxLon = valid.maxOf { it.lon }
-                    val latSpan = (maxLat - minLat).coerceAtLeast(1e-4)
-                    val lonSpan = (maxLon - minLon).coerceAtLeast(1e-4)
-                    val pad = 16.dp.toPx()
-                    val w = size.width - pad * 2
-                    val h = size.height - pad * 2
-
-                    val offsets = valid.map { pt ->
-                        val x = pad + ((pt.lon - minLon) / lonSpan).toFloat() * w
-                        val y = pad + (1f - ((pt.lat - minLat) / latSpan).toFloat()) * h
-                        Offset(x, y)
-                    }
-                    val path = Path().apply {
-                        moveTo(offsets.first().x, offsets.first().y)
-                        offsets.drop(1).forEach { lineTo(it.x, it.y) }
-                    }
-                    drawPath(path, color = lineColor, style = Stroke(width = 6f, cap = StrokeCap.Round))
-                    drawCircle(color = nodeColor, radius = 10f, center = offsets.first())
-                    drawCircle(color = lineColor, radius = 10f, center = offsets.last())
-                }
-            }
-
-            OutlinedButton(onClick = onShowOnFullMap, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Rounded.Map, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.detail_show_full_map))
-            }
-        }
+    if (showSmsSheet && smsTickets.isNotEmpty()) {
+        SmsTicketSheet(
+            smsTickets = smsTickets,
+            onDismiss = { showSmsSheet = false },
+        )
     }
 }
 

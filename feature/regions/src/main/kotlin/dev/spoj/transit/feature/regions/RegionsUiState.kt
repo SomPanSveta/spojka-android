@@ -1,6 +1,7 @@
 package dev.spoj.transit.feature.regions
 
 import dev.spoj.transit.core.database.meta.AppSettings
+import dev.spoj.transit.core.model.AppReleaseInfo
 import dev.spoj.transit.core.model.GtfsDate
 import dev.spoj.transit.core.model.InstalledRegionInfo
 import dev.spoj.transit.core.model.RegionDataStatus
@@ -56,15 +57,27 @@ data class PendingDeleteRegion(
     val regionName: String,
 )
 
+sealed interface AppUpdateUiState {
+    data object Idle : AppUpdateUiState
+    data object Checking : AppUpdateUiState
+    data class UpToDate(val currentVersion: String) : AppUpdateUiState
+    data class UpdateAvailable(val release: AppReleaseInfo) : AppUpdateUiState
+    data class Error(val message: String) : AppUpdateUiState
+}
+
 data class RegionsUiState(
     val enabledRegions: List<RegionCardUiModel> = emptyList(),
     val upcomingRegions: List<RegionCardUiModel> = emptyList(),
+    val progressMap: Map<String, RegionUpdateProgress> = emptyMap(),
+    val hasLoadedInstalledRegions: Boolean = false,
     val settings: AppSettings = AppSettings(),
     val selectedTab: RegionsTab = RegionsTab.REGIONS,
     val isCheckingUpdates: Boolean = false,
     val lastCheckMessage: String? = null,
     val pendingCellularDownload: PendingCellularDownload? = null,
     val pendingDeleteRegion: PendingDeleteRegion? = null,
+    val currentVersionName: String = "",
+    val appUpdateState: AppUpdateUiState = AppUpdateUiState.Idle,
 )
 
 object RegionFormatters {

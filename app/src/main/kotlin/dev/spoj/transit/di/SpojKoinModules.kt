@@ -1,9 +1,11 @@
 package dev.spoj.transit.di
 
+import dev.spoj.transit.BuildConfig
 import dev.spoj.transit.MoreOverviewViewModel
 import dev.spoj.transit.core.database.meta.AppMetaDatabase
 import dev.spoj.transit.core.database.region.RegionDatabaseManager
 import dev.spoj.transit.core.network.AddressGeocoder
+import dev.spoj.transit.core.network.AppUpdateChecker
 import dev.spoj.transit.core.network.ManifestClient
 import dev.spoj.transit.core.network.SpojHttpClientFactory
 import dev.spoj.transit.data.gtfs.GtfsZipImporter
@@ -12,8 +14,11 @@ import dev.spoj.transit.data.gtfs.RegionUpdater
 import dev.spoj.transit.data.realtime.ActiveTripDataSource
 import dev.spoj.transit.data.realtime.BrnoRealtimeVehicleProvider
 import dev.spoj.transit.data.realtime.BrnoServiceAlertProvider
+import dev.spoj.transit.data.realtime.GtfsRtRealtimeProvider
 import dev.spoj.transit.data.realtime.RealtimeRegistry
+import dev.spoj.transit.data.realtime.RealtimeVehicleProvider
 import dev.spoj.transit.data.realtime.ScheduleInterpolatedVehicleProvider
+import dev.spoj.transit.data.realtime.ServiceAlertProvider
 import dev.spoj.transit.data.realtime.TripInterpolationInput
 import dev.spoj.transit.feature.departures.featureDeparturesModule
 import dev.spoj.transit.feature.map.featureMapModule
@@ -86,6 +91,7 @@ val coreNetworkModule = module {
     single { SpojHttpClientFactory.create() }
     single { ManifestClient(get()) }
     single { AddressGeocoder(get()) }
+    single { AppUpdateChecker(get()) }
 }
 
 val dataGtfsModule = module {
@@ -109,6 +115,7 @@ val dataRealtimeModule = module {
     single {
         val registry: RegionRegistry = get()
         val dataSource: ActiveTripDataSource = get()
+        val httpClient: io.ktor.client.HttpClient = get()
         val estimatedProviders = registry.enabledRegions().map { provider ->
             ScheduleInterpolatedVehicleProvider(
                 regionId = provider.id,
@@ -116,14 +123,39 @@ val dataRealtimeModule = module {
                 dataSource = dataSource,
             )
         }
+        val estimatedByRegion = estimatedProviders.associateBy { it.regionId }
+
+        val gtfsRtProviders = registry.enabledRegions().mapNotNull { region ->
+            val rt = region.definition.realtimeSource ?: return@mapNotNull null
+            if (rt.gtfsRtVehiclePositionsUrl.isNullOrBlank() &&
+                rt.gtfsRtTripUpdatesUrl.isNullOrBlank() &&
+                rt.gtfsRtAlertsUrl.isNullOrBlank()
+            ) {
+                return@mapNotNull null
+            }
+            GtfsRtRealtimeProvider(
+                httpClient = httpClient,
+                regionId = region.id,
+                vehiclePositionsUrl = rt.gtfsRtVehiclePositionsUrl,
+                tripUpdatesUrl = rt.gtfsRtTripUpdatesUrl,
+                alertsUrl = rt.gtfsRtAlertsUrl,
+                fallbackEstimatedProvider = estimatedByRegion[region.id],
+            )
+        }
+
+        val liveVehicleProviders: List<RealtimeVehicleProvider> = buildList {
+            add(BrnoRealtimeVehicleProvider(httpClient = httpClient))
+            addAll(gtfsRtProviders)
+        }
+        val alertProviders: List<ServiceAlertProvider> = buildList {
+            add(BrnoServiceAlertProvider(httpClient = httpClient))
+            addAll(gtfsRtProviders)
+        }
+
         RealtimeRegistry(
-            liveVehicleProviders = listOf(
-                BrnoRealtimeVehicleProvider(httpClient = get()),
-            ),
+            liveVehicleProviders = liveVehicleProviders,
             estimatedVehicleProviders = estimatedProviders,
-            alertProviders = listOf(
-                BrnoServiceAlertProvider(httpClient = get()),
-            ),
+            alertProviders = alertProviders,
         )
     }
 }
@@ -145,6 +177,8 @@ val featureRegionsModule = module {
             regionRegistry = get(),
             repository = get(),
             connectivityChecker = get(),
+            appUpdateChecker = get(),
+            currentVersionName = BuildConfig.VERSION_NAME,
         )
     }
 }

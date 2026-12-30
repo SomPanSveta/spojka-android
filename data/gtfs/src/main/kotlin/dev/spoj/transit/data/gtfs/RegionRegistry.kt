@@ -7,6 +7,7 @@ import dev.spoj.transit.core.model.LocalizedName
 import dev.spoj.transit.core.model.RealtimeSourceConfig
 import dev.spoj.transit.core.model.RegionCapability
 import dev.spoj.transit.core.model.RegionDefinition
+import dev.spoj.transit.core.model.SmsTicketOption
 import dev.spoj.transit.core.model.TransitRegionProvider
 
 class DeclarativeTransitRegionProvider(
@@ -90,6 +91,35 @@ class RegionRegistry(
                         attribution = "OpenDataBrno / KORDIS JMK / DPMB (CC BY 4.0)",
                     ),
                     smokeTestStop = "Hlavni nadrazi",
+                    smsTickets = listOf(
+                        SmsTicketOption(
+                            id = "brno_20",
+                            phoneNumber = "90206",
+                            smsCode = "BRNO20",
+                            titleSk = "DPMB 20 min",
+                            titleCs = "DPMB 20 min",
+                            durationMinutes = 20,
+                            priceLabel = "20 Kč",
+                        ),
+                        SmsTicketOption(
+                            id = "brno_75",
+                            phoneNumber = "90206",
+                            smsCode = "BRNO75",
+                            titleSk = "DPMB 75 min",
+                            titleCs = "DPMB 75 min",
+                            durationMinutes = 75,
+                            priceLabel = "29 Kč",
+                        ),
+                        SmsTicketOption(
+                            id = "brno_24",
+                            phoneNumber = "90206",
+                            smsCode = "BRNO24",
+                            titleSk = "DPMB 24 hod",
+                            titleCs = "DPMB 24 hod",
+                            durationMinutes = 1440,
+                            priceLabel = "99 Kč",
+                        ),
+                    ),
                 )
             ),
             DeclarativeTransitRegionProvider(
@@ -128,6 +158,17 @@ class RegionRegistry(
                     ),
                     realtimeSource = null,
                     smokeTestStop = "Trencin",
+                    smsTickets = listOf(
+                        SmsTicketOption(
+                            id = "trencin_60",
+                            phoneNumber = "1100",
+                            smsCode = "TN",
+                            titleSk = "MHD Trenčín 60 min",
+                            titleCs = "MHD Trenčín 60 min",
+                            durationMinutes = 60,
+                            priceLabel = "1,20 €",
+                        ),
+                    ),
                 )
             ),
             DeclarativeTransitRegionProvider(
@@ -169,16 +210,17 @@ class RegionRegistry(
                         en = "Czech Republic National Rail (SŽ / CZPTT)",
                     ),
                     description = LocalizedName(
-                        cs = "Celostátní vlakové jízdní řády ČR (Fáze 2).",
-                        sk = "Celoštátne vlakové cestovné poriadky ČR (Fáza 2).",
-                        en = "National Czech rail feeds (Phase 2).",
+                        cs = "Celostátní vlakové jízdní řády ČR (SŽ / CZPTT).",
+                        sk = "Celoštátne vlakové cestovné poriadky ČR (SŽ / CZPTT).",
+                        en = "National Czech rail feeds (SŽ / CZPTT).",
                     ),
                     timezone = "Europe/Prague",
                     bbox = BoundingBox(minLat = 48.55, minLon = 12.09, maxLat = 51.06, maxLon = 18.86),
-                    enabled = false,
+                    enabled = true,
                     capabilities = setOf(
                         RegionCapability.OFFLINE_SCHEDULE,
                         RegionCapability.SCHEDULE_INTERPOLATION,
+                        RegionCapability.LOCAL_ROUTING,
                     ),
                     gtfsSource = GtfsSourceConfig(
                         directZipUrl = "https://motis.obehy.cz/get-feeds/cz-czptt-gtfs.zip",
@@ -198,18 +240,19 @@ class RegionRegistry(
                         en = "Prague & Central Bohemia (PID)",
                     ),
                     description = LocalizedName(
-                        cs = "Pražská integrovaná doprava (Fáze 2).",
-                        sk = "Pražská integrovaná doprava (Fáza 2).",
-                        en = "Prague Integrated Transit (Phase 2).",
+                        cs = "Pražská integrovaná doprava — metro, tramvaje, autobusy a vlaky PID.",
+                        sk = "Pražská integrovaná doprava — metro, električky, autobusy a vlaky PID.",
+                        en = "Prague Integrated Transit (PID) metro, trams, buses and trains.",
                     ),
                     timezone = "Europe/Prague",
                     bbox = BoundingBox(minLat = 49.50, minLon = 13.40, maxLat = 50.55, maxLon = 15.55),
-                    enabled = false,
+                    enabled = true,
                     capabilities = setOf(
                         RegionCapability.OFFLINE_SCHEDULE,
                         RegionCapability.LIVE_GPS,
                         RegionCapability.SCHEDULE_INTERPOLATION,
                         RegionCapability.SERVICE_ALERTS,
+                        RegionCapability.LOCAL_ROUTING,
                     ),
                     gtfsSource = GtfsSourceConfig(
                         directZipUrl = "https://data.pid.cz/PID_GTFS.zip",
@@ -217,6 +260,35 @@ class RegionRegistry(
                     ),
                     realtimeSource = null,
                     smokeTestStop = "Muzeum",
+                    smsTickets = listOf(
+                        SmsTicketOption(
+                            id = "pid_30",
+                            phoneNumber = "90206",
+                            smsCode = "DPT31",
+                            titleSk = "PID 30 min",
+                            titleCs = "PID 30 min",
+                            durationMinutes = 30,
+                            priceLabel = "31 Kč",
+                        ),
+                        SmsTicketOption(
+                            id = "pid_90",
+                            phoneNumber = "90206",
+                            smsCode = "DPT42",
+                            titleSk = "PID 90 min",
+                            titleCs = "PID 90 min",
+                            durationMinutes = 90,
+                            priceLabel = "42 Kč",
+                        ),
+                        SmsTicketOption(
+                            id = "pid_24",
+                            phoneNumber = "90206",
+                            smsCode = "DPT120",
+                            titleSk = "PID 24 hod",
+                            titleCs = "PID 24 hod",
+                            durationMinutes = 1440,
+                            priceLabel = "120 Kč",
+                        ),
+                    ),
                 )
             ),
             DeclarativeTransitRegionProvider(
@@ -229,16 +301,17 @@ class RegionRegistry(
                         en = "Slovakia National Rail (ŽSR / ZSSK)",
                     ),
                     description = LocalizedName(
-                        cs = "Celostátní vlakové jízdní řády SR (Fáze 2).",
-                        sk = "Celoštátne vlakové cestovné poriadky SR (Fáza 2).",
-                        en = "National Slovak rail feeds (Phase 2).",
+                        cs = "Celostátní vlakové jízdní řády SR (ŽSR / ZSSK).",
+                        sk = "Celoštátne vlakové cestovné poriadky SR (ŽSR / ZSSK).",
+                        en = "National Slovak rail feeds (ŽSR / ZSSK).",
                     ),
                     timezone = "Europe/Bratislava",
                     bbox = BoundingBox(minLat = 47.73, minLon = 16.83, maxLat = 49.61, maxLon = 22.56),
-                    enabled = false,
+                    enabled = true,
                     capabilities = setOf(
                         RegionCapability.OFFLINE_SCHEDULE,
                         RegionCapability.SCHEDULE_INTERPOLATION,
+                        RegionCapability.LOCAL_ROUTING,
                     ),
                     gtfsSource = GtfsSourceConfig(
                         directZipUrl = "https://transiq.xhyrom.dev/gtfs/sk/zssk.zip",

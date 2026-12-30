@@ -5,12 +5,20 @@ import dev.spoj.transit.core.model.InstalledRegionInfo
 import dev.spoj.transit.core.model.RegionDataStatus
 import dev.spoj.transit.core.model.RegionManifest
 import dev.spoj.transit.core.model.RegionManifestEntry
+import dev.spoj.transit.core.network.AppUpdateChecker
+import dev.spoj.transit.core.network.SpojHttpClientFactory
 import dev.spoj.transit.core.ui.locale.AppLanguage
 import dev.spoj.transit.core.ui.theme.SpojThemeMode
 import dev.spoj.transit.data.gtfs.RegionRegistry
 import dev.spoj.transit.data.gtfs.RegionUpdateOutcome
 import dev.spoj.transit.data.gtfs.RegionUpdateProgress
 import dev.spoj.transit.data.gtfs.UpdateSourceMode
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockEngineConfig
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -65,11 +73,15 @@ class RegionsViewModelTest {
 
         val installedCalls = mutableListOf<Pair<String, Boolean>>()
         val deletedCalls = mutableListOf<String>()
+        var fetchManifestCalls = 0
 
         override fun observeInstalledRegions(): Flow<List<InstalledRegionInfo>> = installedFlow
         override fun observeSettings(): Flow<AppSettings> = settingsFlow
         override fun observeProgress(): StateFlow<Map<String, RegionUpdateProgress>> = progressFlow
-        override suspend fun fetchManifest(): Result<RegionManifest> = manifestResult
+        override suspend fun fetchManifest(): Result<RegionManifest> {
+            fetchManifestCalls++
+            return manifestResult
+        }
 
         override suspend fun installOrUpdate(regionId: String, force: Boolean): RegionUpdateOutcome {
             installedCalls.add(regionId to force)
@@ -120,19 +132,22 @@ class RegionsViewModelTest {
     fun `cellular download shows exact size dialog and installs only after confirmation`() = runTest {
         val repo = FakeRegionsRepository()
         var isMetered = true
+        val registry = RegionRegistry()
         val vm = RegionsViewModel(
-            regionRegistry = RegionRegistry(),
+            regionRegistry = registry,
             repository = repo,
             connectivityChecker = object : RegionConnectivityChecker {
                 override fun isMeteredConnection(): Boolean = isMetered
             },
             todayProvider = { LocalDate.of(2026, 12, 30) },
+            autoFetchManifestOnInit = false,
         )
 
         val collectJob = launch { vm.uiState.collect() }
         advanceUntilIdle()
 
-        assertEquals(2, vm.uiState.value.enabledRegions.size)
+        assertEquals(registry.enabledRegions().size, vm.uiState.value.enabledRegions.size)
+        assertTrue(vm.uiState.value.enabledRegions.size >= 2)
         assertTrue(vm.uiState.value.upcomingRegions.isNotEmpty())
 
         // Fetch manifest first so exact compressed size is known
@@ -178,6 +193,7 @@ class RegionsViewModelTest {
             connectivityChecker = object : RegionConnectivityChecker {
                 override fun isMeteredConnection(): Boolean = false
             },
+            autoFetchManifestOnInit = false,
         )
 
         val collectJob = launch { vm.uiState.collect() }
@@ -204,5 +220,113 @@ class RegionsViewModelTest {
         assertEquals(1.65, s.walkingSpeedMps, 1e-6)
 
         collectJob.cancel()
+    }
+
+    @Test
+    fun `autoFetchManifestOnInit populates download sizes and validity dates immediately`() = runTest {
+        val repo = FakeRegionsRepository()
+        val vm = RegionsViewModel(
+            regionRegistry = RegionRegistry(),
+            repository = repo,
+            connectivityChecker = object : RegionConnectivityChecker {
+                override fun isMeteredConnection(): Boolean = false
+            },
+            todayProvider = { LocalDate.of(2026, 12, 30) },
+            autoFetchManifestOnInit = true,
+        )
+
+        val collectJob = launch { vm.uiState.collect() }
+        advanceUntilIdle()
+
+        assertEquals(1, repo.fetchManifestCalls)
+        assertFalse(vm.uiState.value.isCheckingUpdates)
+        val brnoCard = vm.uiState.value.enabledRegions.first { it.definition.id == RegionRegistry.REGION_BRNO_JMK }
+        assertNotNull(brnoCard.manifestEntry)
+        assertEquals(22_300_000L, brnoCard.downloadSizeBytes)
+        assertEquals(76_400_000L, brnoCard.diskSizeBytes)
+        assertEquals(20261223, brnoCard.manifestEntry!!.validFrom)
+        assertEquals(20270501, brnoCard.manifestEntry!!.validTo)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun `autoFetchManifestOnInit disabled stays deterministic and handles offline failure gracefully`() = runTest {
+        val repo = FakeRegionsRepository()
+        val deterministicVm = RegionsViewModel(
+            regionRegistry = RegionRegistry(),
+            repository = repo,
+            connectivityChecker = object : RegionConnectivityChecker {
+                override fun isMeteredConnection(): Boolean = false
+            },
+            autoFetchManifestOnInit = false,
+        )
+        val job1 = launch { deterministicVm.uiState.collect() }
+        advanceUntilIdle()
+        assertEquals(0, repo.fetchManifestCalls)
+        job1.cancel()
+
+        repo.manifestResult = Result.failure(RuntimeException("No network"))
+        val offlineVm = RegionsViewModel(
+            regionRegistry = RegionRegistry(),
+            repository = repo,
+            connectivityChecker = object : RegionConnectivityChecker {
+                override fun isMeteredConnection(): Boolean = false
+            },
+            autoFetchManifestOnInit = true,
+        )
+        val job2 = launch { offlineVm.uiState.collect() }
+        advanceUntilIdle()
+        assertEquals(1, repo.fetchManifestCalls)
+        assertFalse(offlineVm.uiState.value.isCheckingUpdates)
+        assertEquals("No network", offlineVm.uiState.value.lastCheckMessage)
+        job2.cancel()
+    }
+
+    @Test
+    fun `checkForAppUpdate emits UpdateAvailable when newer GitHub release exists`() = runTest {
+        val mockConfig = MockEngineConfig().apply {
+            dispatcher = testDispatcher
+            addHandler {
+                respond(
+                    content = """
+                        {
+                          "tag_name": "v0.3.0",
+                          "html_url": "https://github.com/SomPanSveta/spoj-android/releases/tag/v0.3.0",
+                          "assets": [
+                            {
+                              "name": "spoj-v0.3.0-arm64-v8a-release.apk",
+                              "browser_download_url": "https://github.com/SomPanSveta/spoj-android/releases/download/v0.3.0/spoj-v0.3.0-arm64-v8a-release.apk"
+                            }
+                          ]
+                        }
+                    """.trimIndent(),
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                )
+            }
+        }
+        val checker = AppUpdateChecker(SpojHttpClientFactory.create(engine = MockEngine(mockConfig)))
+        val vm = RegionsViewModel(
+            regionRegistry = RegionRegistry(),
+            repository = FakeRegionsRepository(),
+            connectivityChecker = object : RegionConnectivityChecker {
+                override fun isMeteredConnection(): Boolean = false
+            },
+            appUpdateChecker = checker,
+            currentVersionName = "0.2.0",
+            autoFetchManifestOnInit = false,
+        )
+
+        val job = launch { vm.uiState.collect() }
+        advanceUntilIdle()
+
+        vm.checkForAppUpdate()
+        advanceUntilIdle()
+
+        val updateState = vm.uiState.value.appUpdateState
+        assertTrue("Expected UpdateAvailable, got $updateState", updateState is AppUpdateUiState.UpdateAvailable)
+        assertEquals("v0.3.0", (updateState as AppUpdateUiState.UpdateAvailable).release.tagName)
+        job.cancel()
     }
 }

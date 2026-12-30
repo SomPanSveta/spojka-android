@@ -63,6 +63,35 @@ enum class RegionDataStatus {
     ERROR,
 }
 
+@Serializable
+data class SmsTicketOption(
+    val id: String,
+    val phoneNumber: String,
+    val smsCode: String,
+    val titleSk: String,
+    val titleCs: String,
+    val durationMinutes: Int,
+    val priceLabel: String,
+) {
+    fun titleForLocale(languageTag: String): String =
+        if (languageTag.startsWith("cs", ignoreCase = true) ||
+            languageTag.startsWith("cz", ignoreCase = true)
+        ) {
+            titleCs
+        } else {
+            titleSk
+        }
+}
+
+@Serializable
+data class AppReleaseInfo(
+    val tagName: String,
+    val versionName: String,
+    val htmlUrl: String,
+    val apkDownloadUrl: String?,
+    val releaseNotes: String?,
+)
+
 data class RegionDefinition(
     val id: String,
     val country: CountryCode,
@@ -75,6 +104,7 @@ data class RegionDefinition(
     val gtfsSource: GtfsSourceConfig,
     val realtimeSource: RealtimeSourceConfig?,
     val smokeTestStop: String,
+    val smsTickets: List<SmsTicketOption> = emptyList(),
 )
 
 @Serializable
@@ -90,6 +120,9 @@ data class RealtimeSourceConfig(
     val serviceAlertsUrl: String? = null,
     val pollIntervalSeconds: Int = 15,
     val attribution: String = "",
+    val gtfsRtVehiclePositionsUrl: String? = null,
+    val gtfsRtTripUpdatesUrl: String? = null,
+    val gtfsRtAlertsUrl: String? = null,
 )
 
 data class InstalledRegionInfo(

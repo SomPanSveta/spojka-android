@@ -5,6 +5,19 @@ All notable changes to **Spoj** (`dev.spoj.transit`) will be documented in this 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-30
+
+### Added
+- **Phase 2 CZ/SK Regions (`RegionRegistry`):** Enabled Praha a Středočeský kraj (`cz_praha_pid`), Slovensko — vlaky ŽSR/ZSSK (`sk_national_rail`), and Česká republika — vlaky SŽ/CZPTT (`cz_national_rail`) alongside Brno (`cz_brno_jmk`) and Trenčín (`sk_trencin_tsk`).
+- **Declarative SMS Tickets (`SmsTicketOption`, `SmsTicketSheet`):** Added region-driven SMS ticket tariffs for Brno DPMB (`90206`: `BRNO20`/`BRNO75`/`BRNO24`), Trenčín MHD (`1100`: `TN`), and Praha PID (`90206`: `DPT31`/`DPT42`/`DPT120`) with a Material 3 Bottom Sheet in `ConnectionDetailScreen` opening the user's SMS app with pre-filled code & number.
+- **GTFS-Realtime Protobuf Engine (`GtfsRtProtoDecoder`, `GtfsRtRealtimeProvider`):** Pure-Kotlin zero-dependency GTFS-RT Protobuf wire-format decoder (`VehiclePosition`, `TripUpdate` delays & `CANCELED`/`SKIPPED`, and `Alert` with `informedEntity` & `activePeriod`) and unified provider with automatic fallback to `SchedulePositionInterpolator`.
+- **Interactive MapLibre Mini-Map (`ItineraryMiniMap`):** Upgraded `ConnectionDetailScreen`'s route preview to a lifecycle-aware MapLibre `MapView` (OpenFreeMap Light/Dark matching theme, auto-fit `LatLngBounds`, mode-colored transit polylines, dashed walk legs, stop pins, and full-map handoff).
+- **Android 15/16 Live Update Progress & Haptic Alight Alert (`TripCompanionService`):** Added native progress bar (`setProgress`), Android 16 promoted ongoing notification (`setRequestPromotedOngoing(true)`), and deduplicated one-shot haptic vibration (`VibrationEffect.createWaveform`) 1 stop before alighting or transferring.
+- **First-Run Onboarding (`OnboardingRegionPicker`) & Auto-Fetch `manifest.json`:** Automatic manifest refresh on `RegionsViewModel` initialization and a Material 3 Welcome screen when 0 regions are installed with GPS-detected city badge and 1-tap offline `.db.gz` downloads.
+- **In-App GitHub Update Checker (`AppUpdateChecker`, `SettingsScreen`):** Checks `SomPanSveta/spoj-android` latest GitHub Release with SemVer 2.0.0 comparison, preferring `arm64-v8a` APK assets, and offers 1-tap update download in Settings.
+- **Compact 2×1 Home/Work Glance Widget (`QuickHomeWidget`):** Added 2×1 Material 3 pill widget (`110dp × 56dp`) with localized SK/CS **Domov** (`spoj://route/home`) and **Práca / Práce** (`spoj://route/work`) 1-tap deep links wired directly into `MainActivity` and `SpojAppShell`.
+- **Slim R8 `arm64-v8a` Release APK & CI/CD:** Configured ABI splits (`arm64-v8a`, `armeabi-v7a`), R8 minification & resource shrinking with complete ProGuard keep rules, installable fallback signing, and automated `spoj-${TAG}-arm64-v8a-release.apk` GitHub Releases in `.github/workflows/android-ci.yml`.
+
 ## [0.1.2] - 2026-12-30
 
 ### Added

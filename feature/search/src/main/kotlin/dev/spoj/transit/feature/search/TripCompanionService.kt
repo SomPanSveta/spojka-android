@@ -1,5 +1,7 @@
 package dev.spoj.transit.feature.search
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,11 +9,16 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import dev.spoj.transit.core.routing.Itinerary
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,7 +41,7 @@ class TripCompanionService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var trackingJob: Job? = null
-    private val alertedLegIndices = mutableSetOf<Int>()
+    private val alertGate = TripCompanionAlertGate()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -46,7 +53,7 @@ class TripCompanionService : Service() {
 
         val itinerary = activeItineraryRef
         ensureChannels()
-        alertedLegIndices.clear()
+        alertGate.reset()
 
         val initialSnapshot = itinerary?.let { computeSnapshot(it) }
         if (itinerary == null || initialSnapshot == null || initialSnapshot.isCompleted) {
@@ -78,6 +85,11 @@ class TripCompanionService : Service() {
             fgType,
         )
 
+        if (alertGate.shouldTriggerAlightAlert(initialSnapshot)) {
+            notifyApproachingAlert(initialSnapshot)
+            triggerAlightHaptic()
+        }
+
         trackingJob?.cancel()
         trackingJob = serviceScope.launch {
             while (isActive) {
@@ -90,8 +102,9 @@ class TripCompanionService : Service() {
                 TripCompanionStateHolder.update(snap)
                 notifyOngoing(snap)
 
-                if (snap.isApproachingTarget && alertedLegIndices.add(snap.activeTransitLegIndex)) {
+                if (alertGate.shouldTriggerAlightAlert(snap)) {
                     notifyApproachingAlert(snap)
+                    triggerAlightHaptic()
                 }
             }
         }
@@ -158,10 +171,14 @@ class TripCompanionService : Service() {
             snapshot.minutesToTarget,
         )
 
-        return NotificationCompat.Builder(this, CHANNEL_ONGOING)
+        val totalStops = snapshot.totalStopsCount.coerceAtLeast(1)
+        val completedStops = snapshot.completedStopsCount.coerceIn(0, totalStops)
+
+        val builder = NotificationCompat.Builder(this, CHANNEL_ONGOING)
             .setSmallIcon(android.R.drawable.ic_menu_directions)
             .setContentTitle(title)
             .setContentText(body)
+            .setProgress(totalStops, completedStops, false)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .addAction(
@@ -169,7 +186,12 @@ class TripCompanionService : Service() {
                 getString(R.string.detail_companion_stop),
                 stopPending,
             )
-            .build()
+
+        if (Build.VERSION.SDK_INT >= 36) {
+            builder.setRequestPromotedOngoing(true)
+        }
+
+        return builder.build()
     }
 
     private fun notifyOngoing(snapshot: TripCompanionSnapshot) {
@@ -200,6 +222,33 @@ class TripCompanionService : Service() {
         nm.notify(ALERT_NOTIFICATION_ID, notif)
     }
 
+    @SuppressLint("MissingPermission")
+    private fun triggerAlightHaptic() {
+        val hasVibratePermission = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.VIBRATE,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasVibratePermission) return
+
+        runCatching {
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                getSystemService(VibratorManager::class.java)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                getSystemService(Vibrator::class.java)
+            } ?: return
+
+            if (!vibrator.hasVibrator()) return
+
+            val effect = if (vibrator.hasAmplitudeControl()) {
+                VibrationEffect.createWaveform(ALIGHT_VIBRATION_TIMINGS, ALIGHT_VIBRATION_AMPLITUDES, -1)
+            } else {
+                VibrationEffect.createWaveform(ALIGHT_VIBRATION_TIMINGS, -1)
+            }
+            vibrator.vibrate(effect)
+        }
+    }
+
     private fun stopTrackingAndSelf() {
         trackingJob?.cancel()
         activeItineraryRef = null
@@ -217,6 +266,10 @@ class TripCompanionService : Service() {
         private const val ONGOING_NOTIFICATION_ID = 4101
         private const val ALERT_NOTIFICATION_ID = 4102
         private const val POLL_INTERVAL_MS = 15_000L
+
+        // Distinct double-pulse haptic alert when 1 stop before alighting/transferring
+        private val ALIGHT_VIBRATION_TIMINGS = longArrayOf(0L, 180L, 110L, 260L)
+        private val ALIGHT_VIBRATION_AMPLITUDES = intArrayOf(0, 200, 0, 255)
 
         @Volatile
         private var activeItineraryRef: Itinerary? = null

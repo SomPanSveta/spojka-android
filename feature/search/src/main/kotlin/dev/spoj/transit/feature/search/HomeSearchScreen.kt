@@ -68,6 +68,7 @@ import dev.spoj.transit.core.model.RegionDataStatus
 import dev.spoj.transit.core.model.Route
 import dev.spoj.transit.core.model.RouteType
 import dev.spoj.transit.core.model.ShortcutType
+import dev.spoj.transit.core.model.SmsTicketOption
 import dev.spoj.transit.core.routing.Itinerary
 import dev.spoj.transit.core.routing.RoutingPreferences
 import dev.spoj.transit.core.ui.components.DelayBadge
@@ -93,6 +94,7 @@ fun HomeSearchScreen(
     onOpenStopDepartures: (regionId: String, stopId: String) -> Unit = { _, _ -> },
     onOpenRoute: (regionId: String, route: Route) -> Unit = { _, _ -> },
     onShowItineraryOnMap: (regionId: String, itinerary: Itinerary) -> Unit = { _, _ -> },
+    smsTicketsForRegion: (regionId: String) -> List<SmsTicketOption> = { emptyList() },
     modifier: Modifier = Modifier,
 ) {
     val homeState by homeViewModel.uiState.collectAsStateWithLifecycle()
@@ -113,6 +115,7 @@ fun HomeSearchScreen(
                 itinerary = resultsState.selectedItinerary!!,
                 onBack = resultsViewModel::clearSelectedItinerary,
                 onShowOnFullMap = { onShowItineraryOnMap(activeQuery.regionId, it) },
+                smsTickets = smsTicketsForRegion(activeQuery.regionId),
                 modifier = modifier,
             )
         }

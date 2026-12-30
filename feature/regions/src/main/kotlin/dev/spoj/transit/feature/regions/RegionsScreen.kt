@@ -1,5 +1,7 @@
 package dev.spoj.transit.feature.regions
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -58,6 +60,7 @@ import dev.spoj.transit.core.database.meta.AppSettings
 import dev.spoj.transit.core.model.RegionCapability
 import dev.spoj.transit.core.model.RegionDataStatus
 import dev.spoj.transit.core.ui.R
+import dev.spoj.transit.feature.regions.R as RegionsR
 import dev.spoj.transit.core.ui.locale.AppLanguage
 import dev.spoj.transit.core.ui.locale.LocaleHelper
 import dev.spoj.transit.core.ui.theme.SpojThemeMode
@@ -386,13 +389,14 @@ private fun RegionCard(
                 }
             }
 
-            // Metadata: validity, sizes, last updated
-            card.installedInfo?.let { info ->
+            // Metadata: validity (from installed DB or pre-download manifest), sizes, last updated
+            val installed = card.installedInfo
+            if (installed != null) {
                 Text(
                     text = stringResource(
                         R.string.regions_validity,
-                        RegionFormatters.formatGtfsDate(info.validFrom),
-                        RegionFormatters.formatGtfsDate(info.validTo),
+                        RegionFormatters.formatGtfsDate(installed.validFrom),
+                        RegionFormatters.formatGtfsDate(installed.validTo),
                     ),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -400,11 +404,23 @@ private fun RegionCard(
                 Text(
                     text = stringResource(
                         R.string.regions_last_updated,
-                        RegionFormatters.formatEpochMs(info.installedAtEpochMs),
+                        RegionFormatters.formatEpochMs(installed.installedAtEpochMs),
                     ),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            } else {
+                card.manifestEntry?.takeIf { it.validFrom > 0 && it.validTo > 0 }?.let { remote ->
+                    Text(
+                        text = stringResource(
+                            R.string.regions_validity,
+                            RegionFormatters.formatGtfsDate(remote.validFrom),
+                            RegionFormatters.formatGtfsDate(remote.validTo),
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
 
             if (card.downloadSizeBytes > 0L || card.diskSizeBytes > 0L) {
@@ -548,8 +564,12 @@ fun SettingsScreen(
     onMaxTransfersChange: (Int) -> Unit,
     onMinTransferTimeChange: (Int) -> Unit,
     onWalkingSpeedChange: (Double) -> Unit,
+    currentVersionName: String = "",
+    appUpdateState: AppUpdateUiState = AppUpdateUiState.Idle,
+    onCheckAppUpdate: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val currentTheme = SpojThemeMode.fromStored(settings.themeMode)
     val currentLanguage = AppLanguage.fromStored(settings.appLanguage)
 
@@ -684,6 +704,101 @@ fun SettingsScreen(
                         onClick = { onWalkingSpeedChange(mps) },
                         label = { Text(stringResource(resId)) },
                     )
+                }
+            }
+        }
+
+        item { HorizontalDivider() }
+
+        // In-App GitHub Update Checker section
+        item {
+            SectionHeader(stringResource(RegionsR.string.settings_section_app_update))
+            Spacer(Modifier.height(8.dp))
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (appUpdateState is AppUpdateUiState.UpdateAvailable) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                    },
+                ),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (currentVersionName.isNotBlank()) {
+                        Text(
+                            text = stringResource(RegionsR.string.settings_app_version_current, currentVersionName),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                    }
+
+                    when (appUpdateState) {
+                        AppUpdateUiState.Idle -> Unit
+                        AppUpdateUiState.Checking -> {
+                            Text(
+                                text = stringResource(RegionsR.string.settings_app_update_checking),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        is AppUpdateUiState.UpToDate -> {
+                            Text(
+                                text = stringResource(RegionsR.string.settings_app_update_up_to_date),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        is AppUpdateUiState.UpdateAvailable -> {
+                            Text(
+                                text = stringResource(
+                                    RegionsR.string.settings_app_update_available,
+                                    appUpdateState.release.tagName,
+                                ),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Button(
+                                onClick = {
+                                    val url = appUpdateState.release.apkDownloadUrl
+                                        ?: appUpdateState.release.htmlUrl
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            }
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(stringResource(RegionsR.string.settings_app_update_download))
+                            }
+                        }
+                        is AppUpdateUiState.Error -> {
+                            Text(
+                                text = stringResource(
+                                    RegionsR.string.settings_app_update_error,
+                                    appUpdateState.message,
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = onCheckAppUpdate,
+                        enabled = appUpdateState !is AppUpdateUiState.Checking,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(RegionsR.string.settings_app_update_check))
+                    }
                 }
             }
         }

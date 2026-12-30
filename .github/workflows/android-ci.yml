@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   test-and-build:
-    name: Unit Tests & Debug APK
+    name: Unit Tests & Slim Release APK
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -37,14 +37,14 @@ jobs:
       - name: Ensure gradlew is executable
         run: chmod +x gradlew
 
-      - name: Run all JVM & Android unit tests + build debug APK
-        run: ./gradlew test testDebugUnitTest assembleDebug --no-daemon --stacktrace
+      - name: Run all JVM & Android unit tests + build slim R8 release APKs
+        run: ./gradlew test testDebugUnitTest assembleRelease --no-daemon --stacktrace
 
-      - name: Upload debug APK artifact
+      - name: Upload arm64-v8a release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: spoj-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: spoj-arm64-v8a-release-apk
+          path: app/build/outputs/apk/release/app-arm64-v8a-release.apk
           retention-days: 30
 
       - name: Publish GitHub Release on version tag
@@ -53,11 +53,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${GITHUB_REF_NAME}"
-          cp app/build/outputs/apk/debug/app-debug.apk "spoj-${TAG}-debug.apk"
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk "spoj-${TAG}-arm64-v8a-release.apk"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "spoj-${TAG}-debug.apk" --clobber
+            gh release upload "$TAG" "spoj-${TAG}-arm64-v8a-release.apk" --clobber
           else
-            gh release create "$TAG" "spoj-${TAG}-debug.apk" \
+            gh release create "$TAG" "spoj-${TAG}-arm64-v8a-release.apk" \
               --title "Spoj ${TAG}" \
               --generate-notes
           fi

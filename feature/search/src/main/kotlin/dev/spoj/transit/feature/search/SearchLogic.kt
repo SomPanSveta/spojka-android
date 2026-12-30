@@ -89,6 +89,8 @@ data class TripCompanionSnapshot(
     val minutesToTarget: Int,
     val isApproachingTarget: Boolean,
     val isCompleted: Boolean = false,
+    val totalStopsCount: Int = 1,
+    val completedStopsCount: Int = 0,
 )
 
 /**
@@ -111,6 +113,7 @@ object TripCompanionTracker {
         val activeIndex = transitLegs.indexOfFirst { nowSec <= it.endTimeSec }
         if (activeIndex < 0) {
             val last = transitLegs.last()
+            val lastTotalStops = (last.intermediateStops.size + 1).coerceAtLeast(1)
             return TripCompanionSnapshot(
                 itinerary = itinerary,
                 activeTransitLegIndex = transitLegs.lastIndex,
@@ -122,15 +125,20 @@ object TripCompanionTracker {
                 minutesToTarget = 0,
                 isApproachingTarget = false,
                 isCompleted = true,
+                totalStopsCount = lastTotalStops,
+                completedStopsCount = lastTotalStops,
             )
         }
 
         val leg = transitLegs[activeIndex]
         val isTransfer = activeIndex < transitLegs.lastIndex
 
+        // Total stops to pass on this leg = intermediate stops + final alighting/transfer stop
+        val totalStops = (leg.intermediateStops.size + 1).coerceAtLeast(1)
         // Count intermediate stops still ahead + the target alighting stop itself
         val remainingIntermediates = leg.intermediateStops.count { it.arrivalSec > nowSec }
         val remainingStops = remainingIntermediates + 1
+        val completedStops = (totalStops - remainingStops).coerceIn(0, totalStops)
 
         val remainingSec = max(0, leg.endTimeSec - nowSec)
         val minutesToTarget = (remainingSec / 60.0).roundToInt()
@@ -161,7 +169,27 @@ object TripCompanionTracker {
             minutesToTarget = minutesToTarget,
             isApproachingTarget = isApproaching,
             isCompleted = false,
+            totalStopsCount = totalStops,
+            completedStopsCount = completedStops,
         )
+    }
+}
+
+/**
+ * Deduplicating one-shot trigger gate for approaching-alight/transfer alerts & haptic feedback.
+ * Guarantees at most one trigger per transit leg so repeated ticks never spam vibrations.
+ */
+class TripCompanionAlertGate {
+    private val alertedLegIndices = mutableSetOf<Int>()
+
+    fun shouldTriggerAlightAlert(snapshot: TripCompanionSnapshot): Boolean {
+        if (snapshot.isCompleted) return false
+        if (!snapshot.isApproachingTarget) return false
+        return alertedLegIndices.add(snapshot.activeTransitLegIndex)
+    }
+
+    fun reset() {
+        alertedLegIndices.clear()
     }
 }
 

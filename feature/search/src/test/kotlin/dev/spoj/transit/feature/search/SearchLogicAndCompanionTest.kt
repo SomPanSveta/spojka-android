@@ -121,4 +121,211 @@ class SearchLogicAndCompanionTest {
         val done = TripCompanionTracker.evaluateProgress(itinerary, nowSec = 37_800)
         assertTrue(done!!.isCompleted)
     }
+
+    @Test
+    fun `TripCompanionTracker computes monotonic completedStops and totalStops for Live Update progress`() {
+        val leg = ItineraryLeg.TransitLeg(
+            tripId = "T1",
+            routeId = "R1",
+            routeShortName = "1",
+            routeType = RouteType.TRAM,
+            headsign = "Bystrc",
+            fromStopId = "S1",
+            fromStopName = "Hlavní nádraží",
+            toStopId = "S4",
+            toStopName = "Česká",
+            startTimeSec = 36_000, // 10:00
+            endTimeSec = 36_600,   // 10:10
+            intermediateStops = listOf(
+                IntermediateStop("S2", "Malinovského nám.", 49.193, 16.614, 36_180, 36_180), // 10:03
+                IntermediateStop("S3", "Moravské nám.", 49.196, 16.610, 36_360, 36_360),     // 10:06
+            ),
+        )
+        val itinerary = Itinerary(
+            legs = listOf(leg),
+            departureTimeSec = 36_000,
+            arrivalTimeSec = 36_600,
+            totalWalkMeters = 0,
+            transferCount = 0,
+            source = RoutingSource.LOCAL_RAPTOR,
+        )
+
+        // Start of leg (10:01): 0 of 3 stops completed
+        val start = TripCompanionTracker.evaluateProgress(itinerary, nowSec = 36_060)!!
+        assertEquals(3, start.totalStopsCount)
+        assertEquals(0, start.completedStopsCount)
+        assertEquals(3, start.remainingStopsCount)
+
+        // Passed 1st intermediate stop (10:04): 1 of 3 completed
+        val mid = TripCompanionTracker.evaluateProgress(itinerary, nowSec = 36_240)!!
+        assertEquals(3, mid.totalStopsCount)
+        assertEquals(1, mid.completedStopsCount)
+        assertEquals(2, mid.remainingStopsCount)
+
+        // Passed both intermediate stops (10:07): 2 of 3 completed, 1 stop before alighting
+        val approaching = TripCompanionTracker.evaluateProgress(itinerary, nowSec = 36_420)!!
+        assertEquals(3, approaching.totalStopsCount)
+        assertEquals(2, approaching.completedStopsCount)
+        assertEquals(1, approaching.remainingStopsCount)
+        assertTrue(approaching.isApproachingTarget)
+
+        // Completed (10:15): 3 of 3 completed
+        val completed = TripCompanionTracker.evaluateProgress(itinerary, nowSec = 36_900)!!
+        assertTrue(completed.isCompleted)
+        assertEquals(3, completed.totalStopsCount)
+        assertEquals(3, completed.completedStopsCount)
+        assertEquals(0, completed.remainingStopsCount)
+    }
+
+    @Test
+    fun `TripCompanionAlertGate triggers haptic alight alert strictly once per leg`() {
+        val leg1 = ItineraryLeg.TransitLeg(
+            tripId = "T1",
+            routeId = "R1",
+            routeShortName = "1",
+            routeType = RouteType.TRAM,
+            headsign = "Bystrc",
+            fromStopId = "S1",
+            fromStopName = "Hlavní nádraží",
+            toStopId = "S4",
+            toStopName = "Česká",
+            startTimeSec = 36_000,
+            endTimeSec = 36_600,
+            intermediateStops = listOf(
+                IntermediateStop("S2", "Malinovského nám.", 49.193, 16.614, 36_180, 36_180),
+                IntermediateStop("S3", "Moravské nám.", 49.196, 16.610, 36_360, 36_360),
+            ),
+        )
+        val leg2 = ItineraryLeg.TransitLeg(
+            tripId = "T2",
+            routeId = "R67",
+            routeShortName = "67",
+            routeType = RouteType.BUS,
+            headsign = "Avion",
+            fromStopId = "S4",
+            fromStopName = "Česká",
+            toStopId = "S6",
+            toStopName = "Avion",
+            startTimeSec = 36_900,
+            endTimeSec = 37_500,
+            intermediateStops = listOf(
+                IntermediateStop("S5", "Úzká", 49.188, 16.613, 37_140, 37_140),
+            ),
+        )
+        val itinerary = Itinerary(
+            legs = listOf(leg1, leg2),
+            departureTimeSec = 36_000,
+            arrivalTimeSec = 37_500,
+            totalWalkMeters = 0,
+            transferCount = 1,
+            source = RoutingSource.LOCAL_RAPTOR,
+        )
+
+        val gate = TripCompanionAlertGate()
+
+        // Far from transfer on leg 0 -> must NOT trigger
+        val leg0Early = TripCompanionTracker.evaluateProgress(itinerary, nowSec = 36_060)!!
+        assertFalse(gate.shouldTriggerAlightAlert(leg0Early))
+
+        // Entering 1 stop before transfer on leg 0 -> MUST trigger once
+        val leg0Approaching1 = TripCompanionTracker.evaluateProgress(itinerary, nowSec = 36_420)!!
+        assertTrue(gate.shouldTriggerAlightAlert(leg0Approaching1))
+
+        // Subsequent poll ticks while still approaching leg 0 -> must NOT spam
+        val leg0Approaching2 = TripCompanionTracker.evaluateProgress(itinerary, nowSec = 36_480)!!
+        assertFalse(gate.shouldTriggerAlightAlert(leg0Approaching2))
+
+        // Early on leg 1 -> must NOT trigger
+        val leg1Early = TripCompanionTracker.evaluateProgress(itinerary, nowSec = 36_960)!!
+        assertFalse(gate.shouldTriggerAlightAlert(leg1Early))
+
+        // Entering 1 stop before final destination on leg 1 -> MUST trigger once
+        val leg1Approaching = TripCompanionTracker.evaluateProgress(itinerary, nowSec = 37_260)!!
+        assertTrue(gate.shouldTriggerAlightAlert(leg1Approaching))
+        assertFalse(gate.shouldTriggerAlightAlert(leg1Approaching))
+
+        // Completed itinerary -> must NOT trigger
+        val completed = TripCompanionTracker.evaluateProgress(itinerary, nowSec = 37_800)!!
+        assertFalse(gate.shouldTriggerAlightAlert(completed))
+    }
+
+    @Test
+    fun `ItineraryMiniMapBuilder extracts transit colors, dashed walks, markers, and empty fallback`() {
+        val walkLeg = ItineraryLeg.WalkLeg(
+            fromName = "Domov",
+            fromLat = 49.1900,
+            fromLon = 16.6090,
+            toName = "Hlavní nádraží",
+            toLat = 49.1910,
+            toLon = 16.6120,
+            distanceMeters = 240,
+            startTimeSec = 35_700,
+            endTimeSec = 35_940,
+        )
+        val leg1 = ItineraryLeg.TransitLeg(
+            tripId = "T1",
+            routeId = "R1",
+            routeShortName = "1",
+            routeType = RouteType.TRAM,
+            routeColor = "D32F2F",
+            headsign = "Bystrc",
+            fromStopId = "S1",
+            fromStopName = "Hlavní nádraží",
+            fromLat = 49.1910,
+            fromLon = 16.6120,
+            toStopId = "S4",
+            toStopName = "Česká",
+            toLat = 49.1976,
+            toLon = 16.6056,
+            startTimeSec = 36_000,
+            endTimeSec = 36_600,
+        )
+        val leg2 = ItineraryLeg.TransitLeg(
+            tripId = "T2",
+            routeId = "R67",
+            routeShortName = "67",
+            routeType = RouteType.BUS,
+            headsign = "Avion",
+            fromStopId = "S4",
+            fromStopName = "Česká",
+            fromLat = 49.1976,
+            fromLon = 16.6056,
+            toStopId = "S6",
+            toStopName = "Avion",
+            toLat = 49.1500,
+            toLon = 16.6300,
+            startTimeSec = 36_900,
+            endTimeSec = 37_500,
+        )
+        val itinerary = Itinerary(
+            legs = listOf(walkLeg, leg1, leg2),
+            departureTimeSec = 35_700,
+            arrivalTimeSec = 37_500,
+            totalWalkMeters = 240,
+            transferCount = 1,
+            source = RoutingSource.LOCAL_RAPTOR,
+        )
+
+        val geo = ItineraryMiniMapBuilder.build(itinerary)
+        assertTrue(geo.hasRenderableGeometry)
+        assertEquals(2, geo.transitSegments.size)
+        assertEquals("#D32F2F", geo.transitSegments[0].colorHex)
+        assertEquals(1, geo.walkSegments.size)
+        assertEquals(3, geo.markers.size)
+        assertEquals(ItineraryStopMarkerKind.BOARDING, geo.markers[0].kind)
+        assertEquals(ItineraryStopMarkerKind.TRANSFER, geo.markers[1].kind)
+        assertEquals(ItineraryStopMarkerKind.ALIGHTING, geo.markers[2].kind)
+
+        // Empty itinerary with no coordinates -> graceful fallback
+        val emptyItinerary = Itinerary(
+            legs = emptyList(),
+            departureTimeSec = 36_000,
+            arrivalTimeSec = 36_600,
+            totalWalkMeters = 0,
+            transferCount = 0,
+            source = RoutingSource.LOCAL_RAPTOR,
+        )
+        val emptyGeo = ItineraryMiniMapBuilder.build(emptyItinerary)
+        assertFalse(emptyGeo.hasRenderableGeometry)
+    }
 }

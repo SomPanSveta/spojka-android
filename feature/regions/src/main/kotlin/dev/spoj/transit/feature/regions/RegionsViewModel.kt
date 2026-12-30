@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.spoj.transit.core.model.RegionDataStatus
 import dev.spoj.transit.core.model.RegionManifestEntry
+import dev.spoj.transit.core.network.AppUpdateChecker
 import dev.spoj.transit.core.ui.locale.AppLanguage
 import dev.spoj.transit.core.ui.theme.SpojThemeMode
 import dev.spoj.transit.data.gtfs.RegionExpiryHelper
@@ -22,7 +23,10 @@ class RegionsViewModel(
     private val regionRegistry: RegionRegistry,
     private val repository: RegionsRepository,
     private val connectivityChecker: RegionConnectivityChecker,
+    private val appUpdateChecker: AppUpdateChecker? = null,
+    private val currentVersionName: String = "0.2.0",
     private val todayProvider: () -> LocalDate = { LocalDate.now() },
+    private val autoFetchManifestOnInit: Boolean = true,
 ) : ViewModel() {
 
     private data class LocalTransientState(
@@ -32,9 +36,16 @@ class RegionsViewModel(
         val manifestEntries: Map<String, RegionManifestEntry> = emptyMap(),
         val pendingCellularDownload: PendingCellularDownload? = null,
         val pendingDeleteRegion: PendingDeleteRegion? = null,
+        val appUpdateState: AppUpdateUiState = AppUpdateUiState.Idle,
     )
 
     private val localState = MutableStateFlow(LocalTransientState())
+
+    init {
+        if (autoFetchManifestOnInit) {
+            checkForUpdatesNow()
+        }
+    }
 
     val uiState: StateFlow<RegionsUiState> = combine(
         repository.observeInstalledRegions(),
@@ -88,18 +99,48 @@ class RegionsViewModel(
         RegionsUiState(
             enabledRegions = cards.filter { it.definition.enabled },
             upcomingRegions = cards.filterNot { it.definition.enabled },
+            progressMap = progressMap,
+            hasLoadedInstalledRegions = true,
             settings = settings,
             selectedTab = local.selectedTab,
             isCheckingUpdates = local.isCheckingUpdates,
             lastCheckMessage = local.lastCheckMessage,
             pendingCellularDownload = local.pendingCellularDownload,
             pendingDeleteRegion = local.pendingDeleteRegion,
+            currentVersionName = currentVersionName,
+            appUpdateState = local.appUpdateState,
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = RegionsUiState(),
     )
+
+    fun checkForAppUpdate() {
+        val checker = appUpdateChecker ?: return
+        viewModelScope.launch {
+            localState.update { it.copy(appUpdateState = AppUpdateUiState.Checking) }
+            val result = checker.checkForUpdate(currentVersionName)
+            result.fold(
+                onSuccess = { release ->
+                    localState.update {
+                        it.copy(
+                            appUpdateState = if (release != null) {
+                                AppUpdateUiState.UpdateAvailable(release)
+                            } else {
+                                AppUpdateUiState.UpToDate(currentVersionName)
+                            }
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    localState.update {
+                        it.copy(appUpdateState = AppUpdateUiState.Error(err.message ?: "Offline"))
+                    }
+                },
+            )
+        }
+    }
 
     fun selectTab(tab: RegionsTab) {
         localState.update { it.copy(selectedTab = tab) }

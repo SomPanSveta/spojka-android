@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_welcome_title">Vitajte v Spoji</string>
+    <string name="onboarding_welcome_subtitle">Vyberte si svoj región a stiahnite si offline cestovné poriadky so živými odchodmi.</string>
+    <string name="onboarding_detected_gps_badge">Váš región (GPS)</string>
+    <string name="onboarding_installed_badge">Nainštalované</string>
+    <string name="onboarding_skip">Preskočiť zatiaľ</string>
+    <string name="settings_section_app_update">Aktualizácia aplikácie</string>
+    <string name="settings_app_version_current">Nainštalovaná verzia: v%1$s</string>
+    <string name="settings_app_update_check">Skontrolovať aktualizáciu</string>
+    <string name="settings_app_update_checking">Kontrolujem GitHub Releases…</string>
+    <string name="settings_app_update_up_to_date">Aplikácia je aktuálna.</string>
+    <string name="settings_app_update_available">Nová verzia %1$s je k dispozícii!</string>
+    <string name="settings_app_update_download">Stiahnuť aktualizáciu</string>
+    <string name="settings_app_update_error">Nepodarilo sa skontrolovať: %1$s</string>
+</resources>

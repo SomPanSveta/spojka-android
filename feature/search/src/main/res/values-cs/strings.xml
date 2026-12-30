@@ -77,6 +77,10 @@
     <string name="detail_companion_active">Sledování cesty aktivní</string>
     <string name="detail_share">Sdílet</string>
     <string name="detail_add_calendar">Přidat do kalendáře</string>
+    <string name="detail_sms_ticket">SMS jízdenka</string>
+    <string name="sms_ticket_sheet_title">SMS jízdenka</string>
+    <string name="sms_ticket_sheet_subtitle">Vyberte si tarif — otevře se vaše SMS aplikace s předvyplněným kódem.</string>
+    <string name="sms_ticket_send_format">SMS %1$s na %2$s</string>
     <string name="companion_channel_ongoing">Sledování cesty (Spoj)</string>
     <string name="companion_channel_alerts">Upozornění na výstup a přestup</string>
     <string name="companion_notif_title">Linka %1$s → %2$s</string>

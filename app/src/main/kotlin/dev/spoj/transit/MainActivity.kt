@@ -16,6 +16,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.spoj.transit.core.database.meta.AppSettings
 import dev.spoj.transit.core.database.meta.UserPreferencesDao
+import dev.spoj.transit.core.model.ShortcutType
 import dev.spoj.transit.core.ui.locale.AppLanguage
 import dev.spoj.transit.core.ui.locale.LocaleHelper
 import dev.spoj.transit.core.ui.theme.SpojTheme
@@ -27,7 +28,7 @@ import org.koin.android.ext.android.inject
 class MainActivity : ComponentActivity() {
 
     private val userPreferencesDao: UserPreferencesDao by inject()
-    private val deepLinkFlow = MutableStateFlow<DeepLinkDeparturesTarget?>(null)
+    private val deepLinkFlow = MutableStateFlow<SpojDeepLink?>(null)
 
     private val permissionsLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -69,13 +70,23 @@ class MainActivity : ComponentActivity() {
 
     private fun handleDeepLinkIntent(intent: Intent?) {
         val uri: Uri = intent?.data ?: return
-        if (uri.scheme == "spoj" && uri.host == "departures") {
-            val segments = uri.pathSegments
-            if (segments.size >= 2) {
-                val regionId = Uri.decode(segments[0])
-                val stopId = Uri.decode(segments[1])
-                if (regionId.isNotBlank() && stopId.isNotBlank()) {
-                    deepLinkFlow.value = DeepLinkDeparturesTarget(regionId = regionId, stopId = stopId)
+        if (uri.scheme != "spoj") return
+        when (uri.host) {
+            "departures" -> {
+                val segments = uri.pathSegments
+                if (segments.size >= 2) {
+                    val regionId = Uri.decode(segments[0])
+                    val stopId = Uri.decode(segments[1])
+                    if (regionId.isNotBlank() && stopId.isNotBlank()) {
+                        deepLinkFlow.value = SpojDeepLink.Departures(regionId = regionId, stopId = stopId)
+                    }
+                }
+            }
+            "route" -> {
+                val target = uri.pathSegments.firstOrNull()?.lowercase()
+                when (target) {
+                    "home" -> deepLinkFlow.value = SpojDeepLink.QuickRoute(ShortcutType.HOME)
+                    "work" -> deepLinkFlow.value = SpojDeepLink.QuickRoute(ShortcutType.WORK)
                 }
             }
         }

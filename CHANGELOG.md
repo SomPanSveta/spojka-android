@@ -5,6 +5,11 @@ All notable changes to **Spoj** (`dev.spoj.transit`) will be documented in this 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.5] - 2026-12-30
+
+### Fixed
+- **Compact single-line Search action row (`HomeSearchScreen`):** Replaced the wide `"Parametre hľadania"` outlined button with a compact `48dp` `FilledTonalIconButton` (`Tune` icon) and locked the primary `"Hľadať spojenie"` button to a clean `48dp` single-line layout (`maxLines = 1`, `softWrap = false`) so its label never wraps onto multiple broken lines on narrow screens.
+
 ## [0.2.4] - 2026-12-30
 
 ### Added

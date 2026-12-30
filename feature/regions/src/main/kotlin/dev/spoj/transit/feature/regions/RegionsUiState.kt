@@ -78,6 +78,7 @@ data class RegionsUiState(
     val pendingDeleteRegion: PendingDeleteRegion? = null,
     val currentVersionName: String = "",
     val appUpdateState: AppUpdateUiState = AppUpdateUiState.Idle,
+    val apkDownloadState: ApkDownloadState = ApkDownloadState.Idle,
 )
 
 object RegionFormatters {

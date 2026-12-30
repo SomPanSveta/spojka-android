@@ -5,6 +5,28 @@ All notable changes to **Spoj** (`dev.spoj.transit`) will be documented in this 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-30
+
+### Added
+- **10 Enabled CZ/SK Transit Regions (`RegionRegistry`):**
+  - Expanded coverage to 10 live offline-ready CZ/SK regions matching `transit-data-pipeline v0.3.0`: Brno / IDS JMK (`cz_brno_jmk`), Trenčín / TSK (`sk_trencin_tsk`), Praha / PID (`cz_praha_pid`), CZ National Rail (`cz_national_rail`), CZ National Buses CIS JŘ (`cz_national_bus`), SK National Rail ŽSR/ZSSK (`sk_national_rail`), Bratislava & IDS BK (`sk_bratislava_idsbk`, SMS `1100`: `BA40`/`BA70`/`BA24`), Košice & IDS Východ (`sk_kosice_ksk`, SMS `1166`: `KE`), Žilina & IDS ŽSK (`sk_zilina_zsk`), and Prešov & PSK (`sk_presov_psk`, SMS `1144`: `PO`).
+- **Live GTFS-RT Tracking Across 5 Major CZ/SK Feeds:**
+  - Enabled unauthenticated real-time GTFS-RT Protobuf vehicle positions, trip updates, and alerts across Brno KORDIS (`gtfsReal.dat`), Praha PID / Golemio (`vehicle_positions.pb`, `trip_updates.pb`, `alerts.pb`), CZ National Rail SŽ/CZPTT (`cz-czptt-gtfs-rt.pb`), CZ National Buses CIS JŘ/JDF (`cz-jdf-gtfs-rt.pb`), and SK National Rail ŽSR/ZSSK (`VehiclePositions`, `TripUpdates`, `Alerts`).
+- **Material 3 Date & Time Picker (`HomeSearchScreen`, `HomeSearchViewModel`):**
+  - Tapping `"Odchod o"` or `"Príchod do"` now opens a Material 3 24-hour `TimePicker` dialog with quick `Dnes` / `Zajtra` chips and a full `DatePickerDialog` for arbitrary departure/arrival planning.
+- **Pinned Favorite Routes (`A → B`) with Non-Destructive Room v2 Migration (`:core:model`, `:core:database`, `:feature:search`):**
+  - Added `PinnedRoute` / `PinnedRouteEntity` / `PinnedRouteDao` and bumped `AppMetaDatabase` to `version = 2` using an explicit non-destructive `MIGRATION_1_2` (removing `fallbackToDestructiveMigration`) so all existing user data is preserved.
+  - Added 1-tap Pin/Unpin in `ConnectionResultsScreen` and a `"Pripnuté trasy"` (`A → B`) quick-launch section in `HomeSearchScreen`.
+- **Departure Board 15-Second Auto-Refresh & Material 3 Pull-to-Refresh (`:feature:departures`):**
+  - Wrapped the Departure Board in Material 3 `PullToRefreshBox` and added lifecycle-aware `repeatOnLifecycle(Lifecycle.State.RESUMED)` 15-second silent auto-refresh for live countdowns and real-time delays.
+- **Connection Detail Power-Ups (`:feature:search`):**
+  - **Live Vehicle Current Stop Banner:** Resolves active vehicle `lastStopId` (with KORDIS ID normalization) to its live stop name and delay pill on transit legs, refreshing every 20 seconds.
+  - **Departure Reminder Alarm (`DepartureReminderScheduler` + `DepartureReminderReceiver`):** 1-tap `5 min` / `10 min` pre-departure reminder chips scheduling safe Android 12–16 `AlarmManager` notifications.
+  - **1-Tap External Maps Navigation:** Compact navigation icon buttons next to boarding, transfer, and alighting stops launching `geo:` intents for Mapy.cz, OsmAnd, and Google Maps.
+- **In-App APK Self-Updater (`ApkSelfUpdater`, `SettingsScreen`, `FileProvider`):**
+  - Streams release `.apk` assets directly into `cacheDir/updates/spoj-update.apk` with live progress reporting and launches Android's package installer via `FileProvider` (or unknown-sources permission settings on API 26+) with browser fallback.
+- **Permanent Release Keystore Signing in CI:** Configured deterministic release signing in Gradle and GitHub Actions so every v0.4.0+ update installs cleanly in-place over previous releases.
+
 ## [0.3.0] - 2026-12-30
 
 ### Improved

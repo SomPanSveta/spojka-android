@@ -2,9 +2,13 @@ package dev.spoj.transit.feature.search
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.provider.CalendarContract
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,14 +20,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Directions
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Navigation
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.StopCircle
@@ -34,6 +41,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,10 +57,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.spoj.transit.core.model.GtfsTime
@@ -68,6 +78,7 @@ import dev.spoj.transit.core.ui.components.LineBadge
 import dev.spoj.transit.core.ui.components.VehicleAttributeRow
 import java.time.LocalDate
 import java.util.Locale
+import kotlin.math.abs
 
 @Composable
 fun ConnectionDetailScreen(
@@ -77,6 +88,7 @@ fun ConnectionDetailScreen(
     onBack: () -> Unit,
     onShowOnFullMap: (Itinerary) -> Unit,
     smsTickets: List<SmsTicketOption> = emptyList(),
+    liveVehicleStops: Map<String, LiveVehicleStopInfo> = emptyMap(),
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -84,6 +96,8 @@ fun ConnectionDetailScreen(
     val isTrackingThis = companionState != null && companionState?.itinerary == itinerary
     val expandedIntermediates = remember { mutableStateMapOf<Int, Boolean>() }
     var showSmsSheet by remember { mutableStateOf(false) }
+    var scheduledReminderLeadMin by remember(itinerary, serviceDate) { mutableStateOf<Int?>(null) }
+    var reminderFeedbackText by remember(itinerary, serviceDate) { mutableStateOf<String?>(null) }
     val summaryLocale = if (Locale.getDefault().language.startsWith("cs", ignoreCase = true)) {
         SummaryLocale.CS
     } else {
@@ -180,16 +194,65 @@ fun ConnectionDetailScreen(
                 }
             }
 
+            // Departure Reminder ("Pripomenúť" 5 min / 10 min before departure)
+            if (itinerary.transitLegs.isNotEmpty()) {
+                item(key = "departure_reminder_row") {
+                    DepartureReminderCard(
+                        selectedLeadMinutes = scheduledReminderLeadMin,
+                        feedbackText = reminderFeedbackText,
+                        onSelectLeadMinutes = { leadMin ->
+                            if (scheduledReminderLeadMin == leadMin) {
+                                DepartureReminderScheduler.cancel(context, itinerary, serviceDate, leadMin)
+                                scheduledReminderLeadMin = null
+                                reminderFeedbackText = context.getString(R.string.detail_reminder_cancelled)
+                            } else {
+                                scheduledReminderLeadMin?.let { prev ->
+                                    DepartureReminderScheduler.cancel(context, itinerary, serviceDate, prev)
+                                }
+                                when (DepartureReminderScheduler.schedule(context, itinerary, serviceDate, leadMin)) {
+                                    is ReminderScheduleOutcome.Scheduled -> {
+                                        scheduledReminderLeadMin = leadMin
+                                        reminderFeedbackText = context.getString(
+                                            R.string.detail_reminder_scheduled,
+                                            leadMin,
+                                        )
+                                    }
+                                    ReminderScheduleOutcome.DepartureTooSoon -> {
+                                        scheduledReminderLeadMin = null
+                                        reminderFeedbackText = context.getString(R.string.detail_reminder_too_soon)
+                                    }
+                                    ReminderScheduleOutcome.NoTransitLeg,
+                                    is ReminderScheduleOutcome.Failed,
+                                    -> {
+                                        scheduledReminderLeadMin = null
+                                        reminderFeedbackText = null
+                                    }
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+
             // Step-by-step legs
             itemsIndexed(itinerary.legs, key = { idx, _ -> "leg_$idx" }) { idx, leg ->
                 when (leg) {
                     is ItineraryLeg.WalkLeg -> WalkLegCard(leg)
-                    is ItineraryLeg.TransferLeg -> TransferLegCard(leg)
+                    is ItineraryLeg.TransferLeg -> TransferLegCard(
+                        leg = leg,
+                        onNavigateToStop = { lat, lon, name ->
+                            openExternalMapsForStop(context, lat, lon, name)
+                        },
+                    )
                     is ItineraryLeg.TransitLeg -> TransitLegCard(
                         leg = leg,
+                        liveVehicleStop = liveVehicleStops[leg.tripId],
                         expanded = expandedIntermediates[idx] == true,
                         onToggleExpanded = {
                             expandedIntermediates[idx] = !(expandedIntermediates[idx] == true)
+                        },
+                        onNavigateToStop = { lat, lon, name ->
+                            openExternalMapsForStop(context, lat, lon, name)
                         },
                     )
                 }
@@ -244,6 +307,63 @@ fun ConnectionDetailScreen(
 }
 
 @Composable
+private fun DepartureReminderCard(
+    selectedLeadMinutes: Int?,
+    feedbackText: String?,
+    onSelectLeadMinutes: (Int) -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.NotificationsActive,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = stringResource(R.string.detail_reminder_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                listOf(5, 10).forEach { leadMin ->
+                    FilterChip(
+                        selected = selectedLeadMinutes == leadMin,
+                        onClick = { onSelectLeadMinutes(leadMin) },
+                        label = {
+                            Text(
+                                text = stringResource(R.string.detail_reminder_chip_min, leadMin),
+                                maxLines = 1,
+                            )
+                        },
+                    )
+                }
+            }
+            if (!feedbackText.isNullOrBlank()) {
+                Text(
+                    text = feedbackText,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun WalkLegCard(leg: ItineraryLeg.WalkLeg) {
     val mins = ((leg.durationSec + 30) / 60).coerceAtLeast(1)
     Surface(
@@ -278,13 +398,21 @@ private fun WalkLegCard(leg: ItineraryLeg.WalkLeg) {
 }
 
 @Composable
-private fun TransferLegCard(leg: ItineraryLeg.TransferLeg) {
+private fun TransferLegCard(
+    leg: ItineraryLeg.TransferLeg,
+    onNavigateToStop: (lat: Double, lon: Double, stopName: String) -> Unit,
+) {
     val waitMin = ((leg.waitDurationSec + 30) / 60).coerceAtLeast(0)
     val riskColor = when (leg.transferRisk) {
         TransferRisk.MISSED -> Color(0xFFD32F2F)
         TransferRisk.TIGHT -> Color(0xFFEF6C00)
         TransferRisk.SAFE -> MaterialTheme.colorScheme.onSurfaceVariant
     }
+    val navLat = if (leg.toLat > 1.0 && leg.toLon > 1.0) leg.toLat else leg.fromLat
+    val navLon = if (leg.toLat > 1.0 && leg.toLon > 1.0) leg.toLon else leg.fromLon
+    val navName = leg.toStopName.ifBlank { leg.fromStopName }
+    val hasValidCoords = navLat > 1.0 && navLon > 1.0
+
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
@@ -303,6 +431,15 @@ private fun TransferLegCard(leg: ItineraryLeg.TransferLeg) {
                     style = MaterialTheme.typography.titleSmall,
                     color = riskColor,
                 )
+                if (navName.isNotBlank()) {
+                    Text(
+                        text = navName,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 if (leg.transferRisk != TransferRisk.SAFE) {
                     Text(
                         text = stringResource(
@@ -314,6 +451,19 @@ private fun TransferLegCard(leg: ItineraryLeg.TransferLeg) {
                     )
                 }
             }
+            if (hasValidCoords) {
+                IconButton(
+                    onClick = { onNavigateToStop(navLat, navLon, navName) },
+                    modifier = Modifier.size(34.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Directions,
+                        contentDescription = stringResource(R.string.detail_navigate_stop_cd),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
         }
     }
 }
@@ -321,8 +471,10 @@ private fun TransferLegCard(leg: ItineraryLeg.TransferLeg) {
 @Composable
 private fun TransitLegCard(
     leg: ItineraryLeg.TransitLeg,
+    liveVehicleStop: LiveVehicleStopInfo?,
     expanded: Boolean,
     onToggleExpanded: () -> Unit,
+    onNavigateToStop: (lat: Double, lon: Double, stopName: String) -> Unit,
 ) {
     Card(
         shape = RoundedCornerShape(14.dp),
@@ -360,6 +512,11 @@ private fun TransitLegCard(
                 )
             }
 
+            // Live Vehicle Current Stop Banner
+            if (liveVehicleStop != null) {
+                LiveVehicleCurrentStopPill(info = liveVehicleStop)
+            }
+
             if (leg.realtimeStatus == RealtimeTripStatus.CANCELED) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -375,11 +532,16 @@ private fun TransitLegCard(
                 }
             }
 
-            // Boarding stop
+            // Boarding stop + 1-tap external maps navigation
             StopEndpointRow(
                 timeText = GtfsTime.formatToDisplayTime(leg.startTimeSec),
                 stopName = leg.fromStopName,
                 platformCode = leg.fromPlatformCode,
+                onNavigateClick = if (leg.fromLat > 1.0 && leg.fromLon > 1.0) {
+                    { onNavigateToStop(leg.fromLat, leg.fromLon, leg.fromStopName) }
+                } else {
+                    null
+                },
             )
 
             // Expandable intermediate stops
@@ -433,11 +595,58 @@ private fun TransitLegCard(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
-            // Alighting stop
+            // Alighting / transfer stop + 1-tap external maps navigation
             StopEndpointRow(
                 timeText = GtfsTime.formatToDisplayTime(leg.endTimeSec),
                 stopName = leg.toStopName,
                 platformCode = leg.toPlatformCode,
+                onNavigateClick = if (leg.toLat > 1.0 && leg.toLon > 1.0) {
+                    { onNavigateToStop(leg.toLat, leg.toLon, leg.toStopName) }
+                } else {
+                    null
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun LiveVehicleCurrentStopPill(info: LiveVehicleStopInfo) {
+    val delayMin = info.delayMinutes
+    val label = when {
+        delayMin == null -> stringResource(R.string.detail_vehicle_at_stop, info.stopName)
+        delayMin > 0 -> stringResource(R.string.detail_vehicle_at_stop_late, info.stopName, delayMin)
+        delayMin < 0 -> stringResource(R.string.detail_vehicle_at_stop_early, info.stopName, abs(delayMin))
+        else -> stringResource(R.string.detail_vehicle_at_stop_on_time, info.stopName)
+    }
+    val accent = when {
+        delayMin != null && delayMin > 0 -> Color(0xFFD84315)
+        else -> Color(0xFF2E7D32)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = accent.copy(alpha = 0.12f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.40f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(accent),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -448,11 +657,12 @@ private fun StopEndpointRow(
     timeText: String,
     stopName: String,
     platformCode: String?,
+    onNavigateClick: (() -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
             text = timeText,
@@ -463,6 +673,8 @@ private fun StopEndpointRow(
             text = stopName,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
         if (!platformCode.isNullOrBlank()) {
@@ -472,7 +684,31 @@ private fun StopEndpointRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        if (onNavigateClick != null) {
+            IconButton(
+                onClick = onNavigateClick,
+                modifier = Modifier.size(32.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Directions,
+                    contentDescription = stringResource(R.string.detail_navigate_stop_cd),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
     }
+}
+
+private fun openExternalMapsForStop(
+    context: Context,
+    lat: Double,
+    lon: Double,
+    stopName: String,
+) {
+    val geoUriString = ExternalMapsUriBuilder.buildStopGeoUriString(lat, lon, stopName) ?: return
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(geoUriString))
+    runCatching { context.startActivity(intent) }
 }
 
 private fun shareItinerary(context: Context, itinerary: Itinerary, locale: SummaryLocale) {

@@ -10,6 +10,7 @@ import dev.spoj.transit.core.ui.theme.SpojThemeMode
 import dev.spoj.transit.data.gtfs.RegionExpiryHelper
 import dev.spoj.transit.data.gtfs.RegionRegistry
 import dev.spoj.transit.data.gtfs.RegionUpdateOutcome
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -27,7 +28,13 @@ class RegionsViewModel(
     private val currentVersionName: String = "0.2.0",
     private val todayProvider: () -> LocalDate = { LocalDate.now() },
     private val autoFetchManifestOnInit: Boolean = true,
+    private val apkSelfUpdater: ApkSelfUpdater? = null,
 ) : ViewModel() {
+
+    private val effectiveApkUpdater: ApkSelfUpdater? =
+        apkSelfUpdater ?: repository.createApkSelfUpdater()
+    private val fallbackApkState = MutableStateFlow<ApkDownloadState>(ApkDownloadState.Idle)
+    private var apkDownloadJob: Job? = null
 
     private data class LocalTransientState(
         val selectedTab: RegionsTab = RegionsTab.REGIONS,
@@ -52,7 +59,8 @@ class RegionsViewModel(
         repository.observeSettings(),
         repository.observeProgress(),
         localState,
-    ) { installedList, settings, progressMap, local ->
+        effectiveApkUpdater?.state ?: fallbackApkState,
+    ) { installedList, settings, progressMap, local, apkState ->
         val installedById = installedList.associateBy { it.regionId }
         val today = todayProvider()
 
@@ -109,6 +117,7 @@ class RegionsViewModel(
             pendingDeleteRegion = local.pendingDeleteRegion,
             currentVersionName = currentVersionName,
             appUpdateState = local.appUpdateState,
+            apkDownloadState = apkState,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -119,6 +128,7 @@ class RegionsViewModel(
     fun checkForAppUpdate() {
         val checker = appUpdateChecker ?: return
         viewModelScope.launch {
+            effectiveApkUpdater?.reset()
             localState.update { it.copy(appUpdateState = AppUpdateUiState.Checking) }
             val result = checker.checkForUpdate(currentVersionName)
             result.fold(
@@ -140,6 +150,20 @@ class RegionsViewModel(
                 },
             )
         }
+    }
+
+    fun downloadAppUpdate(apkUrl: String) {
+        val updater = effectiveApkUpdater ?: return
+        apkDownloadJob?.cancel()
+        apkDownloadJob = viewModelScope.launch {
+            updater.downloadApk(apkUrl)
+        }
+    }
+
+    fun resetApkDownload() {
+        apkDownloadJob?.cancel()
+        apkDownloadJob = null
+        effectiveApkUpdater?.reset()
     }
 
     fun selectTab(tab: RegionsTab) {

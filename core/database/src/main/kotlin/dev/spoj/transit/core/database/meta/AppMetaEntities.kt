@@ -6,6 +6,7 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import dev.spoj.transit.core.model.FavoriteStop
 import dev.spoj.transit.core.model.InstalledRegionInfo
+import dev.spoj.transit.core.model.PinnedRoute
 import dev.spoj.transit.core.model.PinnedShortcut
 import dev.spoj.transit.core.model.SearchHistoryEntry
 import dev.spoj.transit.core.model.ShortcutType
@@ -139,6 +140,79 @@ data class PinnedShortcutEntity(
         lat = lat,
         lon = lon,
     )
+}
+
+@Entity(
+    tableName = "pinned_routes",
+    indices = [
+        Index(
+            name = "index_pinned_routes_region_origin_dest",
+            value = ["region_id", "origin_id", "dest_id"],
+            unique = true,
+        ),
+    ],
+)
+data class PinnedRouteEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    @ColumnInfo(name = "region_id")
+    val regionId: String,
+    @ColumnInfo(name = "origin_type")
+    val originType: String,
+    @ColumnInfo(name = "origin_id")
+    val originId: String,
+    @ColumnInfo(name = "origin_label")
+    val originLabel: String,
+    @ColumnInfo(name = "origin_lat")
+    val originLat: Double,
+    @ColumnInfo(name = "origin_lon")
+    val originLon: Double,
+    @ColumnInfo(name = "dest_type")
+    val destType: String,
+    @ColumnInfo(name = "dest_id")
+    val destId: String,
+    @ColumnInfo(name = "dest_label")
+    val destLabel: String,
+    @ColumnInfo(name = "dest_lat")
+    val destLat: Double,
+    @ColumnInfo(name = "dest_lon")
+    val destLon: Double,
+    @ColumnInfo(name = "created_at_epoch_ms")
+    val createdAtEpochMs: Long = System.currentTimeMillis(),
+) {
+    fun toModel(): PinnedRoute = PinnedRoute(
+        id = id,
+        regionId = regionId,
+        originType = originType,
+        originId = originId,
+        originLabel = originLabel,
+        originLat = originLat,
+        originLon = originLon,
+        destType = destType,
+        destId = destId,
+        destLabel = destLabel,
+        destLat = destLat,
+        destLon = destLon,
+        createdAtEpochMs = createdAtEpochMs,
+    )
+
+    companion object {
+        fun fromModel(model: PinnedRoute): PinnedRouteEntity = PinnedRouteEntity(
+            id = model.id,
+            regionId = model.regionId,
+            originType = model.originType,
+            originId = model.originId,
+            originLabel = model.originLabel,
+            originLat = model.originLat,
+            originLon = model.originLon,
+            destType = model.destType,
+            destId = model.destId,
+            destLabel = model.destLabel,
+            destLat = model.destLat,
+            destLon = model.destLon,
+            createdAtEpochMs = if (model.createdAtEpochMs > 0L) model.createdAtEpochMs else System.currentTimeMillis(),
+        )
+    }
 }
 
 @Entity(

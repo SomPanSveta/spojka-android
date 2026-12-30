@@ -15,5 +15,9 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Live public transit trip companion displaying remaining stops and approaching transfer or alight alerts" />
         </service>
+
+        <receiver
+            android:name=".DepartureReminderReceiver"
+            android:exported="false" />
     </application>
 </manifest>

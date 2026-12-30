@@ -8,6 +8,8 @@ import androidx.core.content.ContextCompat
 import dev.spoj.transit.core.database.meta.AppSettings
 import dev.spoj.transit.core.database.meta.FavoriteStopDao
 import dev.spoj.transit.core.database.meta.InstalledRegionDao
+import dev.spoj.transit.core.database.meta.PinnedRouteDao
+import dev.spoj.transit.core.database.meta.PinnedRouteEntity
 import dev.spoj.transit.core.database.meta.PinnedShortcutDao
 import dev.spoj.transit.core.database.meta.PinnedShortcutEntity
 import dev.spoj.transit.core.database.meta.SearchHistoryDao
@@ -21,6 +23,7 @@ import dev.spoj.transit.core.model.FavoriteStop
 import dev.spoj.transit.core.model.GtfsDate
 import dev.spoj.transit.core.model.InstalledRegionInfo
 import dev.spoj.transit.core.model.NearbyStop
+import dev.spoj.transit.core.model.PinnedRoute
 import dev.spoj.transit.core.model.PinnedShortcut
 import dev.spoj.transit.core.model.Route
 import dev.spoj.transit.core.model.SearchHistoryEntry
@@ -79,6 +82,8 @@ interface SearchRepository {
     fun observeSettings(): Flow<AppSettings>
     fun observeFavorites(regionId: String): Flow<List<FavoriteStop>>
     fun observePinnedShortcuts(): Flow<List<PinnedShortcut>>
+    fun observePinnedRoutes(regionId: String): Flow<List<PinnedRoute>>
+    fun observeIsRoutePinned(regionId: String, originId: String, destId: String): Flow<Boolean>
     fun observeSearchHistory(regionId: String): Flow<List<SearchHistoryEntry>>
 
     fun getRegionBoundingBox(regionId: String): BoundingBox?
@@ -94,6 +99,10 @@ interface SearchRepository {
         lon: Double,
     )
 
+    suspend fun pinRoute(route: PinnedRoute)
+    suspend fun unpinRoute(regionId: String, originId: String, destId: String)
+    suspend fun unpinRouteById(id: Long)
+
     suspend fun recordSearchHistory(
         regionId: String,
         queryLabel: String,
@@ -106,6 +115,7 @@ interface SearchRepository {
     suspend fun loadAllRoutes(regionId: String): List<Route>
     suspend fun loadNearbyStops(regionId: String, lat: Double, lon: Double, radiusMeters: Double = 800.0, limit: Int = 8): List<NearbyStop>
     suspend fun loadDeparturesForStop(regionId: String, stopId: String, serviceDate: LocalDate, nowSec: Int, limit: Int = 3): List<Departure>
+    suspend fun resolveStopName(regionId: String, rawStopId: String): String?
     suspend fun loadRealtimeVehicles(regionId: String, routeShortNames: Set<String>? = null): Result<List<VehiclePosition>>
     suspend fun loadServiceAlerts(regionId: String): Result<List<ServiceAlert>>
     suspend fun planRoute(query: RouteQuery): RoutingResult
@@ -117,6 +127,7 @@ class DefaultSearchRepository(
     private val installedRegionDao: InstalledRegionDao,
     private val favoriteStopDao: FavoriteStopDao,
     private val pinnedShortcutDao: PinnedShortcutDao,
+    private val pinnedRouteDao: PinnedRouteDao,
     private val searchHistoryDao: SearchHistoryDao,
     private val userPreferencesDao: UserPreferencesDao,
     private val addressGeocoder: AddressGeocoder,
@@ -144,6 +155,12 @@ class DefaultSearchRepository(
 
     override fun observePinnedShortcuts(): Flow<List<PinnedShortcut>> =
         pinnedShortcutDao.observeAll().map { list -> list.map { it.toModel() } }
+
+    override fun observePinnedRoutes(regionId: String): Flow<List<PinnedRoute>> =
+        pinnedRouteDao.observeByRegion(regionId).map { list -> list.map { it.toModel() } }
+
+    override fun observeIsRoutePinned(regionId: String, originId: String, destId: String): Flow<Boolean> =
+        pinnedRouteDao.observeIsPinned(regionId, originId, destId)
 
     override fun observeSearchHistory(regionId: String): Flow<List<SearchHistoryEntry>> =
         searchHistoryDao.observeRecent(regionId, limit = 15).map { list -> list.map { it.toModel() } }
@@ -176,6 +193,18 @@ class DefaultSearchRepository(
                 lon = lon,
             )
         )
+    }
+
+    override suspend fun pinRoute(route: PinnedRoute) {
+        pinnedRouteDao.upsert(PinnedRouteEntity.fromModel(route))
+    }
+
+    override suspend fun unpinRoute(regionId: String, originId: String, destId: String) {
+        pinnedRouteDao.deleteMatching(regionId, originId, destId)
+    }
+
+    override suspend fun unpinRouteById(id: Long) {
+        pinnedRouteDao.deleteById(id)
     }
 
     override suspend fun recordSearchHistory(
@@ -242,6 +271,17 @@ class DefaultSearchRepository(
             limit = limit,
         )
     }.orEmpty()
+
+    override suspend fun resolveStopName(regionId: String, rawStopId: String): String? {
+        val candidates = StopIdNormalizer.candidateIds(rawStopId)
+        if (candidates.isEmpty()) return null
+        return regionDatabaseManager.withRegionDao(regionId) { dao ->
+            for (candidate in candidates) {
+                dao.getStopById(candidate)?.stopName?.takeIf { it.isNotBlank() }?.let { return@withRegionDao it }
+            }
+            null
+        }
+    }
 
     override suspend fun loadRealtimeVehicles(
         regionId: String,

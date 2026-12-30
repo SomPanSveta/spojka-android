@@ -37,7 +37,20 @@ jobs:
       - name: Ensure gradlew is executable
         run: chmod +x gradlew
 
+      - name: Decode permanent release keystore (if configured)
+        env:
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/spoj-release.p12"
+            echo "RELEASE_STORE_FILE=$RUNNER_TEMP/spoj-release.p12" >> "$GITHUB_ENV"
+          fi
+
       - name: Run all JVM & Android unit tests + build slim R8 release APKs
+        env:
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: ./gradlew test testDebugUnitTest assembleRelease --no-daemon --stacktrace
 
       - name: Upload arm64-v8a release APK artifact

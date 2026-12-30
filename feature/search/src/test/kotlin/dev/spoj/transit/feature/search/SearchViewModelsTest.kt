@@ -7,6 +7,7 @@ import dev.spoj.transit.core.model.Departure
 import dev.spoj.transit.core.model.FavoriteStop
 import dev.spoj.transit.core.model.InstalledRegionInfo
 import dev.spoj.transit.core.model.NearbyStop
+import dev.spoj.transit.core.model.PinnedRoute
 import dev.spoj.transit.core.model.PinnedShortcut
 import dev.spoj.transit.core.model.RegionDataStatus
 import dev.spoj.transit.core.model.Route
@@ -31,6 +32,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -38,6 +40,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -80,7 +83,13 @@ class SearchViewModelsTest {
                 PinnedShortcut(1L, ShortcutType.HOME, "Domov", "cz_brno_jmk", "S_HOME", "Bystrc", 49.22, 16.52),
             )
         )
+        val pinnedRoutesFlow = MutableStateFlow<List<PinnedRoute>>(emptyList())
         val historyFlow = MutableStateFlow<List<SearchHistoryEntry>>(emptyList())
+        val stopNamesById = mutableMapOf(
+            "U1664Z1" to "Česká",
+            "S1" to "Hlavní nádraží",
+        )
+        private var nextPinnedRouteId = 1L
 
         var routeResult: RoutingResult = RoutingResult.NoRouteFound("none", RoutingSource.LOCAL_RAPTOR)
         var liveVehicles: List<VehiclePosition> = emptyList()
@@ -93,6 +102,14 @@ class SearchViewModelsTest {
         override fun observeSettings(): Flow<AppSettings> = settingsFlow
         override fun observeFavorites(regionId: String): Flow<List<FavoriteStop>> = favoritesFlow
         override fun observePinnedShortcuts(): Flow<List<PinnedShortcut>> = shortcutsFlow
+        override fun observePinnedRoutes(regionId: String): Flow<List<PinnedRoute>> =
+            pinnedRoutesFlow.map { list -> list.filter { it.regionId == regionId } }
+
+        override fun observeIsRoutePinned(regionId: String, originId: String, destId: String): Flow<Boolean> =
+            pinnedRoutesFlow.map { list ->
+                list.any { it.regionId == regionId && it.originId == originId && it.destId == destId }
+            }
+
         override fun observeSearchHistory(regionId: String): Flow<List<SearchHistoryEntry>> = historyFlow
         override fun getRegionBoundingBox(regionId: String): BoundingBox = BoundingBox(48.61, 15.54, 49.65, 17.65)
         override fun getRegionTimezone(regionId: String): String = "Europe/Prague"
@@ -108,6 +125,32 @@ class SearchViewModelsTest {
         ) {
             shortcutsFlow.value = shortcutsFlow.value.filterNot { it.type == type } +
                 PinnedShortcut(2L, type, label, regionId, stopId, stopName, lat, lon)
+        }
+
+        override suspend fun pinRoute(route: PinnedRoute) {
+            val assigned = if (route.id == 0L) route.copy(id = nextPinnedRouteId++) else route
+            pinnedRoutesFlow.value = pinnedRoutesFlow.value.filterNot {
+                it.regionId == assigned.regionId &&
+                    it.originId == assigned.originId &&
+                    it.destId == assigned.destId
+            } + assigned
+        }
+
+        override suspend fun unpinRoute(regionId: String, originId: String, destId: String) {
+            pinnedRoutesFlow.value = pinnedRoutesFlow.value.filterNot {
+                it.regionId == regionId && it.originId == originId && it.destId == destId
+            }
+        }
+
+        override suspend fun unpinRouteById(id: Long) {
+            pinnedRoutesFlow.value = pinnedRoutesFlow.value.filterNot { it.id == id }
+        }
+
+        override suspend fun resolveStopName(regionId: String, rawStopId: String): String? {
+            for (candidate in StopIdNormalizer.candidateIds(rawStopId)) {
+                stopNamesById[candidate]?.let { return it }
+            }
+            return null
         }
 
         override suspend fun recordSearchHistory(regionId: String, queryLabel: String, destStopId: String?, destStopName: String?) {
@@ -318,5 +361,142 @@ class SearchViewModelsTest {
         assertTrue("Delayed leg 1 must flag hasAtRiskTransfer", overlaid.hasAtRiskTransfer)
         assertEquals(TransferRisk.MISSED, overlaid.transitLegs[1].transferRisk)
         assertEquals(listOf("A1"), state.relevantAlerts.map { it.id })
+    }
+
+    @Test
+    fun `HomeSearchViewModel setCustomDateTime updates date, time, and arriveBy mode in launched RouteQuery`() = runTest {
+        val repo = FakeSearchRepository()
+        val locProvider = object : UserLocationProvider {
+            override suspend fun getLastKnownLocation(): LocationSnapshot? = null
+        }
+        val vm = HomeSearchViewModel(repo, locProvider, fixedClock, pragueZone)
+        advanceUntilIdle()
+
+        val targetDate = LocalDate.of(2027, 1, 15)
+        val timeSec = 14 * 3600 + 45 * 60 // 14:45
+        vm.setCustomDateTime(SearchTimeMode.ARRIVE_BY, targetDate, timeSec)
+
+        assertEquals(SearchTimeMode.ARRIVE_BY, vm.uiState.value.timeSelection.mode)
+        assertEquals(targetDate, vm.uiState.value.timeSelection.serviceDate)
+        assertEquals(timeSec, vm.uiState.value.timeSelection.timeSec)
+
+        vm.prefillOrigin(RoutePlace.StopPlace("S1", "Hlavní nádraží", 49.190, 16.612))
+        vm.prefillDestination(RoutePlace.StopPlace("U1664Z1", "Česká", 49.1976, 16.6056))
+        val query = vm.launchSearch()
+        advanceUntilIdle()
+
+        assertNotNull(query)
+        assertEquals(targetDate, query!!.serviceDate)
+        assertEquals(timeSec, query.departureTimeSec)
+        assertTrue(query.isArriveBy)
+
+        // NOW passed into setCustomDateTime normalizes to DEPART_AT and clamps bounds
+        vm.setCustomDateTime(SearchTimeMode.NOW, targetDate, 99_999)
+        assertEquals(SearchTimeMode.DEPART_AT, vm.uiState.value.timeSelection.mode)
+        assertEquals(86_399, vm.uiState.value.timeSelection.timeSec)
+    }
+
+    @Test
+    fun `Pinned routes can be toggled in ConnectionResultsViewModel and 1-tap launched from HomeSearchViewModel`() = runTest {
+        val repo = FakeSearchRepository()
+        val locProvider = object : UserLocationProvider {
+            override suspend fun getLastKnownLocation(): LocationSnapshot? = null
+        }
+        val homeVm = HomeSearchViewModel(repo, locProvider, fixedClock, pragueZone)
+        val resultsVm = ConnectionResultsViewModel(repo)
+        advanceUntilIdle()
+
+        val query = RouteQuery(
+            regionId = "cz_brno_jmk",
+            origin = RoutePlace.StopPlace("S1", "Hlavní nádraží", 49.190, 16.612),
+            destination = RoutePlace.StopPlace("U1664Z1", "Česká", 49.1976, 16.6056),
+            serviceDate = LocalDate.of(2026, 12, 30),
+            departureTimeSec = 36_000,
+        )
+        resultsVm.search(query)
+        advanceUntilIdle()
+        assertFalse(resultsVm.uiState.value.isRoutePinned)
+
+        // Pin route from results top bar
+        resultsVm.togglePinCurrentRoute()
+        advanceUntilIdle()
+        assertTrue(resultsVm.uiState.value.isRoutePinned)
+        assertEquals(1, homeVm.uiState.value.pinnedRoutes.size)
+
+        // 1-tap launch pinned route from HomeSearchScreen
+        val pinned = homeVm.uiState.value.pinnedRoutes.first()
+        val launched = homeVm.launchPinnedRoute(pinned)
+        advanceUntilIdle()
+        assertNotNull(launched)
+        assertEquals("Hlavní nádraží", launched!!.origin.displayLabel())
+        assertEquals("Česká", launched.destination.displayLabel())
+
+        // Unpin route via toggle
+        resultsVm.togglePinCurrentRoute()
+        advanceUntilIdle()
+        assertFalse(resultsVm.uiState.value.isRoutePinned)
+        assertTrue(homeVm.uiState.value.pinnedRoutes.isEmpty())
+    }
+
+    @Test
+    fun `ConnectionResultsViewModel resolves live vehicle lastStopId with KORDIS normalization for detail banner`() = runTest {
+        val repo = FakeSearchRepository()
+        val leg = ItineraryLeg.TransitLeg(
+            tripId = "T_LIVE_1",
+            routeId = "R1",
+            routeShortName = "1",
+            routeType = RouteType.TRAM,
+            headsign = "Bystrc",
+            fromStopId = "S1",
+            fromStopName = "Hlavní nádraží",
+            toStopId = "S9",
+            toStopName = "Bystrc",
+            startTimeSec = 36_000,
+            endTimeSec = 37_200,
+        )
+        val itinerary = Itinerary(
+            legs = listOf(leg),
+            departureTimeSec = 36_000,
+            arrivalTimeSec = 37_200,
+            totalWalkMeters = 0,
+            transferCount = 0,
+            source = RoutingSource.LOCAL_RAPTOR,
+        )
+        repo.routeResult = RoutingResult.Success(listOf(itinerary), RoutingSource.LOCAL_RAPTOR, 5L)
+        repo.liveVehicles = listOf(
+            VehiclePosition(
+                vehicleId = "V100",
+                regionId = "cz_brno_jmk",
+                routeShortName = "1",
+                tripId = "T_LIVE_1",
+                lat = 49.1976,
+                lon = 16.6056,
+                delaySeconds = 120,
+                lastStopId = "U01664Z01", // Zero-padded KORDIS stop ID -> normalizes to U1664Z1 ("Česká")
+                source = VehiclePositionSource.LIVE_GPS,
+                timestampEpochMs = 1_000L,
+            )
+        )
+
+        val vm = ConnectionResultsViewModel(repo)
+        vm.search(
+            RouteQuery(
+                regionId = "cz_brno_jmk",
+                origin = RoutePlace.StopPlace("S1", "Hlavní nádraží", 49.190, 16.612),
+                destination = RoutePlace.StopPlace("S9", "Bystrc", 49.220, 16.520),
+                serviceDate = LocalDate.of(2026, 12, 30),
+                departureTimeSec = 36_000,
+            )
+        )
+        advanceUntilIdle()
+
+        vm.selectItinerary(vm.uiState.value.itineraries.first())
+        advanceUntilIdle()
+
+        val banner = vm.uiState.value.liveVehicleStopsByTripId["T_LIVE_1"]
+        assertNotNull(banner)
+        assertEquals("Česká", banner!!.stopName)
+        assertEquals(2, banner.delayMinutes)
+        assertTrue(banner.isLiveGps)
     }
 }

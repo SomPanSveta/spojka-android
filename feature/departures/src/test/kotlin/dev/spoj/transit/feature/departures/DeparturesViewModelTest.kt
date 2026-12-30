@@ -52,9 +52,25 @@ class DeparturesViewModelTest {
         val stopP2 = Stop("HL_2", "Hlavní nádraží", "hlavni nadrazi", 49.190, 16.613, parentStation = "HL_STATION", platformCode = "2")
         val group = StopGroup(stopPrimary, listOf(stopP1, stopP2))
 
-        val scheduledDepartures = listOf(
+        var scheduledDepartures = listOf(
             Departure("T1", "R1", "1", RouteType.TRAM, headsign = "Bystrc", stopId = "HL_1", platformCode = "1", scheduledDepartureSec = 36_180, serviceDate = 20261230, effectiveTimeSec = 36_180),
             Departure("T2", "R12", "12", RouteType.TRAM, headsign = "Komárov", stopId = "HL_2", platformCode = "2", scheduledDepartureSec = 36_300, serviceDate = 20261230, effectiveTimeSec = 36_300),
+        )
+
+        var realtimeVehicles: List<VehiclePosition> = listOf(
+            VehiclePosition(
+                vehicleId = "V1",
+                regionId = "cz_brno_jmk",
+                routeShortName = "1",
+                tripId = "T1",
+                headsign = "Bystrc",
+                lat = 49.19,
+                lon = 16.61,
+                delaySeconds = 120,
+                nextStopId = "HL_1",
+                source = VehiclePositionSource.LIVE_GPS,
+                timestampEpochMs = 1_000L,
+            )
         )
 
         override fun observeActiveRegionId(): Flow<String?> = activeRegionFlow
@@ -90,21 +106,7 @@ class DeparturesViewModelTest {
             regionId: String,
             routeShortNames: Set<String>?,
         ): Result<List<VehiclePosition>> = Result.success(
-            listOf(
-                VehiclePosition(
-                    vehicleId = "V1",
-                    regionId = regionId,
-                    routeShortName = "1",
-                    tripId = "T1",
-                    headsign = "Bystrc",
-                    lat = 49.19,
-                    lon = 16.61,
-                    delaySeconds = 120,
-                    nextStopId = "HL_1",
-                    source = VehiclePositionSource.LIVE_GPS,
-                    timestampEpochMs = 1_000L,
-                )
-            )
+            realtimeVehicles.map { it.copy(regionId = regionId) }
         )
 
         override suspend fun loadServiceAlerts(regionId: String): Result<List<ServiceAlert>> = Result.success(
@@ -272,5 +274,64 @@ class DeparturesViewModelTest {
         repo.activeRegionFlow.value = "sk_trencin_tsk"
         advanceUntilIdle()
         assertEquals("sk_trencin_tsk", depVm.uiState.value.activeRegionId)
+    }
+
+    @Test
+    fun `refreshNow updates departures and live delays and clears isRefreshing`() = runTest {
+        val repo = FakeDeparturesRepository()
+        val vm = DeparturesViewModel(repo, fixedClock, pragueZone)
+        advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.isRefreshing)
+        assertEquals(120, vm.uiState.value.filteredDepartures.first { it.departure.tripId == "T1" }.delaySeconds)
+
+        // Simulate live delay increasing to +5 min and a new departure appearing
+        repo.scheduledDepartures = repo.scheduledDepartures + Departure(
+            tripId = "T3",
+            routeId = "R67",
+            routeShortName = "67",
+            routeType = RouteType.BUS,
+            headsign = "Jundrov",
+            stopId = "HL_2",
+            platformCode = "2",
+            scheduledDepartureSec = 36_420,
+            serviceDate = 20261230,
+            effectiveTimeSec = 36_420,
+        )
+        repo.realtimeVehicles = listOf(
+            VehiclePosition(
+                vehicleId = "V1",
+                regionId = "cz_brno_jmk",
+                routeShortName = "1",
+                tripId = "T1",
+                headsign = "Bystrc",
+                lat = 49.19,
+                lon = 16.61,
+                delaySeconds = 300,
+                nextStopId = "HL_1",
+                source = VehiclePositionSource.LIVE_GPS,
+                timestampEpochMs = 2_000L,
+            )
+        )
+
+        vm.refreshNow()
+        advanceUntilIdle()
+
+        val refreshed = vm.uiState.value
+        assertFalse("isRefreshing must be cleared after refresh completes", refreshed.isRefreshing)
+        assertFalse(refreshed.isRefreshingRealtime)
+        assertEquals(3, refreshed.filteredDepartures.size)
+        val t1 = refreshed.filteredDepartures.first { it.departure.tripId == "T1" }
+        assertTrue(t1.isRealtime)
+        assertEquals(300, t1.delaySeconds)
+
+        // Silent refresh also updates delays without leaving isRefreshing stuck
+        repo.realtimeVehicles = listOf(
+            repo.realtimeVehicles.first().copy(delaySeconds = 60)
+        )
+        vm.refreshSilently()
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.isRefreshing)
+        assertEquals(60, vm.uiState.value.filteredDepartures.first { it.departure.tripId == "T1" }.delaySeconds)
     }
 }

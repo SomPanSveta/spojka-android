@@ -544,6 +544,9 @@ private fun MoreHubScreen(
                 currentVersionName = regionsState.currentVersionName,
                 appUpdateState = regionsState.appUpdateState,
                 onCheckAppUpdate = regionsViewModel::checkForAppUpdate,
+                apkDownloadState = regionsState.apkDownloadState,
+                onDownloadApk = regionsViewModel::downloadAppUpdate,
+                onResetApkDownload = regionsViewModel::resetApkDownload,
             )
         }
     }

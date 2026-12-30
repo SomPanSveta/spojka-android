@@ -25,6 +25,7 @@ import dev.spoj.transit.data.realtime.TripInterpolationInput
 import dev.spoj.transit.feature.departures.featureDeparturesModule
 import dev.spoj.transit.feature.map.featureMapModule
 import dev.spoj.transit.feature.regions.AndroidRegionConnectivityChecker
+import dev.spoj.transit.feature.regions.ApkSelfUpdater
 import dev.spoj.transit.feature.regions.DefaultRegionsRepository
 import dev.spoj.transit.feature.regions.RegionConnectivityChecker
 import dev.spoj.transit.feature.regions.RegionsRepository
@@ -81,6 +82,7 @@ val coreDatabaseModule = module {
     single { get<AppMetaDatabase>().installedRegionDao() }
     single { get<AppMetaDatabase>().favoriteStopDao() }
     single { get<AppMetaDatabase>().pinnedShortcutDao() }
+    single { get<AppMetaDatabase>().pinnedRouteDao() }
     single { get<AppMetaDatabase>().searchHistoryDao() }
     single { get<AppMetaDatabase>().userPreferencesDao() }
     single {
@@ -194,6 +196,7 @@ val dataRealtimeModule = module {
 
 val featureRegionsModule = module {
     single<RegionConnectivityChecker> { AndroidRegionConnectivityChecker(androidContext()) }
+    single { ApkSelfUpdater(context = androidContext(), manifestClient = get()) }
     single<RegionsRepository> {
         DefaultRegionsRepository(
             context = androidContext(),
@@ -211,6 +214,7 @@ val featureRegionsModule = module {
             connectivityChecker = get(),
             appUpdateChecker = get(),
             currentVersionName = BuildConfig.VERSION_NAME,
+            apkSelfUpdater = get(),
         )
     }
 }

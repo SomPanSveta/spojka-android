@@ -25,6 +25,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DirectionsTransit
 import androidx.compose.material.icons.rounded.Edit
@@ -43,10 +45,13 @@ import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.Work
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -63,6 +68,10 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -83,6 +92,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.spoj.transit.core.model.GtfsTime
+import dev.spoj.transit.core.model.PinnedRoute
 import dev.spoj.transit.core.model.RegionDataStatus
 import dev.spoj.transit.core.model.Route
 import dev.spoj.transit.core.model.RouteType
@@ -95,6 +105,11 @@ import dev.spoj.transit.core.ui.components.DelayBadge
 import dev.spoj.transit.core.ui.components.EmptyStateCard
 import dev.spoj.transit.core.ui.components.LineBadge
 import dev.spoj.transit.core.ui.theme.TransportModeStyles
+import kotlinx.coroutines.delay
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -127,6 +142,15 @@ fun HomeSearchScreen(
         }
     }
 
+    LaunchedEffect(activeQuery, resultsState.selectedItinerary) {
+        if (activeQuery != null && resultsState.selectedItinerary != null) {
+            while (true) {
+                delay(20_000L)
+                resultsViewModel.refreshLiveVehicleStops()
+            }
+        }
+    }
+
     BackHandler(enabled = activeQuery != null) {
         if (resultsState.selectedItinerary != null) {
             resultsViewModel.clearSelectedItinerary()
@@ -144,6 +168,7 @@ fun HomeSearchScreen(
                 onBack = resultsViewModel::clearSelectedItinerary,
                 onShowOnFullMap = { onShowItineraryOnMap(activeQuery.regionId, it) },
                 smsTickets = smsTicketsForRegion(activeQuery.regionId),
+                liveVehicleStops = resultsState.liveVehicleStopsByTripId,
                 modifier = modifier,
             )
         }
@@ -158,6 +183,7 @@ fun HomeSearchScreen(
                 onSelectItinerary = resultsViewModel::selectItinerary,
                 onLoadEarlier = resultsViewModel::loadEarlier,
                 onLoadLater = resultsViewModel::loadLater,
+                onTogglePinRoute = resultsViewModel::togglePinCurrentRoute,
                 modifier = modifier,
             )
         }
@@ -173,6 +199,7 @@ fun HomeSearchScreen(
                 onSwap = homeViewModel::swapOriginAndDestination,
                 onToggleMyLocation = homeViewModel::toggleMyLocationAsOrigin,
                 onSelectTimeMode = homeViewModel::setTimeMode,
+                onSetCustomDateTime = homeViewModel::setCustomDateTime,
                 onQuickPlusMin = homeViewModel::applyQuickTimePlusMinutes,
                 onTomorrowMorning = homeViewModel::applyTomorrowMorning,
                 onOpenParameters = { homeViewModel.setShowParametersSheet(true) },
@@ -183,6 +210,8 @@ fun HomeSearchScreen(
                         if (type == ShortcutType.WORK) PlacePickerTarget.SHORTCUT_WORK else PlacePickerTarget.SHORTCUT_HOME
                     )
                 },
+                onLaunchPinnedRoute = { homeViewModel.launchPinnedRoute(it) },
+                onUnpinRoute = homeViewModel::unpinRoute,
                 onOpenRegions = onOpenRegions,
                 onOpenStopDepartures = onOpenStopDepartures,
                 onOpenRoute = onOpenRoute,
@@ -254,12 +283,15 @@ private fun HomeQuickStartContent(
     onSwap: () -> Unit,
     onToggleMyLocation: () -> Unit,
     onSelectTimeMode: (SearchTimeMode) -> Unit,
+    onSetCustomDateTime: (SearchTimeMode, LocalDate, Int) -> Unit,
     onQuickPlusMin: (Int) -> Unit,
     onTomorrowMorning: () -> Unit,
     onOpenParameters: () -> Unit,
     onSearchClick: () -> Unit,
     onTriggerShortcut: (ShortcutType) -> Unit,
     onEditShortcut: (ShortcutType) -> Unit,
+    onLaunchPinnedRoute: (PinnedRoute) -> Unit,
+    onUnpinRoute: (PinnedRoute) -> Unit,
     onOpenRegions: () -> Unit,
     onOpenStopDepartures: (regionId: String, stopId: String) -> Unit,
     onOpenRoute: (regionId: String, route: Route) -> Unit,
@@ -276,6 +308,9 @@ private fun HomeQuickStartContent(
     var activeInlineField by remember { mutableStateOf<PlacePickerTarget?>(null) }
     var originText by remember { mutableStateOf(state.origin?.displayLabel(myLocationLabel).orEmpty()) }
     var destinationText by remember { mutableStateOf(state.destination?.displayLabel(myLocationLabel).orEmpty()) }
+    var timePickerDialogMode by remember { mutableStateOf<SearchTimeMode?>(null) }
+    val today = remember { LocalDate.now() }
+    val shortDateFormatter = remember { DateTimeFormatter.ofPattern("d.M.") }
 
     LaunchedEffect(state.origin, myLocationLabel) {
         if (activeInlineField != PlacePickerTarget.ORIGIN) {
@@ -693,6 +728,11 @@ private fun HomeQuickStartContent(
                     }
 
                     // Time picker row + quick presets
+                    val dateSuffix = if (state.timeSelection.serviceDate != today) {
+                        " (${state.timeSelection.serviceDate.format(shortDateFormatter)})"
+                    } else {
+                        ""
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -707,18 +747,24 @@ private fun HomeQuickStartContent(
                         )
                         FilterChip(
                             selected = state.timeSelection.mode == SearchTimeMode.DEPART_AT,
-                            onClick = { onSelectTimeMode(SearchTimeMode.DEPART_AT) },
+                            onClick = {
+                                onSelectTimeMode(SearchTimeMode.DEPART_AT)
+                                timePickerDialogMode = SearchTimeMode.DEPART_AT
+                            },
                             label = {
                                 val timeStr = GtfsTime.formatToDisplayTime(state.timeSelection.timeSec)
-                                Text("${stringResource(R.string.search_time_depart)} $timeStr")
+                                Text("${stringResource(R.string.search_time_depart)} $timeStr$dateSuffix")
                             },
                         )
                         FilterChip(
                             selected = state.timeSelection.mode == SearchTimeMode.ARRIVE_BY,
-                            onClick = { onSelectTimeMode(SearchTimeMode.ARRIVE_BY) },
+                            onClick = {
+                                onSelectTimeMode(SearchTimeMode.ARRIVE_BY)
+                                timePickerDialogMode = SearchTimeMode.ARRIVE_BY
+                            },
                             label = {
                                 val timeStr = GtfsTime.formatToDisplayTime(state.timeSelection.timeSec)
-                                Text("${stringResource(R.string.search_time_arrive)} $timeStr")
+                                Text("${stringResource(R.string.search_time_arrive)} $timeStr$dateSuffix")
                             },
                         )
                         AssistChip(
@@ -798,6 +844,27 @@ private fun HomeQuickStartContent(
                     onClick = { onTriggerShortcut(ShortcutType.WORK) },
                     onEdit = { onEditShortcut(ShortcutType.WORK) },
                     modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        // 3b. Pinned Favorite Routes (A -> B)
+        if (state.pinnedRoutes.isNotEmpty()) {
+            item(key = "pinned_routes_header") {
+                Text(
+                    text = stringResource(R.string.home_pinned_routes_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            items(
+                state.pinnedRoutes,
+                key = { "pinned_route_${it.id}_${it.originId}_${it.destId}" },
+            ) { route ->
+                PinnedRouteCard(
+                    route = route,
+                    onClick = { onLaunchPinnedRoute(route) },
+                    onRemove = { onUnpinRoute(route) },
                 )
             }
         }
@@ -958,6 +1025,194 @@ private fun HomeQuickStartContent(
                     }
                 }
             }
+        }
+    }
+
+    timePickerDialogMode?.let { dialogMode ->
+        DateTimePickerDialog(
+            mode = dialogMode,
+            initialDate = state.timeSelection.serviceDate,
+            initialTimeSec = state.timeSelection.timeSec,
+            today = today,
+            onConfirm = { confirmedMode, confirmedDate, confirmedTimeSec ->
+                onSetCustomDateTime(confirmedMode, confirmedDate, confirmedTimeSec)
+                timePickerDialogMode = null
+            },
+            onDismiss = { timePickerDialogMode = null },
+        )
+    }
+}
+
+@Composable
+private fun PinnedRouteCard(
+    route: PinnedRoute,
+    onClick: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Bookmark,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = "${route.originLabel} → ${route.destLabel}",
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(
+                onClick = onRemove,
+                modifier = Modifier.size(32.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = stringResource(R.string.pinned_route_remove_cd),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun DateTimePickerDialog(
+    mode: SearchTimeMode,
+    initialDate: LocalDate,
+    initialTimeSec: Int,
+    today: LocalDate,
+    onConfirm: (SearchTimeMode, LocalDate, Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val tomorrow = remember(today) { today.plusDays(1) }
+    val dateFormatter = remember { DateTimeFormatter.ofPattern("d.M.yyyy") }
+    var selectedDate by remember(initialDate) { mutableStateOf(initialDate) }
+    var showDatePicker by remember { mutableStateOf(false) }
+
+    val initialHour = ((initialTimeSec / 3600) % 24).coerceIn(0, 23)
+    val initialMinute = ((initialTimeSec % 3600) / 60).coerceIn(0, 59)
+    val timePickerState = rememberTimePickerState(
+        initialHour = initialHour,
+        initialMinute = initialMinute,
+        is24Hour = true,
+    )
+
+    val titleRes = if (mode == SearchTimeMode.ARRIVE_BY) {
+        R.string.search_time_arrive
+    } else {
+        R.string.search_time_depart
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(titleRes)) },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    FilterChip(
+                        selected = selectedDate == today,
+                        onClick = { selectedDate = today },
+                        label = { Text(stringResource(R.string.datetime_picker_today)) },
+                    )
+                    FilterChip(
+                        selected = selectedDate == tomorrow,
+                        onClick = { selectedDate = tomorrow },
+                        label = { Text(stringResource(R.string.datetime_picker_tomorrow)) },
+                    )
+                    val isCustomDate = selectedDate != today && selectedDate != tomorrow
+                    FilterChip(
+                        selected = isCustomDate,
+                        onClick = { showDatePicker = true },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.CalendarMonth,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = if (isCustomDate) {
+                                    selectedDate.format(dateFormatter)
+                                } else {
+                                    stringResource(R.string.datetime_picker_pick_date)
+                                },
+                                maxLines = 1,
+                            )
+                        },
+                    )
+                }
+
+                TimePicker(state = timePickerState)
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val chosenSec = timePickerState.hour * 3600 + timePickerState.minute * 60
+                    onConfirm(mode, selectedDate, chosenSec)
+                },
+            ) {
+                Text(stringResource(R.string.datetime_picker_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.datetime_picker_cancel))
+            }
+        },
+    )
+
+    if (showDatePicker) {
+        val initialMillis = selectedDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        datePickerState.selectedDateMillis?.let { millis ->
+                            selectedDate = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
+                        }
+                        showDatePicker = false
+                    },
+                ) {
+                    Text(stringResource(R.string.datetime_picker_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text(stringResource(R.string.datetime_picker_cancel))
+                }
+            },
+        ) {
+            DatePicker(state = datePickerState)
         }
     }
 }

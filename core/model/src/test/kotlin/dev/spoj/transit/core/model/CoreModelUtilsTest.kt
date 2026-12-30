@@ -135,4 +135,26 @@ class CoreModelUtilsTest {
         assertEquals(20261223, brno.validFrom)
         assertEquals(20270501, brno.validTo)
     }
+
+    @Test
+    fun `PinnedRoute serializes and deserializes cleanly`() {
+        val route = PinnedRoute(
+            id = 7L,
+            regionId = "cz_brno_jmk",
+            originType = "STOP",
+            originId = "HL_1",
+            originLabel = "Hlavní nádraží",
+            originLat = 49.190,
+            originLon = 16.612,
+            destType = "STOP",
+            destId = "CESKA_1",
+            destLabel = "Česká",
+            destLat = 49.197,
+            destLon = 16.606,
+            createdAtEpochMs = 1_767_100_000_000L,
+        )
+        val encoded = Json.encodeToString(PinnedRoute.serializer(), route)
+        val decoded = Json.decodeFromString(PinnedRoute.serializer(), encoded)
+        assertEquals(route, decoded)
+    }
 }

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -40,6 +41,7 @@ import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,7 +54,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import dev.spoj.transit.core.database.region.StopGroup
 import dev.spoj.transit.core.ui.components.DelayBadge
 import dev.spoj.transit.core.ui.components.EmptyStateCard
@@ -60,6 +65,9 @@ import dev.spoj.transit.core.ui.components.LineBadge
 import dev.spoj.transit.core.ui.components.ServiceAlertBanner
 import dev.spoj.transit.core.ui.components.SkeletonList
 import dev.spoj.transit.core.ui.components.VehicleAttributeRow
+import kotlinx.coroutines.delay
+
+private const val DEPARTURES_AUTO_REFRESH_INTERVAL_MS = 15_000L
 
 /**
  * Top-level Departures feature screen hosting:
@@ -83,6 +91,28 @@ fun DeparturesScreen(
     }
 
     val state by departuresViewModel.uiState.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    // Lifecycle-aware 15-second silent auto-refresh for countdowns and live delays
+    LaunchedEffect(
+        lifecycleOwner,
+        state.selectedTab,
+        state.activeRegionId,
+        state.selectedStopGroup?.primaryStop?.stopId,
+    ) {
+        if (state.selectedTab != DeparturesModeTab.BOARD ||
+            state.activeRegionId == null ||
+            state.selectedStopGroup == null
+        ) {
+            return@LaunchedEffect
+        }
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                delay(DEPARTURES_AUTO_REFRESH_INTERVAL_MS)
+                departuresViewModel.refreshSilently()
+            }
+        }
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         PrimaryTabRow(selectedTabIndex = state.selectedTab.ordinal) {
@@ -134,6 +164,7 @@ fun DeparturesScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DeparturesBoardContent(
     state: DeparturesUiState,
@@ -319,41 +350,47 @@ fun DeparturesBoardContent(
             return
         }
 
-        LazyColumn(
+        PullToRefreshBox(
+            isRefreshing = state.isRefreshing,
+            onRefresh = onRefresh,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (state.relevantAlerts.isNotEmpty()) {
-                item(key = "service_alerts_banner") {
-                    ServiceAlertBanner(alerts = state.relevantAlerts)
-                    Spacer(Modifier.height(4.dp))
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (state.relevantAlerts.isNotEmpty()) {
+                    item(key = "service_alerts_banner") {
+                        ServiceAlertBanner(alerts = state.relevantAlerts)
+                        Spacer(Modifier.height(4.dp))
+                    }
                 }
-            }
 
-            if (state.filteredDepartures.isEmpty()) {
-                item(key = "empty_departures") {
-                    EmptyStateCard(
-                        icon = Icons.Rounded.Schedule,
-                        title = stringResource(R.string.dep_empty_no_departures_title),
-                        subtitle = stringResource(R.string.dep_empty_no_departures_body),
-                        actionLabel = if (state.filter.hasActiveFilter) {
-                            stringResource(R.string.dep_filter_reset)
-                        } else {
-                            null
-                        },
-                        onAction = if (state.filter.hasActiveFilter) onResetFilters else null,
-                    )
-                }
-            } else {
-                items(
-                    items = state.filteredDepartures,
-                    key = { "${it.departure.tripId}_${it.departure.stopId}_${it.departure.scheduledDepartureSec}" },
-                ) { row ->
-                    DepartureRowCard(
-                        row = row,
-                        onClick = { onClickDeparture(row) },
-                    )
+                if (state.filteredDepartures.isEmpty()) {
+                    item(key = "empty_departures") {
+                        EmptyStateCard(
+                            icon = Icons.Rounded.Schedule,
+                            title = stringResource(R.string.dep_empty_no_departures_title),
+                            subtitle = stringResource(R.string.dep_empty_no_departures_body),
+                            actionLabel = if (state.filter.hasActiveFilter) {
+                                stringResource(R.string.dep_filter_reset)
+                            } else {
+                                null
+                            },
+                            onAction = if (state.filter.hasActiveFilter) onResetFilters else null,
+                        )
+                    }
+                } else {
+                    items(
+                        items = state.filteredDepartures,
+                        key = { "${it.departure.tripId}_${it.departure.stopId}_${it.departure.scheduledDepartureSec}" },
+                    ) { row ->
+                        DepartureRowCard(
+                            row = row,
+                            onClick = { onClickDeparture(row) },
+                        )
+                    }
                 }
             }
         }

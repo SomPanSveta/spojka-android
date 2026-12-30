@@ -1,5 +1,7 @@
 package dev.spoj.transit.feature.search
 
+import dev.spoj.transit.core.database.meta.AppMetaDatabase
+import dev.spoj.transit.core.database.meta.PinnedRouteDao
 import dev.spoj.transit.core.routing.LocalRaptorRoutingEngine
 import dev.spoj.transit.core.routing.RoutingDataProvider
 import dev.spoj.transit.core.routing.RoutingEngine
@@ -19,6 +21,7 @@ val featureSearchModule = module {
             installedRegionDao = get(),
             favoriteStopDao = get(),
             pinnedShortcutDao = get(),
+            pinnedRouteDao = getOrNull<PinnedRouteDao>() ?: get<AppMetaDatabase>().pinnedRouteDao(),
             searchHistoryDao = get(),
             userPreferencesDao = get(),
             addressGeocoder = get(),

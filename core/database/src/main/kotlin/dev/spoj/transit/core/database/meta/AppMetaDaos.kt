@@ -65,6 +65,30 @@ interface PinnedShortcutDao {
 }
 
 @Dao
+interface PinnedRouteDao {
+    @Query("SELECT * FROM pinned_routes WHERE region_id = :regionId ORDER BY created_at_epoch_ms DESC, id DESC")
+    fun observeByRegion(regionId: String): Flow<List<PinnedRouteEntity>>
+
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM pinned_routes " +
+            "WHERE region_id = :regionId AND origin_id = :originId AND dest_id = :destId)"
+    )
+    fun observeIsPinned(regionId: String, originId: String, destId: String): Flow<Boolean>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: PinnedRouteEntity): Long
+
+    @Query("DELETE FROM pinned_routes WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query(
+        "DELETE FROM pinned_routes " +
+            "WHERE region_id = :regionId AND origin_id = :originId AND dest_id = :destId"
+    )
+    suspend fun deleteMatching(regionId: String, originId: String, destId: String)
+}
+
+@Dao
 interface SearchHistoryDao {
     @Query(
         "SELECT * FROM search_history WHERE region_id = :regionId " +

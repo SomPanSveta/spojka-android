@@ -21,6 +21,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.DirectionsTransit
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Card
@@ -58,6 +60,7 @@ fun ConnectionResultsScreen(
     onSelectItinerary: (Itinerary) -> Unit,
     onLoadEarlier: () -> Unit = {},
     onLoadLater: () -> Unit = {},
+    onTogglePinRoute: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxSize()) {
@@ -83,6 +86,29 @@ fun ConnectionResultsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (state.query != null) {
+                    IconButton(onClick = onTogglePinRoute) {
+                        Icon(
+                            imageVector = if (state.isRoutePinned) {
+                                Icons.Rounded.Bookmark
+                            } else {
+                                Icons.Rounded.BookmarkBorder
+                            },
+                            contentDescription = stringResource(
+                                if (state.isRoutePinned) {
+                                    R.string.results_unpin_route_cd
+                                } else {
+                                    R.string.results_pin_route_cd
+                                }
+                            ),
+                            tint = if (state.isRoutePinned) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                         )
                     }
                 }

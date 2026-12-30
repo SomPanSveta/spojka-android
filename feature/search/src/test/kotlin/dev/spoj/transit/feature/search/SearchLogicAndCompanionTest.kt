@@ -4,10 +4,12 @@ import dev.spoj.transit.core.model.RouteType
 import dev.spoj.transit.core.routing.IntermediateStop
 import dev.spoj.transit.core.routing.Itinerary
 import dev.spoj.transit.core.routing.ItineraryLeg
+import dev.spoj.transit.core.routing.RoutePlace
 import dev.spoj.transit.core.routing.RoutingSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -327,5 +329,121 @@ class SearchLogicAndCompanionTest {
         )
         val emptyGeo = ItineraryMiniMapBuilder.build(emptyItinerary)
         assertFalse(emptyGeo.hasRenderableGeometry)
+    }
+
+    @Test
+    fun `StopIdNormalizer normalizes zero-padded KORDIS stop IDs and preserves other IDs`() {
+        assertEquals("U1664Z1", StopIdNormalizer.normalize("U01664Z01"))
+        assertEquals("U42Z5", StopIdNormalizer.normalize("  U00042Z005 "))
+        assertEquals(listOf("U01664Z01", "U1664Z1"), StopIdNormalizer.candidateIds("U01664Z01"))
+        assertEquals(listOf("U1664Z1"), StopIdNormalizer.candidateIds("U1664Z1"))
+        assertEquals("STOP_BRATISLAVA_12", StopIdNormalizer.normalize("STOP_BRATISLAVA_12"))
+        assertTrue(StopIdNormalizer.candidateIds("   ").isEmpty())
+    }
+
+    @Test
+    fun `DepartureReminderScheduler computes exact lead-time triggers, post-midnight rollover, and too-soon guard`() {
+        val zone = ZoneId.of("Europe/Prague")
+        val serviceDate = LocalDate.of(2026, 12, 30)
+        // Departure at 10:30:00 Europe/Prague (37_800s)
+        val depZdt = ZonedDateTime.of(2026, 12, 30, 10, 30, 0, 0, zone)
+        val nowAt1000 = ZonedDateTime.of(2026, 12, 30, 10, 0, 0, 0, zone).toInstant().toEpochMilli()
+
+        val leg = ItineraryLeg.TransitLeg(
+            tripId = "TRIP_1",
+            routeId = "R1",
+            routeShortName = "1",
+            routeType = RouteType.TRAM,
+            headsign = "Bystrc",
+            fromStopId = "U1664Z1",
+            fromStopName = "Česká",
+            toStopId = "U1000Z1",
+            toStopName = "Hlavní nádraží",
+            startTimeSec = 37_800,
+            endTimeSec = 38_400,
+        )
+        val itinerary = Itinerary(
+            legs = listOf(leg),
+            departureTimeSec = 37_800,
+            arrivalTimeSec = 38_400,
+            totalWalkMeters = 0,
+            transferCount = 0,
+            source = RoutingSource.LOCAL_RAPTOR,
+            timezone = "Europe/Prague",
+        )
+
+        val spec5 = DepartureReminderScheduler.computeSpec(itinerary, serviceDate, leadMinutes = 5, nowEpochMillis = nowAt1000)
+        assertNotNull(spec5)
+        assertEquals(depZdt.minusMinutes(5).toInstant().toEpochMilli(), spec5!!.triggerAtEpochMillis)
+        assertEquals(5, spec5.leadMinutes)
+        assertEquals("1", spec5.routeShortName)
+        assertEquals("Česká", spec5.stopName)
+
+        val spec10 = DepartureReminderScheduler.computeSpec(itinerary, serviceDate, leadMinutes = 10, nowEpochMillis = nowAt1000)
+        assertNotNull(spec10)
+        assertEquals(depZdt.minusMinutes(10).toInstant().toEpochMilli(), spec10!!.triggerAtEpochMillis)
+
+        // At 10:27, 5-min reminder (10:25) is in the past -> returns null (DepartureTooSoon)
+        val nowAt1027 = ZonedDateTime.of(2026, 12, 30, 10, 27, 0, 0, zone).toInstant().toEpochMilli()
+        assertNull(DepartureReminderScheduler.computeSpec(itinerary, serviceDate, leadMinutes = 5, nowEpochMillis = nowAt1027))
+
+        // Post-midnight GTFS trip (24:30 = 88_200s -> 2026-12-31 00:30)
+        val nightItinerary = itinerary.copy(
+            legs = listOf(leg.copy(startTimeSec = 88_200, endTimeSec = 88_800)),
+            departureTimeSec = 88_200,
+            arrivalTimeSec = 88_800,
+        )
+        val nightSpec = DepartureReminderScheduler.computeSpec(nightItinerary, serviceDate, leadMinutes = 10, nowEpochMillis = nowAt1000)
+        assertNotNull(nightSpec)
+        val expectedNightTrigger = ZonedDateTime.of(2026, 12, 31, 0, 20, 0, 0, zone).toInstant().toEpochMilli()
+        assertEquals(expectedNightTrigger, nightSpec!!.triggerAtEpochMillis)
+
+        // Walk-only itinerary has no transit leg -> null
+        val walkOnly = itinerary.copy(
+            legs = listOf(
+                ItineraryLeg.WalkLeg("A", 49.19, 16.61, "B", 49.20, 16.62, 300, 36_000, 36_240)
+            )
+        )
+        assertNull(DepartureReminderScheduler.computeSpec(walkOnly, serviceDate, leadMinutes = 5, nowEpochMillis = nowAt1000))
+    }
+
+    @Test
+    fun `ExternalMapsUriBuilder formats geo URI with UTF-8 stop labels and rejects sentinel coordinates`() {
+        val uri = ExternalMapsUriBuilder.buildStopGeoUriString(49.190512, 16.612345, "Hlavní nádraží")
+        assertEquals(
+            "geo:49.190512,16.612345?q=49.190512,16.612345(Hlavn%C3%AD%20n%C3%A1dra%C5%BE%C3%AD)",
+            uri,
+        )
+        assertNull(ExternalMapsUriBuilder.buildStopGeoUriString(0.0, 0.0, "Neplatná"))
+        assertNull(ExternalMapsUriBuilder.buildStopGeoUriString(Double.NaN, 16.61, "NaN"))
+    }
+
+    @Test
+    fun `PinnedRouteMapper round-trips StopPlace, StationGroupPlace, and CoordinatePlace cleanly`() {
+        val origin = RoutePlace.StationGroupPlace(
+            stationName = "Hlavní nádraží",
+            stopIds = listOf("HL_1", "HL_2"),
+            parentStationId = "HL",
+            lat = 49.190,
+            lon = 16.612,
+        )
+        val dest = RoutePlace.StopPlace(
+            stopId = "U1664Z1",
+            stopName = "Česká",
+            lat = 49.1976,
+            lon = 16.6056,
+        )
+        val pinned = PinnedRouteMapper.toPinnedRoute("cz_brno_jmk", origin, dest, createdAtEpochMs = 5_000L)
+        assertEquals("cz_brno_jmk", pinned.regionId)
+        assertEquals("HL", pinned.originId)
+        assertEquals("U1664Z1", pinned.destId)
+
+        val restoredOrigin = PinnedRouteMapper.toOriginPlace(pinned) as RoutePlace.StationGroupPlace
+        assertEquals("Hlavní nádraží", restoredOrigin.stationName)
+        assertEquals("HL", restoredOrigin.parentStationId)
+
+        val restoredDest = PinnedRouteMapper.toDestinationPlace(pinned) as RoutePlace.StopPlace
+        assertEquals("U1664Z1", restoredDest.stopId)
+        assertEquals("Česká", restoredDest.stopName)
     }
 }

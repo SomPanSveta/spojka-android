@@ -30,14 +30,33 @@ class RegionRegistry(
 
     fun getById(regionId: String): TransitRegionProvider? = byId[regionId]
 
-    fun findByCoordinates(lat: Double, lon: Double, onlyEnabled: Boolean = true): List<TransitRegionProvider> =
-        byId.values
+    fun findByCoordinates(lat: Double, lon: Double, onlyEnabled: Boolean = true): List<TransitRegionProvider> {
+        val cosLat = kotlin.math.cos(Math.toRadians(lat))
+        return byId.values
             .filter { (!onlyEnabled || it.isEnabled) && it.definition.bbox.contains(lat, lon) }
-            .sortedBy { provider ->
-                // Prefer smaller (more specific) regional bounding boxes over national feeds
-                val b = provider.definition.bbox
-                (b.maxLat - b.minLat) * (b.maxLon - b.minLon)
-            }
+            .sortedWith(
+                compareBy<TransitRegionProvider>(
+                    { provider ->
+                        // Prefer regional feeds over country-wide national feeds
+                        val b = provider.definition.bbox
+                        (b.maxLat - b.minLat) * (b.maxLon - b.minLon) > 5.0
+                    },
+                    { provider ->
+                        // Among overlapping regional feeds, prefer the one whose geographic center is closest
+                        val b = provider.definition.bbox
+                        val centerLat = (b.minLat + b.maxLat) / 2.0
+                        val centerLon = (b.minLon + b.maxLon) / 2.0
+                        val dLat = lat - centerLat
+                        val dLon = (lon - centerLon) * cosLat
+                        dLat * dLat + dLon * dLon
+                    },
+                    { provider ->
+                        val b = provider.definition.bbox
+                        (b.maxLat - b.minLat) * (b.maxLon - b.minLon)
+                    },
+                )
+            )
+    }
 
     companion object {
         const val REGION_BRNO_JMK = "cz_brno_jmk"
@@ -46,6 +65,10 @@ class RegionRegistry(
         const val REGION_CZ_NATIONAL_RAIL = "cz_national_rail"
         const val REGION_CZ_PRAHA_PID = "cz_praha_pid"
         const val REGION_SK_NATIONAL_RAIL = "sk_national_rail"
+        const val REGION_SK_BRATISLAVA_IDSBK = "sk_bratislava_idsbk"
+        const val REGION_SK_KOSICE_KSK = "sk_kosice_ksk"
+        const val REGION_SK_ZILINA_ZSK = "sk_zilina_zsk"
+        const val REGION_SK_PRESOV_PSK = "sk_presov_psk"
 
         const val DEFAULT_MANIFEST_URL =
             "https://github.com/SomPanSveta/transit-data-pipeline/releases/download/data-v1/manifest.json"
@@ -183,22 +206,29 @@ class RegionRegistry(
                         en = "Czech Republic National Buses (CIS JŘ)",
                     ),
                     description = LocalizedName(
-                        cs = "Celostátní autobusové jízdní řády ČR (Fáze 2).",
-                        sk = "Celoštátne autobusové cestovné poriadky ČR (Fáza 2).",
-                        en = "National Czech bus feeds (Phase 2).",
+                        cs = "Celostátní autobusové jízdní řády ČR (CIS JŘ / JDF) se živými polohami a zpožděními.",
+                        sk = "Celoštátne autobusové cestovné poriadky ČR (CIS JŘ / JDF) so živými polohami a meškaniami.",
+                        en = "National Czech bus feeds (CIS JŘ / JDF) with live GTFS-RT positions and delays.",
                     ),
                     timezone = "Europe/Prague",
                     bbox = BoundingBox(minLat = 48.55, minLon = 12.09, maxLat = 51.06, maxLon = 18.86),
-                    enabled = false,
+                    enabled = true,
                     capabilities = setOf(
                         RegionCapability.OFFLINE_SCHEDULE,
+                        RegionCapability.LIVE_GPS,
                         RegionCapability.SCHEDULE_INTERPOLATION,
+                        RegionCapability.LOCAL_ROUTING,
                     ),
                     gtfsSource = GtfsSourceConfig(
                         directZipUrl = "https://motis.obehy.cz/get-feeds/cz-jdf-filtered-gtfs.zip",
                         prebuiltRegionKey = REGION_CZ_NATIONAL_BUS,
                     ),
-                    realtimeSource = null,
+                    realtimeSource = RealtimeSourceConfig(
+                        gtfsRtVehiclePositionsUrl = "https://motis.obehy.cz/get-feeds/cz-jdf-gtfs-rt.pb",
+                        gtfsRtTripUpdatesUrl = "https://motis.obehy.cz/get-feeds/cz-jdf-gtfs-rt.pb",
+                        pollIntervalSeconds = 30,
+                        attribution = "CIS JŘ / JDF via obehy.cz (CC0 1.0)",
+                    ),
                     smokeTestStop = "Praha",
                 )
             ),
@@ -212,15 +242,16 @@ class RegionRegistry(
                         en = "Czech Republic National Rail (SŽ / CZPTT)",
                     ),
                     description = LocalizedName(
-                        cs = "Celostátní vlakové jízdní řády ČR (SŽ / CZPTT).",
-                        sk = "Celoštátne vlakové cestovné poriadky ČR (SŽ / CZPTT).",
-                        en = "National Czech rail feeds (SŽ / CZPTT).",
+                        cs = "Celostátní vlakové jízdní řády ČR (SŽ / CZPTT) se živými polohami a zpožděními.",
+                        sk = "Celoštátne vlakové cestovné poriadky ČR (SŽ / CZPTT) so živými polohami a meškaniami.",
+                        en = "National Czech rail feeds (SŽ / CZPTT) with live GTFS-RT positions and delays.",
                     ),
                     timezone = "Europe/Prague",
                     bbox = BoundingBox(minLat = 48.55, minLon = 12.09, maxLat = 51.06, maxLon = 18.86),
                     enabled = true,
                     capabilities = setOf(
                         RegionCapability.OFFLINE_SCHEDULE,
+                        RegionCapability.LIVE_GPS,
                         RegionCapability.SCHEDULE_INTERPOLATION,
                         RegionCapability.LOCAL_ROUTING,
                     ),
@@ -228,7 +259,12 @@ class RegionRegistry(
                         directZipUrl = "https://motis.obehy.cz/get-feeds/cz-czptt-gtfs.zip",
                         prebuiltRegionKey = REGION_CZ_NATIONAL_RAIL,
                     ),
-                    realtimeSource = null,
+                    realtimeSource = RealtimeSourceConfig(
+                        gtfsRtVehiclePositionsUrl = "https://motis.obehy.cz/get-feeds/cz-czptt-gtfs-rt.pb",
+                        gtfsRtTripUpdatesUrl = "https://motis.obehy.cz/get-feeds/cz-czptt-gtfs-rt.pb",
+                        pollIntervalSeconds = 30,
+                        attribution = "Správa železnic / CZPTT via obehy.cz (CC0 1.0)",
+                    ),
                     smokeTestStop = "Praha",
                 )
             ),
@@ -242,9 +278,9 @@ class RegionRegistry(
                         en = "Prague & Central Bohemia (PID)",
                     ),
                     description = LocalizedName(
-                        cs = "Pražská integrovaná doprava — metro, tramvaje, autobusy a vlaky PID.",
-                        sk = "Pražská integrovaná doprava — metro, električky, autobusy a vlaky PID.",
-                        en = "Prague Integrated Transit (PID) metro, trams, buses and trains.",
+                        cs = "Pražská integrovaná doprava — metro, tramvaje, autobusy a vlaky PID se živými polohami a výlukami.",
+                        sk = "Pražská integrovaná doprava — metro, električky, autobusy a vlaky PID so živými polohami a výlukami.",
+                        en = "Prague Integrated Transit (PID) metro, trams, buses and trains with live GTFS-RT tracking.",
                     ),
                     timezone = "Europe/Prague",
                     bbox = BoundingBox(minLat = 49.50, minLon = 13.40, maxLat = 50.55, maxLon = 15.55),
@@ -260,7 +296,13 @@ class RegionRegistry(
                         directZipUrl = "https://data.pid.cz/PID_GTFS.zip",
                         prebuiltRegionKey = REGION_CZ_PRAHA_PID,
                     ),
-                    realtimeSource = null,
+                    realtimeSource = RealtimeSourceConfig(
+                        gtfsRtVehiclePositionsUrl = "https://api.golemio.cz/v2/vehiclepositions/gtfsrt/vehicle_positions.pb",
+                        gtfsRtTripUpdatesUrl = "https://api.golemio.cz/v2/vehiclepositions/gtfsrt/trip_updates.pb",
+                        gtfsRtAlertsUrl = "https://api.golemio.cz/v2/vehiclepositions/gtfsrt/alerts.pb",
+                        pollIntervalSeconds = 15,
+                        attribution = "PID / Golemio Open Data (CC BY 4.0)",
+                    ),
                     smokeTestStop = "Muzeum",
                     smsTickets = listOf(
                         SmsTicketOption(
@@ -303,12 +345,50 @@ class RegionRegistry(
                         en = "Slovakia National Rail (ŽSR / ZSSK)",
                     ),
                     description = LocalizedName(
-                        cs = "Celostátní vlakové jízdní řády SR (ŽSR / ZSSK).",
-                        sk = "Celoštátne vlakové cestovné poriadky SR (ŽSR / ZSSK).",
-                        en = "National Slovak rail feeds (ŽSR / ZSSK).",
+                        cs = "Celostátní vlakové jízdní řády SR (ŽSR / ZSSK) se živými polohami, zpožděními a výlukami.",
+                        sk = "Celoštátne vlakové cestovné poriadky SR (ŽSR / ZSSK) so živými polohami, meškaniami a výlukami.",
+                        en = "National Slovak rail feeds (ŽSR / ZSSK) with live GTFS-RT positions, delays and alerts.",
                     ),
                     timezone = "Europe/Bratislava",
                     bbox = BoundingBox(minLat = 47.73, minLon = 16.83, maxLat = 49.61, maxLon = 22.56),
+                    enabled = true,
+                    capabilities = setOf(
+                        RegionCapability.OFFLINE_SCHEDULE,
+                        RegionCapability.LIVE_GPS,
+                        RegionCapability.SCHEDULE_INTERPOLATION,
+                        RegionCapability.SERVICE_ALERTS,
+                        RegionCapability.LOCAL_ROUTING,
+                    ),
+                    gtfsSource = GtfsSourceConfig(
+                        directZipUrl = "https://transiq.xhyrom.dev/gtfs/sk/zssk.zip",
+                        prebuiltRegionKey = REGION_SK_NATIONAL_RAIL,
+                    ),
+                    realtimeSource = RealtimeSourceConfig(
+                        gtfsRtVehiclePositionsUrl = "https://jbb.ghsq.de/gtfs/zsr/VehiclePositions",
+                        gtfsRtTripUpdatesUrl = "https://jbb.ghsq.de/gtfs/zsr/TripUpdates",
+                        gtfsRtAlertsUrl = "https://jbb.ghsq.de/gtfs/zsr/Alerts",
+                        pollIntervalSeconds = 30,
+                        attribution = "ŽSR / ZSSK GTFS-RT",
+                    ),
+                    smokeTestStop = "Bratislava",
+                )
+            ),
+            DeclarativeTransitRegionProvider(
+                RegionDefinition(
+                    id = REGION_SK_BRATISLAVA_IDSBK,
+                    country = CountryCode.SK,
+                    name = LocalizedName(
+                        cs = "Bratislava a IDS BK",
+                        sk = "Bratislava a IDS BK",
+                        en = "Bratislava & IDS BK",
+                    ),
+                    description = LocalizedName(
+                        cs = "MHD Bratislava (DPB) a regionální linky IDS BK s offline jízdními řády.",
+                        sk = "MHD Bratislava (DPB) a regionálne linky IDS BK s offline cestovnými poriadkami.",
+                        en = "Bratislava urban transit (DPB) & IDS BK regional lines with offline schedules.",
+                    ),
+                    timezone = "Europe/Bratislava",
+                    bbox = BoundingBox(minLat = 47.99, minLon = 16.83, maxLat = 48.66, maxLon = 17.65),
                     enabled = true,
                     capabilities = setOf(
                         RegionCapability.OFFLINE_SCHEDULE,
@@ -316,11 +396,152 @@ class RegionRegistry(
                         RegionCapability.LOCAL_ROUTING,
                     ),
                     gtfsSource = GtfsSourceConfig(
-                        directZipUrl = "https://transiq.xhyrom.dev/gtfs/sk/zssk.zip",
-                        prebuiltRegionKey = REGION_SK_NATIONAL_RAIL,
+                        directZipUrl = "https://transiq.xhyrom.dev/gtfs/sk/dpb.zip",
+                        prebuiltRegionKey = REGION_SK_BRATISLAVA_IDSBK,
                     ),
                     realtimeSource = null,
-                    smokeTestStop = "Bratislava",
+                    smokeTestStop = "Hlavna stanica",
+                    smsTickets = listOf(
+                        SmsTicketOption(
+                            id = "ba_40",
+                            phoneNumber = "1100",
+                            smsCode = "BA40",
+                            titleSk = "IDS BK 40 min",
+                            titleCs = "IDS BK 40 min",
+                            durationMinutes = 40,
+                            priceLabel = "1,50 €",
+                        ),
+                        SmsTicketOption(
+                            id = "ba_70",
+                            phoneNumber = "1100",
+                            smsCode = "BA70",
+                            titleSk = "IDS BK 70 min",
+                            titleCs = "IDS BK 70 min",
+                            durationMinutes = 70,
+                            priceLabel = "2,20 €",
+                        ),
+                        SmsTicketOption(
+                            id = "ba_24",
+                            phoneNumber = "1100",
+                            smsCode = "BA24",
+                            titleSk = "IDS BK 24 hod",
+                            titleCs = "IDS BK 24 hod",
+                            durationMinutes = 1440,
+                            priceLabel = "6,90 €",
+                        ),
+                    ),
+                )
+            ),
+            DeclarativeTransitRegionProvider(
+                RegionDefinition(
+                    id = REGION_SK_KOSICE_KSK,
+                    country = CountryCode.SK,
+                    name = LocalizedName(
+                        cs = "Košice a IDS Východ",
+                        sk = "Košice a IDS Východ",
+                        en = "Košice & IDS Východ",
+                    ),
+                    description = LocalizedName(
+                        cs = "Regionální a příměstské spoje Košického kraje (IDS Východ / eurobus / ARRIVA Michalovce).",
+                        sk = "Regionálne a prímestské spoje Košického kraja (IDS Východ / eurobus / ARRIVA Michalovce).",
+                        en = "Košice region & IDS Východ transit feeds.",
+                    ),
+                    timezone = "Europe/Bratislava",
+                    bbox = BoundingBox(minLat = 48.35, minLon = 20.15, maxLat = 49.05, maxLon = 22.40),
+                    enabled = true,
+                    capabilities = setOf(
+                        RegionCapability.OFFLINE_SCHEDULE,
+                        RegionCapability.SCHEDULE_INTERPOLATION,
+                        RegionCapability.LOCAL_ROUTING,
+                    ),
+                    gtfsSource = GtfsSourceConfig(
+                        directZipUrl = "https://transiq.xhyrom.dev/gtfs/sk/eurobus-as.zip",
+                        prebuiltRegionKey = REGION_SK_KOSICE_KSK,
+                    ),
+                    realtimeSource = null,
+                    smokeTestStop = "Kosice",
+                    smsTickets = listOf(
+                        SmsTicketOption(
+                            id = "ke_60",
+                            phoneNumber = "1166",
+                            smsCode = "KE",
+                            titleSk = "MHD Košice 60 min",
+                            titleCs = "MHD Košice 60 min",
+                            durationMinutes = 60,
+                            priceLabel = "1,50 €",
+                        ),
+                    ),
+                )
+            ),
+            DeclarativeTransitRegionProvider(
+                RegionDefinition(
+                    id = REGION_SK_ZILINA_ZSK,
+                    country = CountryCode.SK,
+                    name = LocalizedName(
+                        cs = "Žilina a IDS ŽSK",
+                        sk = "Žilina a IDS ŽSK",
+                        en = "Žilina & IDS ŽSK",
+                    ),
+                    description = LocalizedName(
+                        cs = "Regionální a příměstské spoje Žilinského kraje (IDS ŽSK / SAD Žilina / ARRIVA Liorbus).",
+                        sk = "Regionálne a prímestské spoje Žilinského kraja (IDS ŽSK / SAD Žilina / ARRIVA Liorbus).",
+                        en = "Žilina region & IDS ŽSK transit feeds.",
+                    ),
+                    timezone = "Europe/Bratislava",
+                    bbox = BoundingBox(minLat = 48.80, minLon = 18.30, maxLat = 49.55, maxLon = 20.10),
+                    enabled = true,
+                    capabilities = setOf(
+                        RegionCapability.OFFLINE_SCHEDULE,
+                        RegionCapability.SCHEDULE_INTERPOLATION,
+                        RegionCapability.LOCAL_ROUTING,
+                    ),
+                    gtfsSource = GtfsSourceConfig(
+                        directZipUrl = "https://transiq.xhyrom.dev/gtfs/sk/sad-zilina-as.zip",
+                        prebuiltRegionKey = REGION_SK_ZILINA_ZSK,
+                    ),
+                    realtimeSource = null,
+                    smokeTestStop = "Zilina",
+                )
+            ),
+            DeclarativeTransitRegionProvider(
+                RegionDefinition(
+                    id = REGION_SK_PRESOV_PSK,
+                    country = CountryCode.SK,
+                    name = LocalizedName(
+                        cs = "Prešov a PSK (DPMP / SAD Prešov)",
+                        sk = "Prešov a PSK (DPMP / SAD Prešov)",
+                        en = "Prešov & PSK (DPMP / SAD Prešov)",
+                    ),
+                    description = LocalizedName(
+                        cs = "MHD Prešov (DPMP) a regionální autobusové linky Prešovského kraje.",
+                        sk = "MHD Prešov (DPMP) a regionálne autobusové linky Prešovského kraja.",
+                        en = "Prešov urban transit (DPMP) & Prešov region buses.",
+                    ),
+                    timezone = "Europe/Bratislava",
+                    bbox = BoundingBox(minLat = 48.75, minLon = 20.80, maxLat = 49.45, maxLon = 22.25),
+                    enabled = true,
+                    capabilities = setOf(
+                        RegionCapability.OFFLINE_SCHEDULE,
+                        RegionCapability.SCHEDULE_INTERPOLATION,
+                        RegionCapability.LOCAL_ROUTING,
+                    ),
+                    gtfsSource = GtfsSourceConfig(
+                        directZipUrl = "https://transiq.xhyrom.dev/gtfs/sk/dpmp.zip",
+                        prebuiltRegionKey = REGION_SK_PRESOV_PSK,
+                    ),
+                    realtimeSource = null,
+                    smokeTestStop = "Trojica",
+                    smsTickets = listOf(
+                        SmsTicketOption(
+                            id = "po_60",
+                            phoneNumber = "1144",
+                            smsCode = "PO",
+                            titleSk = "MHD Prešov 60 min",
+                            titleCs = "MHD Prešov 60 min",
+                            durationMinutes = 60,
+                            priceLabel = "1,50 €",
+                        ),
+                    ),
                 )
             ),
         )

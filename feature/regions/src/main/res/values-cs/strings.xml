@@ -12,5 +12,13 @@
     <string name="settings_app_update_up_to_date">Aplikace je aktuální.</string>
     <string name="settings_app_update_available">Nová verze %1$s je k dispozici!</string>
     <string name="settings_app_update_download">Stáhnout aktualizaci</string>
+    <string name="settings_app_update_download_install">Stáhnout a nainstalovat</string>
+    <string name="settings_app_update_downloading">Stahuji aktualizaci… %1$d %% (%2$s / %3$s)</string>
+    <string name="settings_app_update_downloading_unknown">Stahuji aktualizaci… %1$s</string>
+    <string name="settings_app_update_install_now">Nainstalovat aktualizaci</string>
+    <string name="settings_app_update_ready_hint">Balíček APK je připraven. Pokud byl vyžadován souhlas s instalací z neznámých zdrojů, klepněte znovu na tlačítko výše.</string>
+    <string name="settings_app_update_download_error">Stahování selhalo: %1$s</string>
+    <string name="settings_app_update_retry">Zkusit znovu</string>
+    <string name="settings_app_update_open_browser">Otevřít v prohlížeči</string>
     <string name="settings_app_update_error">Nepodařilo se zkontrolovat: %1$s</string>
 </resources>

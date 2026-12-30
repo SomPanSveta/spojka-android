@@ -33,6 +33,23 @@ data class PinnedShortcut(
 )
 
 @Serializable
+data class PinnedRoute(
+    val id: Long = 0L,
+    val regionId: String,
+    val originType: String,
+    val originId: String,
+    val originLabel: String,
+    val originLat: Double,
+    val originLon: Double,
+    val destType: String,
+    val destId: String,
+    val destLabel: String,
+    val destLat: Double,
+    val destLon: Double,
+    val createdAtEpochMs: Long = 0L,
+)
+
+@Serializable
 data class SearchHistoryEntry(
     val id: Long = 0L,
     val regionId: String,

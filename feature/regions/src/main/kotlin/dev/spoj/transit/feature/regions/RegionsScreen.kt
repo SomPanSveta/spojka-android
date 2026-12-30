@@ -48,6 +48,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,6 +65,7 @@ import dev.spoj.transit.feature.regions.R as RegionsR
 import dev.spoj.transit.core.ui.locale.AppLanguage
 import dev.spoj.transit.core.ui.locale.LocaleHelper
 import dev.spoj.transit.core.ui.theme.SpojThemeMode
+import java.io.File
 import kotlin.math.roundToInt
 
 /**
@@ -124,6 +126,12 @@ fun RegionsAndSettingsScreen(
                 onMaxTransfersChange = viewModel::updateMaxTransfers,
                 onMinTransferTimeChange = viewModel::updateMinTransferTimeSec,
                 onWalkingSpeedChange = viewModel::updateWalkingSpeedMps,
+                currentVersionName = state.currentVersionName,
+                appUpdateState = state.appUpdateState,
+                onCheckAppUpdate = viewModel::checkForAppUpdate,
+                apkDownloadState = state.apkDownloadState,
+                onDownloadApk = viewModel::downloadAppUpdate,
+                onResetApkDownload = viewModel::resetApkDownload,
             )
         }
     }
@@ -567,9 +575,23 @@ fun SettingsScreen(
     currentVersionName: String = "",
     appUpdateState: AppUpdateUiState = AppUpdateUiState.Idle,
     onCheckAppUpdate: () -> Unit = {},
+    apkDownloadState: ApkDownloadState = ApkDownloadState.Idle,
+    onDownloadApk: ((String) -> Unit)? = null,
+    onInstallApk: ((File) -> Unit)? = null,
+    onResetApkDownload: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val effectiveInstallApk: (File) -> Unit = onInstallApk ?: { file ->
+        launchApkInstaller(context, file)
+    }
+
+    LaunchedEffect(apkDownloadState) {
+        if (apkDownloadState is ApkDownloadState.ReadyToInstall) {
+            effectiveInstallApk(apkDownloadState.file)
+        }
+    }
+
     val currentTheme = SpojThemeMode.fromStored(settings.themeMode)
     val currentLanguage = AppLanguage.fromStored(settings.appLanguage)
 
@@ -763,21 +785,123 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.primary,
                             )
-                            Button(
-                                onClick = {
-                                    val url = appUpdateState.release.apkDownloadUrl
-                                        ?: appUpdateState.release.htmlUrl
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                            }
+
+                            val apkUrl = appUpdateState.release.apkDownloadUrl
+                            if (!apkUrl.isNullOrBlank() && onDownloadApk != null) {
+                                when (apkDownloadState) {
+                                    ApkDownloadState.Idle -> {
+                                        Button(
+                                            onClick = { onDownloadApk(apkUrl) },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.CloudDownload,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(stringResource(RegionsR.string.settings_app_update_download_install))
+                                        }
+                                    }
+
+                                    is ApkDownloadState.Downloading -> {
+                                        val total = apkDownloadState.totalBytes
+                                        if (total != null && total > 0L) {
+                                            LinearProgressIndicator(
+                                                progress = { apkDownloadState.percent / 100f },
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
+                                            Text(
+                                                text = stringResource(
+                                                    RegionsR.string.settings_app_update_downloading,
+                                                    apkDownloadState.percent,
+                                                    RegionFormatters.formatBytes(apkDownloadState.bytesRead),
+                                                    RegionFormatters.formatBytes(total),
+                                                ),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                        } else {
+                                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                            Text(
+                                                text = stringResource(
+                                                    RegionsR.string.settings_app_update_downloading_unknown,
+                                                    RegionFormatters.formatBytes(apkDownloadState.bytesRead),
+                                                ),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                    }
+
+                                    is ApkDownloadState.ReadyToInstall -> {
+                                        Button(
+                                            onClick = { effectiveInstallApk(apkDownloadState.file) },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Text(stringResource(RegionsR.string.settings_app_update_install_now))
+                                        }
+                                        Text(
+                                            text = stringResource(RegionsR.string.settings_app_update_ready_hint),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(stringResource(RegionsR.string.settings_app_update_download))
+
+                                    is ApkDownloadState.Error -> {
+                                        Text(
+                                            text = stringResource(
+                                                RegionsR.string.settings_app_update_download_error,
+                                                apkDownloadState.message,
+                                            ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.error,
+                                        )
+                                        Button(
+                                            onClick = {
+                                                onResetApkDownload()
+                                                onDownloadApk(apkUrl)
+                                            },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Text(stringResource(RegionsR.string.settings_app_update_retry))
+                                        }
+                                        TextButton(
+                                            onClick = {
+                                                runCatching {
+                                                    context.startActivity(
+                                                        Intent(
+                                                            Intent.ACTION_VIEW,
+                                                            Uri.parse(appUpdateState.release.htmlUrl),
+                                                        ).apply {
+                                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                        }
+                                                    )
+                                                }
+                                            },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Text(stringResource(RegionsR.string.settings_app_update_open_browser))
+                                        }
+                                    }
+                                }
+                            } else {
+                                // Fallback to browser when release has no direct APK asset or no in-app downloader callback
+                                Button(
+                                    onClick = {
+                                        val url = apkUrl ?: appUpdateState.release.htmlUrl
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                }
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(stringResource(RegionsR.string.settings_app_update_download))
+                                }
                             }
                         }
                         is AppUpdateUiState.Error -> {

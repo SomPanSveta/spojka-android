@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import dev.spoj.transit.core.model.Departure
 import dev.spoj.transit.core.model.FavoriteStop
 import dev.spoj.transit.core.model.InstalledRegionInfo
+import dev.spoj.transit.core.model.PinnedRoute
 import dev.spoj.transit.core.model.PinnedShortcut
 import dev.spoj.transit.core.model.RouteType
 import dev.spoj.transit.core.model.SearchHistoryEntry
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Clock
+import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.roundToInt
 
@@ -68,6 +70,7 @@ data class HomeSearchUiState(
     val activePickerTarget: PlacePickerTarget? = null,
     val homeShortcut: PinnedShortcut? = null,
     val workShortcut: PinnedShortcut? = null,
+    val pinnedRoutes: List<PinnedRoute> = emptyList(),
     val favoriteCards: List<FavoriteStopCardUiModel> = emptyList(),
     val nearbyStops: List<NearbyStopCardUiModel> = emptyList(),
     val isLoadingNearby: Boolean = false,
@@ -94,6 +97,7 @@ class HomeSearchViewModel(
 
     private var favoritesJob: Job? = null
     private var historyJob: Job? = null
+    private var pinnedRoutesJob: Job? = null
     private var userClearedOrigin: Boolean = false
 
     init {
@@ -142,8 +146,10 @@ class HomeSearchViewModel(
                 } else {
                     favoritesJob?.cancel()
                     historyJob?.cancel()
+                    pinnedRoutesJob?.cancel()
                     _uiState.update {
                         it.copy(
+                            pinnedRoutes = emptyList(),
                             favoriteCards = emptyList(),
                             nearbyStops = emptyList(),
                             searchHistory = emptyList(),
@@ -318,6 +324,24 @@ class HomeSearchViewModel(
         }
     }
 
+    fun setCustomDateTime(
+        mode: SearchTimeMode,
+        serviceDate: LocalDate,
+        timeSec: Int,
+    ) {
+        val effectiveMode = if (mode == SearchTimeMode.NOW) SearchTimeMode.DEPART_AT else mode
+        val clampedTimeSec = timeSec.coerceIn(0, 86_399)
+        _uiState.update { current ->
+            current.copy(
+                timeSelection = SearchTimeSelection(
+                    mode = effectiveMode,
+                    serviceDate = serviceDate,
+                    timeSec = clampedTimeSec,
+                ),
+            )
+        }
+    }
+
     fun setShowParametersSheet(show: Boolean) {
         _uiState.update { it.copy(showParametersSheet = show) }
     }
@@ -386,6 +410,30 @@ class HomeSearchViewModel(
 
         _uiState.update { it.copy(origin = origin ?: it.origin, destination = dest) }
         return if (origin != null) launchSearch() else null
+    }
+
+    fun launchPinnedRoute(route: PinnedRoute): RouteQuery? {
+        val origin = PinnedRouteMapper.toOriginPlace(route)
+        val destination = PinnedRouteMapper.toDestinationPlace(route)
+        userClearedOrigin = false
+        _uiState.update {
+            it.copy(
+                origin = origin,
+                destination = destination,
+                useMyLocationAsOrigin = false,
+            )
+        }
+        return launchSearch()
+    }
+
+    fun unpinRoute(route: PinnedRoute) {
+        viewModelScope.launch {
+            if (route.id > 0L) {
+                repository.unpinRouteById(route.id)
+            } else {
+                repository.unpinRoute(route.regionId, route.originId, route.destId)
+            }
+        }
     }
 
     fun launchSearch(): RouteQuery? {
@@ -480,6 +528,13 @@ class HomeSearchViewModel(
         historyJob = viewModelScope.launch {
             repository.observeSearchHistory(regionId).collectLatest { history ->
                 _uiState.update { it.copy(searchHistory = history) }
+            }
+        }
+
+        pinnedRoutesJob?.cancel()
+        pinnedRoutesJob = viewModelScope.launch {
+            repository.observePinnedRoutes(regionId).collectLatest { routes ->
+                _uiState.update { it.copy(pinnedRoutes = routes) }
             }
         }
     }

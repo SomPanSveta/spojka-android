@@ -7,6 +7,7 @@ import dev.spoj.transit.core.model.Departure
 import dev.spoj.transit.core.model.FavoriteStop
 import dev.spoj.transit.core.model.ServiceAlert
 import dev.spoj.transit.core.model.VehiclePosition
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,6 +31,7 @@ data class DeparturesUiState(
     val searchQuery: String = "",
     val searchResults: List<StopGroup> = emptyList(),
     val isLoadingInitial: Boolean = true,
+    val isRefreshing: Boolean = false,
     val isRefreshingRealtime: Boolean = false,
     val allDepartures: List<DepartureRowUiModel> = emptyList(),
     val filteredDepartures: List<DepartureRowUiModel> = emptyList(),
@@ -190,7 +192,23 @@ class DeparturesViewModel(
     fun refreshNow() {
         val regionId = _uiState.value.activeRegionId ?: return
         val group = _uiState.value.selectedStopGroup ?: return
-        loadBoardForStopGroup(regionId, group, showSkeleton = false)
+        loadBoardForStopGroup(
+            regionId = regionId,
+            group = group,
+            showSkeleton = false,
+            showPullToRefresh = true,
+        )
+    }
+
+    fun refreshSilently() {
+        val regionId = _uiState.value.activeRegionId ?: return
+        val group = _uiState.value.selectedStopGroup ?: return
+        loadBoardForStopGroup(
+            regionId = regionId,
+            group = group,
+            showSkeleton = false,
+            showPullToRefresh = false,
+        )
     }
 
     private fun selectStopGroupInternal(regionId: String, group: StopGroup) {
@@ -209,67 +227,95 @@ class DeparturesViewModel(
             }
         }
 
-        loadBoardForStopGroup(regionId, group, showSkeleton = true)
+        loadBoardForStopGroup(
+            regionId = regionId,
+            group = group,
+            showSkeleton = true,
+            showPullToRefresh = false,
+        )
     }
 
-    private fun loadBoardForStopGroup(regionId: String, group: StopGroup, showSkeleton: Boolean) {
+    private fun loadBoardForStopGroup(
+        regionId: String,
+        group: StopGroup,
+        showSkeleton: Boolean,
+        showPullToRefresh: Boolean,
+    ) {
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch {
             val zoned = clock.instant().atZone(zoneId)
             val serviceDate = zoned.toLocalDate()
             val nowSec = zoned.hour * 3600 + zoned.minute * 60 + zoned.second
 
-            if (showSkeleton) {
-                _uiState.update { it.copy(isLoadingInitial = true) }
-            }
-
-            // Phase 1: Instant local SQLite schedule render
-            val scheduled = repository.loadDepartures(
-                regionId = regionId,
-                stopIds = group.allStopIds,
-                serviceDate = serviceDate,
-                nowSec = nowSec,
-            )
-            scheduledCache = scheduled
-            vehiclesCache = emptyList()
-
-            val initialRows = DeparturesLogic.mergeLiveDelays(scheduled, emptyList(), nowSec)
-            val lines = scheduled.map { it.routeShortName }.distinct()
-            val headsigns = scheduled.map { it.headsign }.filter { it.isNotBlank() }.distinct()
-            val platforms = scheduled.mapNotNull { it.platformCode?.takeIf(String::isNotBlank) }.distinct().sorted()
-
             _uiState.update { current ->
                 current.copy(
-                    isLoadingInitial = false,
-                    isRefreshingRealtime = true,
-                    allDepartures = initialRows,
-                    filteredDepartures = DeparturesLogic.applyFilters(initialRows, current.filter),
-                    availableLines = lines,
-                    availableHeadsigns = headsigns,
-                    availablePlatforms = platforms,
+                    isLoadingInitial = if (showSkeleton) true else current.isLoadingInitial,
+                    isRefreshing = showPullToRefresh,
                 )
             }
 
-            // Phase 2: Smooth async overlay of live vehicle delays + contextual service alerts
-            val lineSet = lines.toSet()
-            val vehicles = repository.loadRealtimeVehicles(regionId, lineSet.ifEmpty { null }).getOrDefault(emptyList())
-            val alerts = repository.loadServiceAlerts(regionId).getOrDefault(emptyList())
-            vehiclesCache = vehicles
-
-            val overlaidRows = DeparturesLogic.mergeLiveDelays(scheduled, vehicles, nowSec)
-            val relevantAlerts = DeparturesLogic.filterRelevantAlerts(
-                alerts = alerts,
-                stopIds = group.allStopIds.toSet(),
-                departingLines = lineSet,
-            )
-
-            _uiState.update { current ->
-                current.copy(
-                    isRefreshingRealtime = false,
-                    allDepartures = overlaidRows,
-                    filteredDepartures = DeparturesLogic.applyFilters(overlaidRows, current.filter),
-                    relevantAlerts = relevantAlerts,
+            try {
+                // Phase 1: Instant local SQLite schedule render
+                val scheduled = repository.loadDepartures(
+                    regionId = regionId,
+                    stopIds = group.allStopIds,
+                    serviceDate = serviceDate,
+                    nowSec = nowSec,
                 )
+                scheduledCache = scheduled
+                if (showSkeleton) {
+                    vehiclesCache = emptyList()
+                }
+
+                val initialRows = DeparturesLogic.mergeLiveDelays(scheduled, vehiclesCache, nowSec)
+                val lines = scheduled.map { it.routeShortName }.distinct()
+                val headsigns = scheduled.map { it.headsign }.filter { it.isNotBlank() }.distinct()
+                val platforms = scheduled.mapNotNull { it.platformCode?.takeIf(String::isNotBlank) }.distinct().sorted()
+
+                _uiState.update { current ->
+                    current.copy(
+                        isLoadingInitial = false,
+                        isRefreshingRealtime = true,
+                        allDepartures = initialRows,
+                        filteredDepartures = DeparturesLogic.applyFilters(initialRows, current.filter),
+                        availableLines = lines,
+                        availableHeadsigns = headsigns,
+                        availablePlatforms = platforms,
+                    )
+                }
+
+                // Phase 2: Smooth async overlay of live vehicle delays + contextual service alerts
+                val lineSet = lines.toSet()
+                val vehicles = repository.loadRealtimeVehicles(regionId, lineSet.ifEmpty { null }).getOrDefault(emptyList())
+                val alerts = repository.loadServiceAlerts(regionId).getOrDefault(emptyList())
+                vehiclesCache = vehicles
+
+                val overlaidRows = DeparturesLogic.mergeLiveDelays(scheduled, vehicles, nowSec)
+                val relevantAlerts = DeparturesLogic.filterRelevantAlerts(
+                    alerts = alerts,
+                    stopIds = group.allStopIds.toSet(),
+                    departingLines = lineSet,
+                )
+
+                _uiState.update { current ->
+                    current.copy(
+                        isRefreshing = false,
+                        isRefreshingRealtime = false,
+                        allDepartures = overlaidRows,
+                        filteredDepartures = DeparturesLogic.applyFilters(overlaidRows, current.filter),
+                        relevantAlerts = relevantAlerts,
+                    )
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                _uiState.update { current ->
+                    current.copy(
+                        isLoadingInitial = false,
+                        isRefreshing = false,
+                        isRefreshingRealtime = false,
+                    )
+                }
             }
         }
     }

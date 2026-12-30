@@ -48,6 +48,7 @@ interface RegionsRepository {
     suspend fun setActiveRegion(regionId: String)
     suspend fun deleteRegion(regionId: String)
     suspend fun updateSettings(transform: (AppSettings) -> AppSettings)
+    fun createApkSelfUpdater(): ApkSelfUpdater? = null
 }
 
 class DefaultRegionsRepository(
@@ -115,4 +116,6 @@ class DefaultRegionsRepository(
             RegionAutoUpdateWorker.cancelPeriodic(context)
         }
     }
+
+    override fun createApkSelfUpdater(): ApkSelfUpdater = ApkSelfUpdater(context, manifestClient)
 }

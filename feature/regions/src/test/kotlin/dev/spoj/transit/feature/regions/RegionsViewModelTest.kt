@@ -6,6 +6,7 @@ import dev.spoj.transit.core.model.RegionDataStatus
 import dev.spoj.transit.core.model.RegionManifest
 import dev.spoj.transit.core.model.RegionManifestEntry
 import dev.spoj.transit.core.network.AppUpdateChecker
+import dev.spoj.transit.core.network.ManifestClient
 import dev.spoj.transit.core.network.SpojHttpClientFactory
 import dev.spoj.transit.core.ui.locale.AppLanguage
 import dev.spoj.transit.core.ui.theme.SpojThemeMode
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -39,6 +41,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.File
+import java.nio.file.Files
 import java.time.LocalDate
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -147,8 +151,11 @@ class RegionsViewModelTest {
         advanceUntilIdle()
 
         assertEquals(registry.enabledRegions().size, vm.uiState.value.enabledRegions.size)
-        assertTrue(vm.uiState.value.enabledRegions.size >= 2)
-        assertTrue(vm.uiState.value.upcomingRegions.isNotEmpty())
+        assertEquals(10, vm.uiState.value.enabledRegions.size)
+        assertEquals(
+            registry.allRegions().count { !it.isEnabled },
+            vm.uiState.value.upcomingRegions.size,
+        )
 
         // Fetch manifest first so exact compressed size is known
         vm.checkForUpdatesNow()
@@ -328,5 +335,69 @@ class RegionsViewModelTest {
         assertTrue("Expected UpdateAvailable, got $updateState", updateState is AppUpdateUiState.UpdateAvailable)
         assertEquals("v0.3.0", (updateState as AppUpdateUiState.UpdateAvailable).release.tagName)
         job.cancel()
+    }
+
+    @Test
+    fun `downloadAppUpdate streams APK via ApkSelfUpdater and resetApkDownload returns to Idle`() = runTest {
+        val tempDir = Files.createTempDirectory("spoj-vm-apk-test").toFile()
+        try {
+            val fakeApkBytes = "PK\u0003\u0004spoj-apk-v0.4.0".toByteArray()
+            val engine = MockEngine { request ->
+                if (request.url.encodedPath.endsWith(".apk")) {
+                    respond(
+                        content = fakeApkBytes,
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(
+                            HttpHeaders.ContentType to listOf("application/vnd.android.package-archive"),
+                            HttpHeaders.ContentLength to listOf(fakeApkBytes.size.toString()),
+                        ),
+                    )
+                } else {
+                    respond(
+                        content = "Server error",
+                        status = HttpStatusCode.InternalServerError,
+                    )
+                }
+            }
+            val manifestClient = ManifestClient(SpojHttpClientFactory.create(engine = engine))
+            val updater = ApkSelfUpdater(
+                manifestClient = manifestClient,
+                updatesDirProvider = { File(tempDir, "updates") },
+            )
+            val vm = RegionsViewModel(
+                regionRegistry = RegionRegistry(),
+                repository = FakeRegionsRepository(),
+                connectivityChecker = object : RegionConnectivityChecker {
+                    override fun isMeteredConnection(): Boolean = false
+                },
+                currentVersionName = "0.3.0",
+                autoFetchManifestOnInit = false,
+                apkSelfUpdater = updater,
+            )
+
+            val job = launch { vm.uiState.collect() }
+            advanceUntilIdle()
+
+            assertEquals(ApkDownloadState.Idle, vm.uiState.value.apkDownloadState)
+
+            vm.downloadAppUpdate("https://github.com/SomPanSveta/spoj-android/releases/download/v0.4.0/spoj.apk")
+            val readyState = vm.uiState.first { it.apkDownloadState is ApkDownloadState.ReadyToInstall }.apkDownloadState
+            assertTrue("Expected ReadyToInstall, got $readyState", readyState is ApkDownloadState.ReadyToInstall)
+            assertEquals("spoj-update.apk", (readyState as ApkDownloadState.ReadyToInstall).file.name)
+            assertEquals(fakeApkBytes.size.toLong(), readyState.file.length())
+
+            vm.resetApkDownload()
+            val resetState = vm.uiState.first { it.apkDownloadState is ApkDownloadState.Idle }.apkDownloadState
+            assertEquals(ApkDownloadState.Idle, resetState)
+
+            // Failed download emits Error state
+            vm.downloadAppUpdate("https://github.com/SomPanSveta/spoj-android/releases/download/v0.4.0/broken")
+            val errorState = vm.uiState.first { it.apkDownloadState is ApkDownloadState.Error }.apkDownloadState
+            assertTrue("Expected Error state, got $errorState", errorState is ApkDownloadState.Error)
+
+            job.cancel()
+        } finally {
+            tempDir.deleteRecursively()
+        }
     }
 }

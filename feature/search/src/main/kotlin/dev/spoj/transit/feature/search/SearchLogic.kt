@@ -1,5 +1,6 @@
 package dev.spoj.transit.feature.search
 
+import dev.spoj.transit.core.model.PinnedRoute
 import dev.spoj.transit.core.routing.Itinerary
 import dev.spoj.transit.core.routing.ItineraryLeg
 import dev.spoj.transit.core.routing.RoutePlace
@@ -7,9 +8,11 @@ import dev.spoj.transit.data.realtime.GeoMath
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.net.URLEncoder
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZonedDateTime
+import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -206,5 +209,168 @@ object TripCompanionStateHolder {
 
     fun clear() {
         _activeTrip.value = null
+    }
+}
+
+/**
+ * Normalizes zero-padded KORDIS stop IDs (`U01664Z01` -> `U1664Z1`) so live vehicle
+ * `lastStopId` telemetry resolves accurately against static GTFS `stops` rows.
+ */
+object StopIdNormalizer {
+    private val KORDIS_STOP_ID_REGEX = Regex("^U0*(\\d+)Z0*(\\d+)$", RegexOption.IGNORE_CASE)
+
+    fun normalize(rawStopId: String): String {
+        val trimmed = rawStopId.trim()
+        val match = KORDIS_STOP_ID_REGEX.matchEntire(trimmed) ?: return trimmed
+        return "U${match.groupValues[1]}Z${match.groupValues[2]}"
+    }
+
+    fun candidateIds(rawStopId: String): List<String> {
+        val trimmed = rawStopId.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val normalized = normalize(trimmed)
+        return if (normalized != trimmed) listOf(trimmed, normalized) else listOf(trimmed)
+    }
+}
+
+/**
+ * Live vehicle current-stop snapshot displayed on active transit leg cards in [ConnectionDetailScreen].
+ */
+data class LiveVehicleStopInfo(
+    val tripId: String,
+    val stopName: String,
+    val delaySeconds: Int?,
+    val isLiveGps: Boolean = true,
+) {
+    val delayMinutes: Int?
+        get() = delaySeconds?.let { (it / 60.0).roundToInt() }
+}
+
+/**
+ * Pure Kotlin `geo:` URI formatter for 1-tap external maps navigation (Mapy.cz, OsmAnd, Google Maps).
+ */
+object ExternalMapsUriBuilder {
+    fun buildStopGeoUriString(lat: Double, lon: Double, stopName: String): String? {
+        if (!lat.isFinite() || !lon.isFinite()) return null
+        if (lat <= 1.0 || lon <= 1.0) return null
+        val latStr = String.format(Locale.US, "%.6f", lat)
+        val lonStr = String.format(Locale.US, "%.6f", lon)
+        val encodedLabel = URLEncoder.encode(stopName.trim(), Charsets.UTF_8.name()).replace("+", "%20")
+        return "geo:$latStr,$lonStr?q=$latStr,$lonStr($encodedLabel)"
+    }
+}
+
+/**
+ * Deterministic bidirectional mapper between [RoutePlace] pairs and persisted [PinnedRoute] records.
+ */
+object PinnedRouteMapper {
+    const val TYPE_STOP = "STOP"
+    const val TYPE_STATION_GROUP = "STATION_GROUP"
+    const val TYPE_COORD = "COORD"
+
+    data class PlaceKeySpec(
+        val type: String,
+        val id: String,
+        val label: String,
+        val lat: Double,
+        val lon: Double,
+    )
+
+    fun toPlaceSpec(place: RoutePlace, fallbackLocationLabel: String = "Moja poloha"): PlaceKeySpec =
+        when (place) {
+            is RoutePlace.StopPlace -> PlaceKeySpec(
+                type = TYPE_STOP,
+                id = place.stopId,
+                label = place.stopName,
+                lat = place.lat,
+                lon = place.lon,
+            )
+            is RoutePlace.StationGroupPlace -> PlaceKeySpec(
+                type = TYPE_STATION_GROUP,
+                id = place.parentStationId?.takeIf { it.isNotBlank() }
+                    ?: place.stopIds.joinToString("|"),
+                label = place.stationName,
+                lat = place.lat,
+                lon = place.lon,
+            )
+            is RoutePlace.CoordinatePlace -> PlaceKeySpec(
+                type = TYPE_COORD,
+                id = String.format(Locale.US, "coord_%.5f_%.5f", place.lat, place.lon),
+                label = place.displayLabel(fallbackLocationLabel),
+                lat = place.lat,
+                lon = place.lon,
+            )
+        }
+
+    fun toPinnedRoute(
+        regionId: String,
+        origin: RoutePlace,
+        destination: RoutePlace,
+        createdAtEpochMs: Long = System.currentTimeMillis(),
+        fallbackLocationLabel: String = "Moja poloha",
+    ): PinnedRoute {
+        val o = toPlaceSpec(origin, fallbackLocationLabel)
+        val d = toPlaceSpec(destination, fallbackLocationLabel)
+        return PinnedRoute(
+            id = 0L,
+            regionId = regionId,
+            originType = o.type,
+            originId = o.id,
+            originLabel = o.label,
+            originLat = o.lat,
+            originLon = o.lon,
+            destType = d.type,
+            destId = d.id,
+            destLabel = d.label,
+            destLat = d.lat,
+            destLon = d.lon,
+            createdAtEpochMs = createdAtEpochMs,
+        )
+    }
+
+    fun toOriginPlace(route: PinnedRoute): RoutePlace =
+        fromSpec(route.originType, route.originId, route.originLabel, route.originLat, route.originLon)
+
+    fun toDestinationPlace(route: PinnedRoute): RoutePlace =
+        fromSpec(route.destType, route.destId, route.destLabel, route.destLat, route.destLon)
+
+    private fun fromSpec(
+        type: String,
+        id: String,
+        label: String,
+        lat: Double,
+        lon: Double,
+    ): RoutePlace = when (type) {
+        TYPE_STATION_GROUP -> {
+            if (id.contains('|')) {
+                val ids = id.split('|').filter { it.isNotBlank() }
+                RoutePlace.StationGroupPlace(
+                    stationName = label,
+                    stopIds = ids,
+                    parentStationId = null,
+                    lat = lat,
+                    lon = lon,
+                )
+            } else {
+                RoutePlace.StationGroupPlace(
+                    stationName = label,
+                    stopIds = listOf(id),
+                    parentStationId = id,
+                    lat = lat,
+                    lon = lon,
+                )
+            }
+        }
+        TYPE_COORD -> RoutePlace.CoordinatePlace(
+            lat = lat,
+            lon = lon,
+            label = label.takeIf { it.isNotBlank() },
+        )
+        else -> RoutePlace.StopPlace(
+            stopId = id,
+            stopName = label,
+            lat = lat,
+            lon = lon,
+        )
     }
 }

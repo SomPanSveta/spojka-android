@@ -5,6 +5,11 @@ All notable changes to **Spojka** (`dev.spoj.transit`) will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Documentation
+- **Complete `README.md` Rewrite for Spojka:** Documented all 10 live CZ/SK regions and 5 GTFS-RT feeds, SMS ticket tariffs, minimal-step search, ultra-fast offline RAPTOR & swipe-to-shift transfers, bidirectional infinite scroll, always-light MapLibre map with tap-on-stop departures, WCAG 2.1 AA accessibility, Glance widgets, in-app self-updater, 13-module architecture, tech stack versions, and build/release instructions.
+
 ## [0.6.0] - 2026-12-30
 
 ### Changed

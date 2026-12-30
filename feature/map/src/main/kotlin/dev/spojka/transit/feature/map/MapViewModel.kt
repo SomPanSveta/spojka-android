@@ -750,11 +750,11 @@ class MapViewModel(
 
         result.fold(
             onSuccess = { fetched ->
-                // Deduplicate physical vehicles for the map: KORDIS emits 2-4 FeedEntities per
-                // physical bus with suffixed vehicleIds ("20150", "20151", "20152") sharing the
-                // same fleet `vehicleLabel` ("2015") and GPS coordinates across split calendar trips.
-                // Prefer entries with a resolved delay, then freshest timestamp, then lowest vehicleId
-                // for deterministic marker identity across polls.
+                // Deduplicate physical vehicles for the map across all KORDIS duplication patterns:
+                // 1. Dual GPS trackers on the same bus (e.g. DPMB 4-digit "7675" + KORDIS 5-digit
+                //    "21077" reporting the exact same `tripId` 2-5s / ~50m apart).
+                // 2. Split-calendar FeedEntities for one bus ("20150".."20153" sharing `vehicleLabel`).
+                // 3. Identical coordinate fallback for feeds omitting both.
                 val validVehicles = fetched
                     .asSequence()
                     .filter { MapGeoJsonBuilder.isValidCoordinate(it.lat, it.lon) }
@@ -763,6 +763,10 @@ class MapViewModel(
                             .thenByDescending { it.timestampEpochMs }
                             .thenBy { it.vehicleId }
                     )
+                    .distinctBy { v ->
+                        val tid = v.tripId?.trim()?.takeIf { it.isNotEmpty() }
+                        if (tid != null) "${v.regionId}|trip|$tid" else v.vehicleId
+                    }
                     .distinctBy { v ->
                         val fleetLabel = v.vehicleLabel?.trim()?.takeIf { it.isNotEmpty() }
                         if (fleetLabel != null) {

@@ -5,6 +5,11 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.6] - 2026-12-30
+
+### Fixed
+- **Eliminated Dual-GPS Ghost Buses on Map (`MapViewModel`):** Added `tripId`-based deduplication ahead of fleet-label deduplication so buses equipped with two simultaneous GPS transponders in KORDIS `gtfsReal.dat` (e.g. DPMB 4-digit unit `7675` + KORDIS 5-digit unit `21077` reporting the exact same `trip_id` ~50 m apart) collapse into one single freshest marker on the map.
+
 ## [0.12.5] - 2026-12-30
 
 ### Fixed

@@ -5,6 +5,13 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.1] - 2026-12-30
+
+### Improved
+- **Immediate Transfer Visibility on Search Result Cards (`ConnectionResultsScreen`, `ResultTransferExtractor`):**
+  - Transit line badges on connection search cards now show directional arrows (`[1] › [12]`) alongside a prominent high-contrast `⇄ 1 prestup` / `Priamy spoj` pill.
+  - Every transfer in an itinerary is now displayed **immediately on the result card** without needing to open Connection Detail — showing the exact transfer stop (or walking transfer pair `Stop A → Stop B`), arrival → departure time range, platform number, walking distance (`pešo ... m`), and color-coded wait duration / risk badge (`SAFE`, `TIGHT`, `MISSED`).
+
 ## [0.7.0] - 2026-12-30
 
 ### Changed (Breaking Package & Repository Migration)

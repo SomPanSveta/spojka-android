@@ -66,6 +66,11 @@
     <string name="results_direct">Přímý spoj</string>
     <string name="results_transfers_one">1 přestup</string>
     <string name="results_transfers_many">%1$d přestupy</string>
+    <string name="results_transfer_at">Přestup: %1$s</string>
+    <string name="results_transfer_between">Přestup: %1$s → %2$s</string>
+    <string name="results_transfer_wait_min">%1$d min</string>
+    <string name="results_transfer_missed_short">Nestihnete</string>
+    <string name="results_transfer_walk_short">pěšky %1$d m</string>
     <string name="results_zones">Zóny %1$s</string>
     <string name="results_risk_tight">Těsný přestup</string>
     <string name="results_risk_missed">Ohrožený / zmeškaný přestup</string>

@@ -4,6 +4,7 @@ import dev.spojka.transit.core.model.PinnedRoute
 import dev.spojka.transit.core.routing.Itinerary
 import dev.spojka.transit.core.routing.ItineraryLeg
 import dev.spojka.transit.core.routing.RoutePlace
+import dev.spojka.transit.core.routing.TransferRisk
 import dev.spojka.transit.data.realtime.GeoMath
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -372,5 +373,83 @@ object PinnedRouteMapper {
             lat = lat,
             lon = lon,
         )
+    }
+}
+
+/**
+ * Compact transfer summary rendered directly on connection search result cards so users see
+ * transfer stops, times, walking distance, platform, and risk immediately without opening detail.
+ */
+data class ResultTransferSummary(
+    val fromStopName: String,
+    val toStopName: String?,
+    val arrivalTimeSec: Int,
+    val departureTimeSec: Int,
+    val waitMinutes: Int,
+    val walkMeters: Int,
+    val nextPlatformCode: String?,
+    val nextRouteShortName: String,
+    val risk: TransferRisk,
+) {
+    val isDifferentStop: Boolean
+        get() = !toStopName.isNullOrBlank() && !toStopName.equals(fromStopName, ignoreCase = true)
+}
+
+object ResultTransferExtractor {
+    fun extract(itinerary: Itinerary): List<ResultTransferSummary> {
+        val legs = itinerary.legs
+        val transitIndices = legs.indices.filter { legs[it] is ItineraryLeg.TransitLeg }
+        if (transitIndices.size < 2) return emptyList()
+
+        return buildList {
+            for (k in 0 until transitIndices.lastIndex) {
+                val prevIdx = transitIndices[k]
+                val nextIdx = transitIndices[k + 1]
+                val prev = legs[prevIdx] as ItineraryLeg.TransitLeg
+                val next = legs[nextIdx] as ItineraryLeg.TransitLeg
+
+                val between = legs.subList(prevIdx + 1, nextIdx)
+                val transferLeg = between.filterIsInstance<ItineraryLeg.TransferLeg>().firstOrNull()
+                val walkMeters = between.sumOf { leg ->
+                    when (leg) {
+                        is ItineraryLeg.TransferLeg -> leg.distanceMeters
+                        is ItineraryLeg.WalkLeg -> leg.distanceMeters
+                        else -> 0
+                    }
+                }
+
+                val gapSec = next.startTimeSec - prev.endTimeSec
+                val waitMinutes = if (gapSec >= 0) {
+                    (gapSec + 30) / 60
+                } else {
+                    (gapSec - 30) / 60
+                }
+
+                val worstRisk = listOfNotNull(
+                    transferLeg?.transferRisk,
+                    prev.transferRisk,
+                    next.transferRisk,
+                    if (gapSec < 0) TransferRisk.MISSED else null,
+                ).maxOrNull() ?: TransferRisk.SAFE
+
+                val fromName = prev.toStopName.ifBlank { transferLeg?.fromStopName.orEmpty() }
+                val toName = next.fromStopName.ifBlank { transferLeg?.toStopName.orEmpty() }
+                    .takeIf { it.isNotBlank() && !it.equals(fromName, ignoreCase = true) }
+
+                add(
+                    ResultTransferSummary(
+                        fromStopName = fromName,
+                        toStopName = toName,
+                        arrivalTimeSec = prev.endTimeSec,
+                        departureTimeSec = next.startTimeSec,
+                        waitMinutes = waitMinutes,
+                        walkMeters = walkMeters,
+                        nextPlatformCode = next.fromPlatformCode?.takeIf { it.isNotBlank() },
+                        nextRouteShortName = next.routeShortName,
+                        risk = worstRisk,
+                    )
+                )
+            }
+        }
     }
 }

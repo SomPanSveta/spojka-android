@@ -446,4 +446,101 @@ class SearchLogicAndCompanionTest {
         assertEquals("U1664Z1", restoredDest.stopId)
         assertEquals("Česká", restoredDest.stopName)
     }
+
+    @Test
+    fun `ResultTransferExtractor returns empty for direct trip and full details for same-stop and walking transfers`() {
+        val directLeg = ItineraryLeg.TransitLeg(
+            tripId = "T1",
+            routeId = "R1",
+            routeShortName = "1",
+            routeType = RouteType.TRAM,
+            headsign = "Bystrc",
+            fromStopId = "S1",
+            fromStopName = "Hlavní nádraží",
+            toStopId = "S2",
+            toStopName = "Česká",
+            startTimeSec = 36_000,
+            endTimeSec = 36_420,
+        )
+        val directItinerary = Itinerary(
+            legs = listOf(directLeg),
+            departureTimeSec = 36_000,
+            arrivalTimeSec = 36_420,
+            totalWalkMeters = 0,
+            transferCount = 0,
+            source = RoutingSource.LOCAL_RAPTOR,
+        )
+        assertTrue(ResultTransferExtractor.extract(directItinerary).isEmpty())
+
+        val walkTransfer = ItineraryLeg.TransferLeg(
+            fromStopId = "S2",
+            toStopId = "S3",
+            distanceMeters = 140,
+            startTimeSec = 36_420,
+            endTimeSec = 36_540,
+            fromStopName = "Česká",
+            toStopName = "Malinovského náměstí",
+            waitDurationSec = 180,
+            transferRisk = dev.spojka.transit.core.routing.TransferRisk.TIGHT,
+        )
+        val secondLeg = ItineraryLeg.TransitLeg(
+            tripId = "T2",
+            routeId = "R12",
+            routeShortName = "12",
+            routeType = RouteType.TRAM,
+            headsign = "Technologický park",
+            fromStopId = "S3",
+            fromStopName = "Malinovského náměstí",
+            fromPlatformCode = "3",
+            toStopId = "S4",
+            toStopName = "Klusáčkova",
+            startTimeSec = 36_720,
+            endTimeSec = 37_200,
+        )
+        val thirdLeg = ItineraryLeg.TransitLeg(
+            tripId = "T3",
+            routeId = "R67",
+            routeShortName = "67",
+            routeType = RouteType.BUS,
+            headsign = "Avion",
+            fromStopId = "S4",
+            fromStopName = "Klusáčkova",
+            fromPlatformCode = "2",
+            toStopId = "S5",
+            toStopName = "Avion",
+            startTimeSec = 37_140, // Earlier than secondLeg arrival -> MISSED
+            endTimeSec = 37_800,
+        )
+        val multiTransferItinerary = Itinerary(
+            legs = listOf(directLeg, walkTransfer, secondLeg, thirdLeg),
+            departureTimeSec = 36_000,
+            arrivalTimeSec = 37_800,
+            totalWalkMeters = 140,
+            transferCount = 2,
+            source = RoutingSource.LOCAL_RAPTOR,
+        )
+
+        val extracted = ResultTransferExtractor.extract(multiTransferItinerary)
+        assertEquals(2, extracted.size)
+
+        // First transfer: walking between two different stops, 5 min total gap, 140 m walk, TIGHT risk
+        val t1 = extracted[0]
+        assertTrue(t1.isDifferentStop)
+        assertEquals("Česká", t1.fromStopName)
+        assertEquals("Malinovského náměstí", t1.toStopName)
+        assertEquals(5, t1.waitMinutes)
+        assertEquals(140, t1.walkMeters)
+        assertEquals("3", t1.nextPlatformCode)
+        assertEquals(dev.spojka.transit.core.routing.TransferRisk.TIGHT, t1.risk)
+
+        // Second transfer: same-stop transfer that is missed (-1 min)
+        val t2 = extracted[1]
+        assertFalse(t2.isDifferentStop)
+        assertEquals("Klusáčkova", t2.fromStopName)
+        assertNull(t2.toStopName)
+        assertEquals(-1, t2.waitMinutes)
+        assertEquals(0, t2.walkMeters)
+        assertEquals("2", t2.nextPlatformCode)
+        assertEquals(dev.spojka.transit.core.routing.TransferRisk.MISSED, t2.risk)
+    }
 }

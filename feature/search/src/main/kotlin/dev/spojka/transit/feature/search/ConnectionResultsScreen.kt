@@ -24,15 +24,18 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.DirectionsTransit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -334,6 +337,7 @@ private fun ItineraryResultCard(
         else -> stringResource(R.string.results_transfers_many, itinerary.transferCount)
     }
     val worstRisk = itinerary.legs.maxOfOrNull { it.transferRisk } ?: TransferRisk.SAFE
+    val transfers = remember(itinerary) { ResultTransferExtractor.extract(itinerary) }
 
     Card(
         modifier = Modifier
@@ -401,34 +405,120 @@ private fun ItineraryResultCard(
                 }
             }
 
-            // Line badges sequence
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                itinerary.transitLegs.forEach { leg ->
-                    LineBadge(
-                        routeShortName = leg.routeShortName,
-                        routeType = leg.routeType,
-                        routeColorHex = leg.routeColor,
-                        routeTextColorHex = leg.routeTextColor,
-                        showModeIcon = true,
-                    )
-                }
-            }
-
-            // Transfers + fare zones
+            // Line badges sequence with explicit transfer arrows + prominent transfer/direct pill
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = transferText,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (itinerary.zoneIds.isNotEmpty()) {
+                FlowRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    itinerary.transitLegs.forEachIndexed { index, leg ->
+                        if (index > 0) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        LineBadge(
+                            routeShortName = leg.routeShortName,
+                            routeType = leg.routeType,
+                            routeColorHex = leg.routeColor,
+                            routeTextColorHex = leg.routeTextColor,
+                            showModeIcon = true,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                val hasTransfers = itinerary.transferCount > 0 || transfers.isNotEmpty()
+                val transferPillBg = when {
+                    !hasTransfers -> MaterialTheme.colorScheme.secondaryContainer
+                    worstRisk == TransferRisk.MISSED -> Color(0xFFC62828)
+                    worstRisk == TransferRisk.TIGHT -> ContrastUtils.warningBannerBackground()
+                    else -> MaterialTheme.colorScheme.primaryContainer
+                }
+                val transferPillFg = when {
+                    !hasTransfers -> MaterialTheme.colorScheme.onSecondaryContainer
+                    worstRisk != TransferRisk.SAFE -> Color.White
+                    else -> MaterialTheme.colorScheme.onPrimaryContainer
+                }
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = transferPillBg,
+                    contentColor = transferPillFg,
+                    border = if (hasTransfers && worstRisk == TransferRisk.SAFE) {
+                        BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+                    } else {
+                        null
+                    },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (hasTransfers) {
+                            Icon(
+                                imageVector = Icons.Rounded.SwapHoriz,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                        Text(
+                            text = transferText,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+            }
+
+            // Immediate transfer breakdown right on the card (stop name, arrival -> departure, wait & walk)
+            if (transfers.isNotEmpty()) {
+                val transferBoxBorderColor = when (worstRisk) {
+                    TransferRisk.MISSED -> Color(0xFFC62828).copy(alpha = 0.55f)
+                    TransferRisk.TIGHT -> ContrastUtils.warningBannerBackground().copy(alpha = 0.55f)
+                    TransferRisk.SAFE -> MaterialTheme.colorScheme.outlineVariant
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    border = BorderStroke(1.dp, transferBoxBorderColor),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        transfers.forEachIndexed { idx, transfer ->
+                            if (idx > 0) {
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+                                )
+                            }
+                            TransferSummaryRow(transfer = transfer)
+                        }
+                    }
+                }
+            }
+
+            // Fare zones (when available)
+            if (itinerary.zoneIds.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Surface(
                         shape = RoundedCornerShape(6.dp),
                         color = MaterialTheme.colorScheme.secondaryContainer,
@@ -472,5 +562,91 @@ private fun ItineraryResultCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TransferSummaryRow(transfer: ResultTransferSummary) {
+    val transferTitle = if (transfer.isDifferentStop) {
+        stringResource(R.string.results_transfer_between, transfer.fromStopName, transfer.toStopName.orEmpty())
+    } else {
+        stringResource(R.string.results_transfer_at, transfer.fromStopName)
+    }
+
+    val waitBg = when (transfer.risk) {
+        TransferRisk.MISSED -> Color(0xFFC62828)
+        TransferRisk.TIGHT -> ContrastUtils.warningBannerBackground()
+        TransferRisk.SAFE -> MaterialTheme.colorScheme.secondaryContainer
+    }
+    val waitFg = when (transfer.risk) {
+        TransferRisk.MISSED, TransferRisk.TIGHT -> Color.White
+        TransferRisk.SAFE -> MaterialTheme.colorScheme.onSecondaryContainer
+    }
+    val waitLabel = if (transfer.risk == TransferRisk.MISSED || transfer.waitMinutes < 0) {
+        stringResource(R.string.results_transfer_missed_short)
+    } else {
+        stringResource(R.string.results_transfer_wait_min, transfer.waitMinutes.coerceAtLeast(0))
+    }
+
+    val timeRange = "${GtfsTime.formatToDisplayTime(transfer.arrivalTimeSec)} → ${GtfsTime.formatToDisplayTime(transfer.departureTimeSec)}"
+    val platformPart = transfer.nextPlatformCode?.let { stringResource(R.string.detail_platform_short, it) }
+    val walkPart = if (transfer.walkMeters >= 30) {
+        stringResource(R.string.results_transfer_walk_short, transfer.walkMeters)
+    } else {
+        null
+    }
+    val metadataLine = listOfNotNull(timeRange, platformPart, walkPart).joinToString(" • ")
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.SwapHoriz,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = when (transfer.risk) {
+                    TransferRisk.MISSED -> Color(0xFFC62828)
+                    TransferRisk.TIGHT -> ContrastUtils.warningBannerBackground()
+                    TransferRisk.SAFE -> MaterialTheme.colorScheme.primary
+                },
+            )
+            Text(
+                text = transferTitle,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = waitBg,
+                contentColor = waitFg,
+            ) {
+                Text(
+                    text = waitLabel,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+        Text(
+            text = metadataLine,
+            modifier = Modifier.padding(start = 22.dp),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

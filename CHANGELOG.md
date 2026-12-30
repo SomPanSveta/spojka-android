@@ -28,3 +28,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Region Manager, Settings & Glance Home Screen Widget (`:feature:regions`, `:feature:widget`):**
   - Region download/update/delete UI with metered cellular confirmation dialog and full app settings.
   - Jetpack Glance `NextDeparturesWidget` with multi-platform station support, manual + 15-min periodic refresh, configuration activity, and `spoj://departures/{regionId}/{stopId}` deep links.
+- **GitHub Actions CI & Release Automation (`.github/workflows/android-ci.yml`):**
+  - Automated unit test execution (`test`, `testDebugUnitTest`), debug APK build & artifact upload on every push/PR, and automatic APK attachment on `v*` tag releases.

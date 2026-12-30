@@ -132,24 +132,24 @@ class VehicleMarkerRenderer(
         val isLive = key.source == VehiclePositionSource.LIVE_GPS
         val label = key.routeShortName.take(6)
 
-        val scale = if (key.isSelected) 1.15f else 1.0f
+        val scale = if (key.isSelected) 1.16f else 1.0f
         val d = density * scale
 
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = style.onBadgeColor.toArgb()
-            textSize = 12.5f * d
+            textSize = 15.5f * d
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
             if (!isLive) {
-                alpha = 230
+                alpha = 240
             }
         }
 
         val textWidth = textPaint.measureText(label)
-        val minPillWidth = 34f * d
-        val pillWidth = maxOf(minPillWidth, textWidth + 16f * d)
-        val pillHeight = 24f * d
-        val outerPad = (if (key.isSelected) 8f else 6f) * d
+        val minPillWidth = 42f * d
+        val pillWidth = maxOf(minPillWidth, textWidth + 20f * d)
+        val pillHeight = 30f * d
+        val outerPad = (if (key.isSelected) 10f else 7f) * d
 
         val widthPx = (pillWidth + outerPad * 2f).roundToInt().coerceAtLeast(1)
         val heightPx = (pillHeight + outerPad * 2f).roundToInt().coerceAtLeast(1)
@@ -169,50 +169,61 @@ class VehicleMarkerRenderer(
         if (key.isSelected) {
             val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 this.style = Paint.Style.STROKE
-                strokeWidth = 3.5f * d
+                strokeWidth = 4.0f * d
                 color = COLOR_SELECTED_HALO
             }
-            val haloRect = RectF(rect).apply { inset(-2.5f * d, -2.5f * d) }
-            canvas.drawRoundRect(haloRect, cornerRadius + 2.5f * d, cornerRadius + 2.5f * d, haloPaint)
+            val haloRect = RectF(rect).apply { inset(-3.2f * d, -3.2f * d) }
+            canvas.drawRoundRect(haloRect, cornerRadius + 3.2f * d, cornerRadius + 3.2f * d, haloPaint)
         }
 
-        // Subtle drop shadow for map legibility
+        // High-contrast drop shadow for crisp visibility on light vector maps
         val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.style = Paint.Style.FILL
-            color = if (isLive) 0x45000000 else 0x26000000
+            color = if (isLive) 0x66000000 else 0x38000000
         }
-        val shadowRect = RectF(rect).apply { offset(0f, 1.5f * d) }
-        canvas.drawRoundRect(shadowRect, cornerRadius, cornerRadius, shadowPaint)
+        val shadowRect = RectF(rect).apply {
+            inset(-1.0f * d, -1.0f * d)
+            offset(0f, 2.2f * d)
+        }
+        canvas.drawRoundRect(shadowRect, cornerRadius + 1.0f * d, cornerRadius + 1.0f * d, shadowPaint)
 
-        // Pill background fill: solid for LIVE_GPS, muted translucent for SCHEDULE_ESTIMATED
+        // Pill background fill: full vivid saturation for LIVE_GPS, distinct semi-opaque for SCHEDULE_ESTIMATED
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.style = Paint.Style.FILL
             color = style.badgeColor.toArgb()
-            alpha = if (isLive) 255 else 172
+            alpha = if (isLive) 255 else 210
         }
         canvas.drawRoundRect(rect, cornerRadius, cornerRadius, fillPaint)
 
-        // Border: solid crisp high-contrast border for LIVE_GPS, dashed border for SCHEDULE_ESTIMATED
+        // Outer dark hairline contour so white border never vanishes against light streets/buildings
+        val outerContourPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.style = Paint.Style.STROKE
+            strokeWidth = (if (isLive) 4.4f else 3.4f) * d
+            color = if (isLive) 0xCC0F172A.toInt() else 0x88334155.toInt()
+        }
+        canvas.drawRoundRect(rect, cornerRadius, cornerRadius, outerContourPaint)
+
+        // Crisp thick white inner border (solid for LIVE_GPS, dashed for SCHEDULE_ESTIMATED)
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.style = Paint.Style.STROKE
-            strokeWidth = (if (isLive) 2.2f else 1.8f) * d
-            color = if (isLive) 0xFFFFFFFF.toInt() else 0xE6ECEFF1.toInt()
+            strokeWidth = (if (isLive) 2.8f else 2.2f) * d
+            color = if (isLive) 0xFFFFFFFF.toInt() else 0xF0F1F5F9.toInt()
             if (!isLive) {
-                pathEffect = DashPathEffect(floatArrayOf(4.5f * d, 3.0f * d), 0f)
+                pathEffect = DashPathEffect(floatArrayOf(5.0f * d, 3.2f * d), 0f)
             }
         }
         canvas.drawRoundRect(rect, cornerRadius, cornerRadius, borderPaint)
 
-        // Centered crisp line number
+        // Centered crisp bold line number
         val fm = textPaint.fontMetrics
         val baseline = rect.centerY() - (fm.ascent + fm.descent) / 2f
         canvas.drawText(label, rect.centerX(), baseline, textPaint)
 
         // Top-left live telemetry green dot for LIVE_GPS
         if (isLive) {
-            val liveDotRadius = 3.6f * d
-            val liveDotX = rect.left + 3.5f * d
-            val liveDotY = rect.top + 3.5f * d
+            val liveDotRadius = 4.6f * d
+            val liveDotX = rect.left + 4.2f * d
+            val liveDotY = rect.top + 4.2f * d
             drawStatusDot(canvas, liveDotX, liveDotY, liveDotRadius, COLOR_LIVE_GREEN, d)
         }
 
@@ -224,9 +235,9 @@ class VehicleMarkerRenderer(
             DelayBucket.SCHEDULED -> null
         }
         if (delayDotColor != null) {
-            val dotRadius = 3.8f * d
-            val dotX = rect.right - 3.2f * d
-            val dotY = rect.top + 3.2f * d
+            val dotRadius = 4.8f * d
+            val dotX = rect.right - 3.8f * d
+            val dotY = rect.top + 3.8f * d
             drawStatusDot(canvas, dotX, dotY, dotRadius, delayDotColor, d)
         }
 
@@ -241,6 +252,10 @@ class VehicleMarkerRenderer(
         fillColor: Int,
         scaleDensity: Float,
     ) {
+        val outerDarkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = 0xAA0F172A.toInt()
+        }
         val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             color = 0xFFFFFFFF.toInt()
@@ -249,47 +264,75 @@ class VehicleMarkerRenderer(
             style = Paint.Style.FILL
             color = fillColor
         }
-        canvas.drawCircle(cx, cy, radius + 1.1f * scaleDensity, ringPaint)
+        canvas.drawCircle(cx, cy, radius + 2.0f * scaleDensity, outerDarkPaint)
+        canvas.drawCircle(cx, cy, radius + 1.3f * scaleDensity, ringPaint)
         canvas.drawCircle(cx, cy, radius, dotPaint)
     }
 
     /**
-     * Renders an upward-pointing directional pointer centered on a generous square canvas so that
-     * when rotated by `bearing` around the vehicle center, its tip protrudes cleanly past the badge edge.
+     * Renders a large, high-contrast upward-pointing directional pointer on a generous 96dp square
+     * canvas so that when rotated by `bearing` around the vehicle center, the entire pointer sits
+     * cleanly outside even 3-digit vehicle pills at all 360° headings (including East/West).
      */
     private fun renderBearingArrow(isLive: Boolean): Bitmap {
-        val sizePx = (52f * density).roundToInt().coerceAtLeast(1)
+        val sizePx = (96f * density).roundToInt().coerceAtLeast(1)
         val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
         val cx = sizePx / 2f
         val tipY = 2.5f * density
-        val baseY = 12.5f * density
-        val halfBase = 6.5f * density
+        val baseY = 21.5f * density
+        val notchY = 17.5f * density
+        val halfBase = 11.5f * density
 
         val arrowPath = Path().apply {
             moveTo(cx, tipY)
             lineTo(cx + halfBase, baseY)
-            lineTo(cx, baseY - 2.2f * density)
+            lineTo(cx, notchY)
             lineTo(cx - halfBase, baseY)
             close()
         }
 
-        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        // Soft drop shadow for the arrow
+        val shadowPath = Path(arrowPath).apply { offset(0f, 1.8f * density) }
+        val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = if (isLive) 0x55000000 else 0x33000000
+        }
+        canvas.drawPath(shadowPath, shadowPaint)
+
+        // Thick crisp white halo so the dark pointer stands out on every map surface
+        val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 2.0f * density
+            strokeWidth = 4.2f * density
             strokeJoin = Paint.Join.ROUND
             color = 0xFFFFFFFF.toInt()
-            alpha = if (isLive) 255 else 185
+            alpha = if (isLive) 255 else 210
         }
+        canvas.drawPath(arrowPath, haloPaint)
+
+        // Bold high-contrast arrow body
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = if (isLive) 0xFF1A1C1E.toInt() else 0xFF607D8B.toInt()
-            alpha = if (isLive) 240 else 175
+            color = if (isLive) 0xFF0F172A.toInt() else 0xFF475569.toInt()
+            alpha = if (isLive) 255 else 210
         }
-
-        canvas.drawPath(arrowPath, strokePaint)
         canvas.drawPath(arrowPath, fillPaint)
+
+        // Bright inner chevron accent pointing to the tip for instant directional readability
+        val innerChevron = Path().apply {
+            moveTo(cx, tipY + 4.8f * density)
+            lineTo(cx + halfBase * 0.48f, notchY - 1.5f * density)
+            lineTo(cx, notchY - 3.6f * density)
+            lineTo(cx - halfBase * 0.48f, notchY - 1.5f * density)
+            close()
+        }
+        val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = if (isLive) 0xFF38BDF8.toInt() else 0xFFE2E8F0.toInt()
+        }
+        canvas.drawPath(innerChevron, accentPaint)
+
         return bitmap
     }
 

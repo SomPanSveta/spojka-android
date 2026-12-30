@@ -5,6 +5,14 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.3] - 2026-12-30
+
+### Improved
+- **High-Visibility Vehicle Icons & Bold Bearing Direction Arrows on Map (`VehicleMarkerRenderer`, `VehicleMotionAnimator`):**
+  - Enlarged vehicle pills (`42dp × 30dp`, bold `15.5sp` line number) with a triple-contrast edge stack (deeper drop shadow + dark outer contour + thick white ring) and larger live/delay dots so every vehicle pops cleanly off the light OpenFreeMap basemap.
+  - Redesigned the directional bearing arrow on a generous `96dp × 96dp` canvas (`23dp` wide sculpted dark pointer with `4.2dp` white halo + vivid cyan inner chevron) positioned completely outside even 3-digit vehicle badges at all 360° headings (including East/West).
+  - Added automatic motion-inferred heading in `VehicleMotionAnimator` when a live GPS feed omits `bearing` and the vehicle moves `>= 4 m` between polls.
+
 ## [0.8.2] - 2026-12-30
 
 ### Fixed

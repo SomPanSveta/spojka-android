@@ -1,6 +1,7 @@
 package dev.spojka.transit.feature.map
 
 import dev.spojka.transit.core.model.VehiclePosition
+import dev.spojka.transit.data.realtime.GeoMath
 import kotlin.math.abs
 import kotlin.math.asin
 import kotlin.math.cos
@@ -108,13 +109,22 @@ class VehicleMotionAnimator(
                         latestVehicle = vehicle,
                     )
                 } else {
+                    val inferredBearing = if (vehicle.bearing == null && jumpDist >= 4.0) {
+                        normalizeAngleDegrees(
+                            GeoMath.bearingDegrees(current.lat, current.lon, vehicle.lat, vehicle.lon)
+                        )
+                    } else {
+                        null
+                    }
                     nextTracks[vehicle.vehicleId] = VehicleTrack(
                         fromLat = current.lat,
                         fromLon = current.lon,
-                        fromBearing = current.bearing,
+                        fromBearing = current.bearing ?: inferredBearing,
                         toLat = vehicle.lat,
                         toLon = vehicle.lon,
-                        toBearing = vehicle.bearing?.let { normalizeAngleDegrees(it) } ?: current.bearing,
+                        toBearing = vehicle.bearing?.let { normalizeAngleDegrees(it) }
+                            ?: inferredBearing
+                            ?: current.bearing,
                         startMs = nowMs,
                         durationMs = transitionDurationMs,
                         latestVehicle = vehicle,

@@ -4,8 +4,17 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.CalendarContract
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -72,11 +81,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -848,14 +860,44 @@ private fun TransitLegCard(
     onNavigateToStop: (lat: Double, lon: Double, stopName: String) -> Unit,
 ) {
     val density = LocalDensity.current
-    val swipeThresholdPx = with(density) { 56.dp.toPx() }
-    val maxVisualDragPx = with(density) { 64.dp.toPx() }
-    var rawDragOffsetPx by remember(leg.tripId) { mutableFloatStateOf(0f) }
+    val haptic = LocalHapticFeedback.current
+    val swipeThresholdPx = with(density) { 52.dp.toPx() }
+    val maxVisualDragPx = with(density) { 128.dp.toPx() }
+    var rawDragOffsetPx by remember(leg.tripId, leg.scheduledStartTimeSec) { mutableFloatStateOf(0f) }
+    // +1 = switching to LATER (card exits LEFT, next enters from RIGHT); -1 = EARLIER (exits RIGHT, enters from LEFT)
+    var lastShiftDirection by remember { mutableIntStateOf(1) }
     val animatedOffsetPx by animateFloatAsState(
         targetValue = rawDragOffsetPx,
-        animationSpec = spring(stiffness = 500f, dampingRatio = 0.8f),
+        animationSpec = spring(stiffness = 520f, dampingRatio = 0.82f),
         label = "transit_leg_swipe_offset",
     )
+
+    // Subtle horizontal bounce feedback when no earlier/later trip exists, plus reset drag offset
+    val noTripShakePx = remember { Animatable(0f) }
+    val shakeAmpPx = with(density) { 12.dp.toPx() }
+    LaunchedEffect(isShifting, shiftNotice) {
+        if (!isShifting && rawDragOffsetPx != 0f) {
+            rawDragOffsetPx = 0f
+        }
+        if (shiftNotice != null) {
+            val dir = if (shiftNotice.direction == LegShiftDirection.EARLIER) 1f else -1f
+            noTripShakePx.snapTo(0f)
+            noTripShakePx.animateTo(dir * shakeAmpPx, tween(70))
+            noTripShakePx.animateTo(-dir * shakeAmpPx * 0.65f, tween(80))
+            noTripShakePx.animateTo(dir * shakeAmpPx * 0.3f, tween(70))
+            noTripShakePx.animateTo(0f, tween(80))
+        }
+    }
+
+    fun triggerEarlier() {
+        lastShiftDirection = -1
+        onShiftEarlier()
+    }
+
+    fun triggerLater() {
+        lastShiftDirection = 1
+        onShiftLater()
+    }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -913,19 +955,39 @@ private fun TransitLegCard(
             }
         }
 
-        Box(modifier = Modifier.fillMaxWidth()) {
-            // Subtle directional peek background visible while dragging left or right
-            if (animatedOffsetPx != 0f) {
+        val tripKey = "${leg.tripId}_${leg.scheduledStartTimeSec}"
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clipToBounds(),
+        ) {
+            // Directional peek backdrop visible while dragging left or right
+            val dragFraction = (abs(animatedOffsetPx) / swipeThresholdPx).coerceIn(0f, 1f)
+            if (abs(animatedOffsetPx) > 1f) {
                 val pullingRightForEarlier = animatedOffsetPx > 0f
+                val thresholdReached = abs(animatedOffsetPx) >= swipeThresholdPx * 0.72f
+                val backdropColor = if (thresholdReached) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.primaryContainer
+                }
+                val backdropContentColor = if (thresholdReached) {
+                    MaterialTheme.colorScheme.onPrimary
+                } else {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                }
                 Surface(
-                    modifier = Modifier.matchParentSize(),
+                    modifier = Modifier
+                        .matchParentSize()
+                        .graphicsLayer { alpha = (0.35f + dragFraction * 0.65f).coerceIn(0f, 1f) },
                     shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
+                    color = backdropColor,
+                    contentColor = backdropContentColor,
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
+                            .padding(horizontal = 18.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = if (pullingRightForEarlier) {
                             Arrangement.Start
@@ -937,67 +999,116 @@ private fun TransitLegCard(
                             Icon(
                                 imageVector = Icons.Rounded.ChevronLeft,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                tint = backdropContentColor,
                             )
                             Spacer(Modifier.width(4.dp))
                             Text(
                                 text = stringResource(R.string.detail_leg_prev),
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                color = backdropContentColor,
                             )
                         } else {
                             Text(
                                 text = stringResource(R.string.detail_leg_next),
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                color = backdropContentColor,
                             )
                             Spacer(Modifier.width(4.dp))
                             Icon(
                                 imageVector = Icons.Rounded.ChevronRight,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                tint = backdropContentColor,
                             )
                         }
                     }
                 }
             }
 
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer { translationX = animatedOffsetPx }
-                    .pointerInput(leg.tripId, isShifting) {
-                        if (isShifting) return@pointerInput
-                        var cumulativeDrag = 0f
-                        detectHorizontalDragGestures(
-                            onDragStart = { cumulativeDrag = 0f },
-                            onHorizontalDrag = { change, dragAmount ->
-                                change.consume()
-                                cumulativeDrag += dragAmount
-                                rawDragOffsetPx = (cumulativeDrag * 0.55f).coerceIn(-maxVisualDragPx, maxVisualDragPx)
-                            },
-                            onDragCancel = {
-                                rawDragOffsetPx = 0f
-                                cumulativeDrag = 0f
-                            },
-                            onDragEnd = {
-                                val delta = cumulativeDrag
-                                rawDragOffsetPx = 0f
-                                cumulativeDrag = 0f
-                                when {
-                                    delta >= swipeThresholdPx -> onShiftEarlier()
-                                    delta <= -swipeThresholdPx -> onShiftLater()
-                                }
-                            },
-                        )
-                    },
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-            ) {
+            // Full directional slide-out / slide-in transition when trip changes via swipe or buttons
+            AnimatedContent(
+                targetState = leg,
+                contentKey = { "${it.tripId}_${it.scheduledStartTimeSec}" },
+                transitionSpec = {
+                    val slideSpec = tween<androidx.compose.ui.unit.IntOffset>(
+                        durationMillis = 300,
+                        easing = FastOutSlowInEasing,
+                    )
+                    val fadeInSpec = tween<Float>(durationMillis = 240)
+                    val fadeOutSpec = tween<Float>(durationMillis = 200)
+                    if (lastShiftDirection >= 0) {
+                        // Later trip: exiting card slides OUT to LEFT, entering card slides IN from RIGHT
+                        (slideInHorizontally(animationSpec = slideSpec) { width -> width } + fadeIn(fadeInSpec))
+                            .togetherWith(
+                                slideOutHorizontally(animationSpec = slideSpec) { width -> -width } + fadeOut(fadeOutSpec)
+                            )
+                    } else {
+                        // Earlier trip: exiting card slides OUT to RIGHT, entering card slides IN from LEFT
+                        (slideInHorizontally(animationSpec = slideSpec) { width -> -width } + fadeIn(fadeInSpec))
+                            .togetherWith(
+                                slideOutHorizontally(animationSpec = slideSpec) { width -> width } + fadeOut(fadeOutSpec)
+                            )
+                    }
+                },
+                label = "transit_leg_slide_transition",
+            ) { animatedLeg ->
+                val isCurrentCard = animatedLeg.tripId == leg.tripId &&
+                    animatedLeg.scheduledStartTimeSec == leg.scheduledStartTimeSec
+                val totalTranslationX = if (isCurrentCard) animatedOffsetPx + noTripShakePx.value else 0f
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            translationX = totalTranslationX
+                            alpha = if (isCurrentCard) {
+                                (1f - (abs(animatedOffsetPx) / (maxVisualDragPx * 3.5f))).coerceIn(0.82f, 1f)
+                            } else {
+                                1f
+                            }
+                        }
+                        .pointerInput(animatedLeg.tripId, animatedLeg.scheduledStartTimeSec, isShifting) {
+                            if (isShifting) return@pointerInput
+                            var cumulativeDrag = 0f
+                            var thresholdHapticFired = false
+                            detectHorizontalDragGestures(
+                                onDragStart = {
+                                    cumulativeDrag = 0f
+                                    thresholdHapticFired = false
+                                },
+                                onHorizontalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    cumulativeDrag += dragAmount
+                                    rawDragOffsetPx = (cumulativeDrag * 0.75f).coerceIn(-maxVisualDragPx, maxVisualDragPx)
+                                    if (!thresholdHapticFired && abs(cumulativeDrag) >= swipeThresholdPx) {
+                                        thresholdHapticFired = true
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    } else if (thresholdHapticFired && abs(cumulativeDrag) < swipeThresholdPx * 0.75f) {
+                                        thresholdHapticFired = false
+                                    }
+                                },
+                                onDragCancel = {
+                                    rawDragOffsetPx = 0f
+                                    cumulativeDrag = 0f
+                                    thresholdHapticFired = false
+                                },
+                                onDragEnd = {
+                                    val delta = cumulativeDrag
+                                    cumulativeDrag = 0f
+                                    thresholdHapticFired = false
+                                    when {
+                                        delta >= swipeThresholdPx -> triggerEarlier()
+                                        delta <= -swipeThresholdPx -> triggerLater()
+                                        else -> rawDragOffsetPx = 0f
+                                    }
+                                },
+                            )
+                        },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1010,31 +1121,31 @@ private fun TransitLegCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 LineBadge(
-                    routeShortName = leg.routeShortName,
-                    routeType = leg.routeType,
-                    routeColorHex = leg.routeColor,
-                    routeTextColorHex = leg.routeTextColor,
+                    routeShortName = animatedLeg.routeShortName,
+                    routeType = animatedLeg.routeType,
+                    routeColorHex = animatedLeg.routeColor,
+                    routeTextColorHex = animatedLeg.routeTextColor,
                     showModeIcon = true,
                 )
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(text = leg.headsign, style = MaterialTheme.typography.titleMedium)
+                    Text(text = animatedLeg.headsign, style = MaterialTheme.typography.titleMedium)
                     VehicleAttributeRow(
-                        wheelchairAccessible = leg.wheelchairAccessible,
-                        bikesAllowed = leg.bikesAllowed,
+                        wheelchairAccessible = animatedLeg.wheelchairAccessible,
+                        bikesAllowed = animatedLeg.bikesAllowed,
                     )
                 }
                 DelayBadge(
-                    delaySeconds = leg.delaySeconds,
-                    isRealtime = leg.realtimeStatus == RealtimeTripStatus.LIVE,
+                    delaySeconds = animatedLeg.delaySeconds,
+                    isRealtime = animatedLeg.realtimeStatus == RealtimeTripStatus.LIVE,
                 )
             }
 
             // Live Vehicle Current Stop Banner
-            if (liveVehicleStop != null) {
+            if (isCurrentCard && liveVehicleStop != null) {
                 LiveVehicleCurrentStopPill(info = liveVehicleStop)
             }
 
-            if (leg.realtimeStatus == RealtimeTripStatus.CANCELED) {
+            if (animatedLeg.realtimeStatus == RealtimeTripStatus.CANCELED) {
                 val canceledColor = ContrastUtils.errorForeground(MaterialTheme.colorScheme.surface)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1052,28 +1163,28 @@ private fun TransitLegCard(
 
             // Boarding stop + 1-tap external maps navigation
             StopEndpointRow(
-                timeText = GtfsTime.formatToDisplayTime(leg.startTimeSec),
-                stopName = leg.fromStopName,
-                platformCode = leg.fromPlatformCode,
-                onNavigateClick = if (leg.fromLat > 1.0 && leg.fromLon > 1.0) {
-                    { onNavigateToStop(leg.fromLat, leg.fromLon, leg.fromStopName) }
+                timeText = GtfsTime.formatToDisplayTime(animatedLeg.startTimeSec),
+                stopName = animatedLeg.fromStopName,
+                platformCode = animatedLeg.fromPlatformCode,
+                onNavigateClick = if (animatedLeg.fromLat > 1.0 && animatedLeg.fromLon > 1.0) {
+                    { onNavigateToStop(animatedLeg.fromLat, animatedLeg.fromLon, animatedLeg.fromStopName) }
                 } else {
                     null
                 },
             )
 
             // Micro-orientation platform compass for boarding / transfer stop
-            if (showBoardingCompass && leg.fromLat > 1.0 && leg.fromLon > 1.0) {
+            if (isCurrentCard && showBoardingCompass && animatedLeg.fromLat > 1.0 && animatedLeg.fromLon > 1.0) {
                 PlatformCompassCard(
-                    stopName = leg.fromStopName,
-                    platformCode = leg.fromPlatformCode,
-                    targetLat = leg.fromLat,
-                    targetLon = leg.fromLon,
+                    stopName = animatedLeg.fromStopName,
+                    platformCode = animatedLeg.fromPlatformCode,
+                    targetLat = animatedLeg.fromLat,
+                    targetLon = animatedLeg.fromLon,
                 )
             }
 
             // Expandable intermediate stops (48dp accessible touch target)
-            if (leg.intermediateStops.isNotEmpty()) {
+            if (animatedLeg.intermediateStops.isNotEmpty()) {
                 val expandState = stringResource(
                     if (expanded) dev.spojka.transit.core.ui.R.string.alerts_collapse
                     else dev.spojka.transit.core.ui.R.string.alerts_expand
@@ -1096,7 +1207,7 @@ private fun TransitLegCard(
                         tint = MaterialTheme.colorScheme.primary,
                     )
                     Text(
-                        text = stringResource(R.string.detail_intermediate_stops, leg.intermediateStops.size),
+                        text = stringResource(R.string.detail_intermediate_stops, animatedLeg.intermediateStops.size),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -1106,7 +1217,7 @@ private fun TransitLegCard(
                         modifier = Modifier.padding(start = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        leg.intermediateStops.forEach { mid ->
+                        animatedLeg.intermediateStops.forEach { mid ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1132,11 +1243,11 @@ private fun TransitLegCard(
 
             // Alighting / transfer stop + 1-tap external maps navigation
             StopEndpointRow(
-                timeText = GtfsTime.formatToDisplayTime(leg.endTimeSec),
-                stopName = leg.toStopName,
-                platformCode = leg.toPlatformCode,
-                onNavigateClick = if (leg.toLat > 1.0 && leg.toLon > 1.0) {
-                    { onNavigateToStop(leg.toLat, leg.toLon, leg.toStopName) }
+                timeText = GtfsTime.formatToDisplayTime(animatedLeg.endTimeSec),
+                stopName = animatedLeg.toStopName,
+                platformCode = animatedLeg.toPlatformCode,
+                onNavigateClick = if (animatedLeg.toLat > 1.0 && animatedLeg.toLon > 1.0) {
+                    { onNavigateToStop(animatedLeg.toLat, animatedLeg.toLon, animatedLeg.toStopName) }
                 } else {
                     null
                 },
@@ -1157,7 +1268,7 @@ private fun TransitLegCard(
                         .clickable(
                             enabled = !isShifting,
                             role = Role.Button,
-                            onClick = onShiftEarlier,
+                            onClick = ::triggerEarlier,
                         )
                         .padding(horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1234,7 +1345,7 @@ private fun TransitLegCard(
                         .clickable(
                             enabled = !isShifting,
                             role = Role.Button,
-                            onClick = onShiftLater,
+                            onClick = ::triggerLater,
                         )
                         .padding(horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1253,6 +1364,7 @@ private fun TransitLegCard(
                     )
                 }
             }
+                }
                 }
             }
         }

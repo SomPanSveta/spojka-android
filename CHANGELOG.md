@@ -5,6 +5,13 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.1] - 2026-12-30
+
+### Improved
+- **Directional Slide-Out / Slide-In Swipe Animation on Transfer Legs (`ConnectionDetailScreen`):**
+  - Wrapped `TransitLegCard` in directional `AnimatedContent` keyed on `(tripId, scheduledStartTimeSec)` so switching to a later departure smoothly slides the old bus/tram card out to the left while the new card slides in from the right (and vice versa for earlier departures), working identically for both horizontal swipe gestures and tapping `‹ Skorší` / `Neskorší ›`.
+  - Added deeper responsive finger tracking (`128dp`), high-contrast threshold backdrop highlight, tactile haptic tick upon crossing the swipe threshold, and a subtle horizontal bounce-back shake when no earlier/later departure exists.
+
 ## [0.8.0] - 2026-12-30
 
 ### Added

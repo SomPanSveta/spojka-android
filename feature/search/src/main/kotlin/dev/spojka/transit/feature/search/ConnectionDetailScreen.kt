@@ -3,7 +3,6 @@ package dev.spojka.transit.feature.search
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.provider.CalendarContract
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,7 +24,6 @@ import androidx.compose.material.icons.automirrored.rounded.Accessible
 import androidx.compose.material.icons.automirrored.rounded.AltRoute
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
-import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Directions
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -174,9 +172,6 @@ fun ConnectionDetailScreen(
                 }
                 IconButton(onClick = { shareItinerary(context, itinerary, summaryLocale) }) {
                     Icon(Icons.Rounded.Share, contentDescription = stringResource(R.string.detail_share))
-                }
-                IconButton(onClick = { addItineraryToCalendar(context, itinerary, serviceDate, summaryLocale) }) {
-                    Icon(Icons.Rounded.CalendarMonth, contentDescription = stringResource(R.string.detail_add_calendar))
                 }
             }
         }
@@ -458,31 +453,15 @@ fun ConnectionDetailScreen(
                 ) {
                     OutlinedButton(
                         onClick = { shareItinerary(context, itinerary, summaryLocale) },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp),
                     ) {
                         Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(
                             text = stringResource(R.string.detail_share),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    FilledTonalButton(
-                        onClick = { addItineraryToCalendar(context, itinerary, serviceDate, summaryLocale) },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp),
-                    ) {
-                        Icon(Icons.Rounded.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.detail_add_calendar),
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis,
@@ -848,23 +827,4 @@ private fun shareItinerary(context: Context, itinerary: Itinerary, locale: Summa
         putExtra(Intent.EXTRA_TEXT, text)
     }
     context.startActivity(Intent.createChooser(intent, null))
-}
-
-private fun addItineraryToCalendar(
-    context: Context,
-    itinerary: Itinerary,
-    serviceDate: LocalDate,
-    locale: SummaryLocale,
-) {
-    val spec = ItineraryTextFormatter.toCalendarEventSpec(itinerary, serviceDate, locale)
-    val intent = Intent(Intent.ACTION_INSERT).apply {
-        data = CalendarContract.Events.CONTENT_URI
-        putExtra(CalendarContract.Events.TITLE, spec.title)
-        putExtra(CalendarContract.Events.DESCRIPTION, spec.description)
-        spec.location?.let { putExtra(CalendarContract.Events.EVENT_LOCATION, it) }
-        putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, spec.startEpochMillis)
-        putExtra(CalendarContract.EXTRA_EVENT_END_TIME, spec.endEpochMillis)
-        putExtra(CalendarContract.Events.EVENT_TIMEZONE, spec.timezone)
-    }
-    runCatching { context.startActivity(intent) }
 }

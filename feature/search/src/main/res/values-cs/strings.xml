@@ -106,7 +106,6 @@
     <string name="reminder_notif_body">Za %1$d min odjíždí linka %2$s ze zastávky %3$s</string>
     <string name="detail_navigate_stop_cd">Navigovat na zastávku v mapách</string>
     <string name="detail_share">Sdílet</string>
-    <string name="detail_add_calendar">Přidat do kalendáře</string>
     <string name="detail_sms_ticket">SMS jízdenka</string>
     <string name="sms_ticket_sheet_title">SMS jízdenka</string>
     <string name="sms_ticket_sheet_subtitle">Vyberte si tarif — otevře se vaše SMS aplikace s předvyplněným kódem.</string>

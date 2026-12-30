@@ -5,6 +5,11 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.3] - 2026-12-30
+
+### Removed
+- **Cleaner Connection Detail (`ConnectionDetailScreen`):** Removed the redundant **Pridať do kalendára / Přidat do kalendáře** action from both the top bar and bottom action row so the detail screen stays focused on departure reminders, SMS tickets, live tracking, and sharing.
+
 ## [0.11.2] - 2026-12-30
 
 ### Fixed

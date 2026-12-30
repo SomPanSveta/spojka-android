@@ -5,6 +5,13 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.4] - 2026-12-30
+
+### Fixed & Improved
+- **Zero-Flicker Vehicle Bottom Sheet (`TransitMapScreen`):** Added stable `contentKey` (`stopId` / `vehicleId` / `stationId`) to the map bottom sheet `AnimatedContent` so loading completion and 6-second live vehicle polls update smoothly in place without crossfade-flickering or resetting scroll position.
+- **Auto-Scrolled Stop Timeline to Current Vehicle Position (`MapBottomSheets`, `MapViewModel`):** `VehicleDetailBottomSheet` now automatically scrolls directly to the vehicle's current/next stop (with 1 preceding stop for context and a highlighted active stop card), resolves KORDIS zero-padded `lastStopId`/`nextStopId` (`U01664Z01` ↔ `U1664Z1`), and keeps stop progression live on every 6-second poll.
+- **Upper-Half Centered Live Vehicle Follow Mode (`MapLibreHost`, `TransitMapScreen`):** Clicking any vehicle on the map now measures the real top toolbar & bottom sheet heights, centers the vehicle right in the middle of the visible upper map half via MapLibre camera padding (`CameraPosition.Builder.padding` / `newLatLngPadding`), and continuously moves the map at 60 FPS so the bus stays centered as it travels.
+
 ## [0.8.3] - 2026-12-30
 
 ### Improved

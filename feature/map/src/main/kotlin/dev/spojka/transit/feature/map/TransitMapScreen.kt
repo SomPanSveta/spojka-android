@@ -66,6 +66,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -74,6 +75,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -231,6 +233,15 @@ fun TransitMapScreen(
         )
     }
 
+    val hasBottomSheet = uiState.selectedStop != null ||
+        uiState.selectedVehicle != null ||
+        uiState.selectedBikeshareStation != null
+    var topOverlayHeightPx by remember { mutableIntStateOf(0) }
+    var bottomSheetHeightPx by remember { mutableIntStateOf(0) }
+    LaunchedEffect(hasBottomSheet) {
+        if (!hasBottomSheet) bottomSheetHeightPx = 0
+    }
+
     Box(modifier = modifier.fillMaxSize()) {
         // 1. Fullscreen MapLibre Native Canvas
         MapLibreTransitHost(
@@ -246,9 +257,12 @@ fun TransitMapScreen(
             userLocation = uiState.userLocation,
             showBikeshareLayer = uiState.showBikeshareLayer,
             bikeshareStations = uiState.bikeshareStations,
+            followSelectedVehicle = uiState.selectedVehicle != null,
+            topCameraPaddingPx = topOverlayHeightPx,
+            bottomCameraPaddingPx = if (hasBottomSheet) bottomSheetHeightPx else 0,
             onViewportChanged = viewModel::onViewportChanged,
             onStopClick = { stopId -> viewModel.onStopClicked(stopId) },
-            onVehicleClick = { vehicleId -> viewModel.onVehicleClicked(vehicleId) },
+            onVehicleClick = { vehicleId -> viewModel.onVehicleClicked(vehicleId, focusCamera = true) },
             onBikeshareStationClick = { stationId -> viewModel.onBikeshareStationClicked(stationId) },
             onMapCoordinateClick = viewModel::onMapCoordinateClicked,
             modifier = Modifier.fillMaxSize(),
@@ -260,7 +274,8 @@ fun TransitMapScreen(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .padding(top = 4.dp),
+                .padding(top = 4.dp)
+                .onGloballyPositioned { coords -> topOverlayHeightPx = coords.size.height },
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             MapFilterChipStrip(
@@ -283,9 +298,6 @@ fun TransitMapScreen(
         }
 
         // 3. Floating Action Controls (Clear Polyline, Switch Region, Recenter GPS)
-        val hasBottomSheet = uiState.selectedStop != null ||
-            uiState.selectedVehicle != null ||
-            uiState.selectedBikeshareStation != null
         Column(
             modifier = Modifier
                 .align(if (hasBottomSheet) Alignment.CenterEnd else Alignment.BottomEnd)
@@ -361,7 +373,11 @@ fun TransitMapScreen(
             visible = hasBottomSheet,
             enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
             exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .onGloballyPositioned { coords ->
+                    if (hasBottomSheet) bottomSheetHeightPx = coords.size.height
+                },
         ) {
             AnimatedContent(
                 targetState = Triple(
@@ -369,6 +385,14 @@ fun TransitMapScreen(
                     uiState.selectedVehicle,
                     uiState.selectedBikeshareStation,
                 ),
+                contentKey = { (stop, vehicle, bike) ->
+                    when {
+                        stop != null -> "stop_${stop.stop.stopId}"
+                        vehicle != null -> "vehicle_${vehicle.vehicle.vehicleId}"
+                        bike != null -> "bike_${bike.stationId}"
+                        else -> "none"
+                    }
+                },
                 label = "map_bottom_sheet_content",
             ) { (selectedStop, selectedVehicle, selectedBikeshare) ->
                 when {

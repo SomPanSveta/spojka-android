@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,6 +54,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -560,11 +562,31 @@ fun VehicleDetailBottomSheet(
                     )
                 }
                 else -> {
+                    val listState = rememberLazyListState()
+                    val nextStopIndex = remember(detail.stops) {
+                        detail.stops.indexOfFirst { it.isNextStop }.coerceAtLeast(0)
+                    }
+                    var didInitialScroll by remember(vehicle.vehicleId) { mutableStateOf(false) }
+
+                    LaunchedEffect(vehicle.vehicleId, detail.stops.size, nextStopIndex) {
+                        if (detail.stops.isNotEmpty()) {
+                            // Keep 1 just-passed stop visible above the current/next stop for orientation
+                            val targetIndex = (nextStopIndex - 1).coerceAtLeast(0)
+                            if (!didInitialScroll) {
+                                listState.scrollToItem(targetIndex)
+                                didInitialScroll = true
+                            } else {
+                                listState.animateScrollToItem(targetIndex)
+                            }
+                        }
+                    }
+
                     LazyColumn(
+                        state = listState,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 240.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                            .heightIn(max = 220.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         items(
                             items = detail.stops,
@@ -590,13 +612,22 @@ private fun VehicleTimelineRow(
     lineColor: Color,
     hasDelay: Boolean,
 ) {
-    val rowAlpha = if (stopEta.isPassed) 0.45f else 1.0f
-
-    Row(
-        modifier = Modifier
+    val rowAlpha = if (stopEta.isPassed) 0.48f else 1.0f
+    val rowModifier = if (stopEta.isNextStop) {
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.50f))
+            .padding(horizontal = 8.dp, vertical = 7.dp)
+    } else {
+        Modifier
             .fillMaxWidth()
             .alpha(rowAlpha)
-            .padding(vertical = 5.dp),
+            .padding(horizontal = 8.dp, vertical = 5.dp)
+    }
+
+    Row(
+        modifier = rowModifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {

@@ -44,6 +44,7 @@ class MapViewModel(
     private var favoriteRouteShortNames: Set<String> = emptySet()
     private var pendingTrackTripId: String? = null
     private var externalHighlightPolyline: List<GeoPoint> = emptyList()
+    private var selectedVehicleTimeline: List<TripTimelineStop> = emptyList()
     private var hasExplicitRegionOverride: Boolean = false
 
     private var pollingJob: Job? = null
@@ -452,6 +453,7 @@ class MapViewModel(
                 serviceDate = serviceDate,
                 nowSec = nowSec,
             )
+            selectedVehicleTimeline = context.timelineStops
             val stopEtas = buildVehicleStopEtas(
                 timeline = context.timelineStops,
                 vehicle = vehicle,
@@ -558,6 +560,7 @@ class MapViewModel(
     fun onDismissBottomSheet() {
         stopSelectionJob?.cancel()
         vehicleSelectionJob?.cancel()
+        selectedVehicleTimeline = emptyList()
         _uiState.update { state ->
             state.copy(
                 selectedStop = null,
@@ -728,11 +731,20 @@ class MapViewModel(
                         favoriteRouteShortNames = favoriteRouteShortNames,
                         favoriteStopIds = state.favoriteStopIds,
                     )
+                    val (_, refreshedNowSec) = currentServiceDateTime(regionId)
                     val updatedSelectedVehicle = state.selectedVehicle?.let { sel ->
                         val refreshed = validVehicles.firstOrNull { it.vehicleId == sel.vehicle.vehicleId }
-                        if (refreshed != null) sel.copy(vehicle = refreshed) else sel
+                        if (refreshed != null) {
+                            val updatedStops = if (selectedVehicleTimeline.isNotEmpty()) {
+                                buildVehicleStopEtas(selectedVehicleTimeline, refreshed, refreshedNowSec)
+                            } else {
+                                sel.stops
+                            }
+                            sel.copy(vehicle = refreshed, stops = updatedStops)
+                        } else {
+                            sel
+                        }
                     }
-                    val (_, refreshedNowSec) = currentServiceDateTime(regionId)
                     val updatedSelectedStop = state.selectedStop?.let { sel ->
                         if (sel.isLoading || sel.departures.isEmpty()) {
                             sel
@@ -911,6 +923,18 @@ class MapViewModel(
             }
         }
 
+        internal fun normalizeStopId(raw: String?): String {
+            if (raw.isNullOrBlank()) return ""
+            val trimmed = raw.trim().uppercase(Locale.ROOT)
+            // Normalize KORDIS zero-padded stop IDs: U01664Z01 -> U1664Z1
+            val match = Regex("^U0*(\\d+)Z0*(\\d+)$").matchEntire(trimmed)
+            return if (match != null) {
+                "U${match.groupValues[1]}Z${match.groupValues[2]}"
+            } else {
+                trimmed
+            }
+        }
+
         internal fun buildVehicleStopEtas(
             timeline: List<TripTimelineStop>,
             vehicle: VehiclePosition,
@@ -932,9 +956,24 @@ class MapViewModel(
                 nowSec
             }
 
+            val normNextStopId = normalizeStopId(vehicle.nextStopId)
+            val normLastStopId = normalizeStopId(vehicle.lastStopId)
+
             var nextStopIdx = timeline.indexOfFirst { stop ->
-                (!vehicle.nextStopId.isNullOrBlank() && stop.stopId == vehicle.nextStopId) ||
+                (normNextStopId.isNotEmpty() && normalizeStopId(stop.stopId) == normNextStopId) ||
                     (!vehicle.nextStopName.isNullOrBlank() && stop.stopName.equals(vehicle.nextStopName, ignoreCase = true))
+            }
+            if (nextStopIdx < 0 && normLastStopId.isNotEmpty()) {
+                val lastIdx = timeline.indexOfFirst { stop ->
+                    normalizeStopId(stop.stopId) == normLastStopId
+                }
+                if (lastIdx >= 0) {
+                    nextStopIdx = if (vehicle.isAtStop) {
+                        lastIdx
+                    } else {
+                        (lastIdx + 1).coerceAtMost(timeline.lastIndex)
+                    }
+                }
             }
             if (nextStopIdx < 0) {
                 nextStopIdx = timeline.indexOfFirst { stop ->

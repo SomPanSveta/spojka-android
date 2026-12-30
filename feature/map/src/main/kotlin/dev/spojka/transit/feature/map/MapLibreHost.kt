@@ -104,6 +104,9 @@ fun MapLibreTransitHost(
     userLocation: GeoPoint?,
     showBikeshareLayer: Boolean = false,
     bikeshareStations: List<BikeshareStation> = emptyList(),
+    followSelectedVehicle: Boolean = false,
+    topCameraPaddingPx: Int = 0,
+    bottomCameraPaddingPx: Int = 0,
     onViewportChanged: (BoundingBox, Double) -> Unit,
     onStopClick: (String) -> Unit,
     onVehicleClick: (String) -> Unit,
@@ -197,7 +200,7 @@ fun MapLibreTransitHost(
         }
     }
 
-    // Camera target one-shot updates
+    // Camera target one-shot updates (respecting top toolbar & bottom sheet padding)
     LaunchedEffect(mapLibreMap, cameraTarget?.requestId) {
         val map = mapLibreMap ?: return@LaunchedEffect
         val target = cameraTarget ?: return@LaunchedEffect
@@ -207,12 +210,38 @@ fun MapLibreTransitHost(
         val position = CameraPosition.Builder()
             .target(LatLng(target.lat, target.lon))
             .zoom(target.zoom)
+            .padding(0.0, topCameraPaddingPx.toDouble(), 0.0, bottomCameraPaddingPx.toDouble())
             .build()
         val update = CameraUpdateFactory.newCameraPosition(position)
         if (target.animate) {
             map.animateCamera(update, 550)
         } else {
             map.moveCamera(update)
+        }
+    }
+
+    // Keep the selected vehicle centered in the visible upper half when the bottom sheet opens/resizes or closes
+    LaunchedEffect(mapLibreMap, followSelectedVehicle, selectedVehicleId, topCameraPaddingPx, bottomCameraPaddingPx) {
+        val map = mapLibreMap ?: return@LaunchedEffect
+        val topPad = topCameraPaddingPx.toDouble()
+        val bottomPad = bottomCameraPaddingPx.toDouble()
+        if (followSelectedVehicle && selectedVehicleId != null) {
+            val tracked = motionAnimator.sampleAt(System.currentTimeMillis())
+                .firstOrNull { it.vehicle.vehicleId == selectedVehicleId }
+                ?: vehicles.firstOrNull { it.vehicleId == selectedVehicleId }?.let {
+                    AnimatedVehiclePosition(it, it.lat, it.lon, it.bearing)
+                }
+            if (tracked != null && MapGeoJsonBuilder.isValidCoordinate(tracked.lat, tracked.lon)) {
+                val targetZoom = maxOf(map.cameraPosition.zoom, 15.2)
+                val pos = CameraPosition.Builder()
+                    .target(LatLng(tracked.lat, tracked.lon))
+                    .zoom(targetZoom)
+                    .padding(0.0, topPad, 0.0, bottomPad)
+                    .build()
+                map.animateCamera(CameraUpdateFactory.newCameraPosition(pos), 420)
+            }
+        } else {
+            map.animateCamera(CameraUpdateFactory.paddingTo(0.0, topPad, 0.0, bottomPad), 300)
         }
     }
 
@@ -312,10 +341,31 @@ fun MapLibreTransitHost(
         pollGeneration++
     }
 
-    // Vsync-driven 60 FPS glide loop while any vehicle is interpolating between polls
-    LaunchedEffect(loadedStyle, pollGeneration, selectedVehicleId) {
+    // Vsync-driven 60 FPS glide loop while any vehicle is interpolating between polls.
+    // When following a selected vehicle, smoothly keeps the vehicle centered in the visible upper map half.
+    LaunchedEffect(loadedStyle, mapLibreMap, pollGeneration, selectedVehicleId, followSelectedVehicle, topCameraPaddingPx, bottomCameraPaddingPx) {
         val style = loadedStyle ?: return@LaunchedEffect
         val source = style.getSourceAs<GeoJsonSource>(MapLayerIds.VEHICLES_SOURCE) ?: return@LaunchedEffect
+        val map = mapLibreMap
+        val topPad = topCameraPaddingPx.toDouble()
+        val bottomPad = bottomCameraPaddingPx.toDouble()
+
+        // If following a stationary or freshly polled vehicle, ensure camera stays locked on its latest position
+        if (followSelectedVehicle && selectedVehicleId != null && map != null) {
+            val current = motionAnimator.sampleAt(System.currentTimeMillis())
+                .firstOrNull { it.vehicle.vehicleId == selectedVehicleId }
+            if (current != null && MapGeoJsonBuilder.isValidCoordinate(current.lat, current.lon)) {
+                map.moveCamera(
+                    CameraUpdateFactory.newLatLngPadding(
+                        LatLng(current.lat, current.lon),
+                        0.0,
+                        topPad,
+                        0.0,
+                        bottomPad,
+                    )
+                )
+            }
+        }
 
         while (motionAnimator.hasActiveTransitions(System.currentTimeMillis())) {
             withFrameMillis {
@@ -327,6 +377,20 @@ fun MapLibreTransitHost(
                         selectedVehicleId = selectedVehicleId,
                     )
                 )
+                if (followSelectedVehicle && selectedVehicleId != null && map != null) {
+                    val tracked = interpolated.firstOrNull { it.vehicle.vehicleId == selectedVehicleId }
+                    if (tracked != null && MapGeoJsonBuilder.isValidCoordinate(tracked.lat, tracked.lon)) {
+                        map.moveCamera(
+                            CameraUpdateFactory.newLatLngPadding(
+                                LatLng(tracked.lat, tracked.lon),
+                                0.0,
+                                topPad,
+                                0.0,
+                                bottomPad,
+                            )
+                        )
+                    }
+                }
             }
         }
     }

@@ -1,7 +1,7 @@
 # Spoj — Architecture & Verified Public Transit Data Sources
 
 > **Status:** Phase 0 Verified (2026-12-30)  
-> **App Name:** Spoj (`dev.spoj.transit`)  
+> **App Name:** Spoj (`dev.spojka.transit`)  
 > **Target Launch Regions:** Brno & South Moravia (`cz_brno_jmk`), Trenčín & Trenčín Region (`sk_trencin_tsk`)  
 > **Phase 2 Expansion:** National CZ (CIS JŘ / PID / ČD) & National SK (ŽSR / IDS BK / Regional SAD & ARRIVA)
 
@@ -324,10 +324,10 @@ CREATE INDEX idx_transfers_from      ON transfers(from_stop_id);
 
 ---
 
-## 4. Multi-Module Android Architecture (`spoj-android`)
+## 4. Multi-Module Android Architecture (`spojka-android`)
 
 ```text
-spoj-android/
+spojka-android/
 ├── app/                   # Application class, DI bootstrap, Navigation, MainActivity, Theme
 ├── core/
 │   ├── model/             # Pure Kotlin domain models (Region, Stop, Route, Departure, TripLeg, VehiclePosition, ServiceAlert)

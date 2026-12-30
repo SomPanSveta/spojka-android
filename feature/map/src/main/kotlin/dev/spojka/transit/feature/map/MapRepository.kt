@@ -1,0 +1,322 @@
+package dev.spojka.transit.feature.map
+
+import dev.spojka.transit.core.database.meta.FavoriteStopDao
+import dev.spojka.transit.core.database.meta.FavoriteStopEntity
+import dev.spojka.transit.core.database.meta.InstalledRegionDao
+import dev.spojka.transit.core.database.meta.UserPreferencesDao
+import dev.spojka.transit.core.database.region.RegionDatabaseManager
+import dev.spojka.transit.core.database.region.TripTimelineStop
+import dev.spojka.transit.core.model.BoundingBox
+import dev.spojka.transit.core.model.Departure
+import dev.spojka.transit.core.model.ServiceAlert
+import dev.spojka.transit.core.model.Stop
+import dev.spojka.transit.core.model.VehiclePosition
+import dev.spojka.transit.data.realtime.RealtimeRegistry
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import java.time.LocalDate
+
+data class VehicleRouteContext(
+    val polyline: List<GeoPoint>,
+    val timelineStops: List<TripTimelineStop>,
+    val routeColorHex: String? = null,
+)
+
+/**
+ * Abstraction over region GTFS SQLite queries, Room favorites/region preferences, and
+ * realtime vehicle/alert providers so [MapViewModel] stays cleanly testable on pure JVM.
+ */
+interface MapDataRepository {
+    fun observeActiveRegionId(): Flow<String?>
+    fun observeInstalledRegionIds(): Flow<Set<String>>
+    fun observeFavoriteStopIds(regionId: String): Flow<Set<String>>
+
+    suspend fun setActiveRegion(regionId: String)
+
+    suspend fun getStopsInBounds(
+        regionId: String,
+        bbox: BoundingBox,
+        limit: Int = 500,
+    ): List<Stop>
+
+    suspend fun getStopById(regionId: String, stopId: String): Stop?
+
+    suspend fun findNearestStop(
+        regionId: String,
+        lat: Double,
+        lon: Double,
+        radiusMeters: Double,
+    ): Stop? = null
+
+    suspend fun getStopPlatforms(regionId: String, stop: Stop): List<Stop>
+
+    suspend fun getStopDepartures(
+        regionId: String,
+        stopIds: Collection<String>,
+        serviceDate: LocalDate,
+        nowSec: Int,
+        limit: Int = 15,
+    ): List<Departure>
+
+    suspend fun getFavoriteRouteShortNames(
+        regionId: String,
+        favoriteStopIds: Set<String>,
+        serviceDate: LocalDate,
+        nowSec: Int,
+    ): Set<String>
+
+    suspend fun getVehicles(
+        regionId: String,
+        bbox: BoundingBox? = null,
+        routeShortNames: Set<String>? = null,
+    ): Result<List<VehiclePosition>>
+
+    suspend fun getAlerts(regionId: String): List<ServiceAlert>
+
+    /**
+     * Resolves a clicked vehicle's full route polyline and stop timeline:
+     * 1. Attempts `RegionDao.getShapePoints(shapeId)` when `shapes.txt` has geometry (e.g. Trenčín).
+     * 2. Falls back cleanly to straight-line stop-sequence coordinates when `shapes.txt` is empty
+     *    (e.g. Brno IDS JMK) or when a live feed's trip/course ID does not map directly to a shape.
+     */
+    suspend fun getVehicleRouteContext(
+        regionId: String,
+        vehicle: VehiclePosition,
+        serviceDate: LocalDate,
+        nowSec: Int,
+    ): VehicleRouteContext
+
+    suspend fun toggleFavoriteStop(
+        regionId: String,
+        stop: Stop,
+        currentlyFavorite: Boolean,
+    )
+}
+
+class DefaultMapDataRepository(
+    private val regionDatabaseManager: RegionDatabaseManager,
+    private val realtimeRegistry: RealtimeRegistry,
+    private val favoriteStopDao: FavoriteStopDao,
+    private val installedRegionDao: InstalledRegionDao,
+    private val userPreferencesDao: UserPreferencesDao,
+) : MapDataRepository {
+
+    override fun observeActiveRegionId(): Flow<String?> =
+        userPreferencesDao.observe().map { it?.activeRegionId }
+
+    override fun observeInstalledRegionIds(): Flow<Set<String>> =
+        installedRegionDao.observeAll().map { list -> list.map { it.regionId }.toSet() }
+
+    override fun observeFavoriteStopIds(regionId: String): Flow<Set<String>> =
+        favoriteStopDao.observeByRegion(regionId).map { list -> list.map { it.stopId }.toSet() }
+
+    override suspend fun setActiveRegion(regionId: String) {
+        userPreferencesDao.updateActiveRegion(regionId)
+        installedRegionDao.setActiveRegion(regionId)
+    }
+
+    override suspend fun getStopsInBounds(
+        regionId: String,
+        bbox: BoundingBox,
+        limit: Int,
+    ): List<Stop> {
+        return regionDatabaseManager.withRegionDao(regionId) { dao ->
+            dao.getStopsInBounds(
+                minLat = bbox.minLat,
+                maxLat = bbox.maxLat,
+                minLon = bbox.minLon,
+                maxLon = bbox.maxLon,
+                limit = limit,
+            )
+        }.orEmpty()
+    }
+
+    override suspend fun getStopById(regionId: String, stopId: String): Stop? =
+        regionDatabaseManager.withRegionDao(regionId) { dao ->
+            dao.getStopById(stopId)
+        }
+
+    override suspend fun findNearestStop(
+        regionId: String,
+        lat: Double,
+        lon: Double,
+        radiusMeters: Double,
+    ): Stop? = regionDatabaseManager.withRegionDao(regionId) { dao ->
+        dao.getNearbyStops(lat, lon, radiusMeters, limit = 1).firstOrNull()?.stop
+    }
+
+    override suspend fun getStopPlatforms(regionId: String, stop: Stop): List<Stop> {
+        return regionDatabaseManager.withRegionDao(regionId) { dao ->
+            val parentId = when {
+                stop.locationType == 1 -> stop.stopId
+                !stop.parentStation.isNullOrBlank() -> stop.parentStation
+                else -> null
+            }
+            if (parentId != null) {
+                val children = dao.getChildStops(parentId)
+                if (children.isNotEmpty()) children else listOf(stop)
+            } else {
+                listOf(stop)
+            }
+        } ?: listOf(stop)
+    }
+
+    override suspend fun getStopDepartures(
+        regionId: String,
+        stopIds: Collection<String>,
+        serviceDate: LocalDate,
+        nowSec: Int,
+        limit: Int,
+    ): List<Departure> {
+        return regionDatabaseManager.withRegionDao(regionId) { dao ->
+            dao.getDepartures(
+                stopIds = stopIds,
+                serviceDate = serviceDate,
+                fromSec = nowSec,
+                limit = limit,
+            )
+        }.orEmpty()
+    }
+
+    override suspend fun getFavoriteRouteShortNames(
+        regionId: String,
+        favoriteStopIds: Set<String>,
+        serviceDate: LocalDate,
+        nowSec: Int,
+    ): Set<String> {
+        if (favoriteStopIds.isEmpty()) return emptySet()
+        return regionDatabaseManager.withRegionDao(regionId) { dao ->
+            dao.getDepartures(
+                stopIds = favoriteStopIds,
+                serviceDate = serviceDate,
+                fromSec = nowSec,
+                limit = 80,
+            ).map { it.routeShortName }.toSet()
+        }.orEmpty()
+    }
+
+    override suspend fun getVehicles(
+        regionId: String,
+        bbox: BoundingBox?,
+        routeShortNames: Set<String>?,
+    ): Result<List<VehiclePosition>> =
+        realtimeRegistry.getVehicles(
+            regionId = regionId,
+            bbox = bbox,
+            routeShortNames = routeShortNames,
+            allowEstimatedFallback = true,
+        )
+
+    override suspend fun getAlerts(regionId: String): List<ServiceAlert> =
+        realtimeRegistry.getAlerts(regionId).getOrDefault(emptyList())
+
+    override suspend fun getVehicleRouteContext(
+        regionId: String,
+        vehicle: VehiclePosition,
+        serviceDate: LocalDate,
+        nowSec: Int,
+    ): VehicleRouteContext {
+        return regionDatabaseManager.withRegionDao(regionId) { dao ->
+            val allRoutes = dao.getRoutes()
+            val matchedRoute = allRoutes.firstOrNull {
+                vehicle.routeId != null && it.routeId == vehicle.routeId
+            } ?: allRoutes.firstOrNull {
+                it.shortName.equals(vehicle.routeShortName, ignoreCase = true)
+            }
+
+            // 1. Try direct trip timeline from vehicle.tripId
+            var timeline = vehicle.tripId?.let { dao.getTripTimeline(it) }.orEmpty()
+
+            // 2. Look up shapeId from active trips for this tripId or routeId
+            val activeTrips = dao.getActiveTripsAtTime(
+                serviceDate = serviceDate,
+                timeSec = nowSec,
+                routeIds = matchedRoute?.routeId?.let { listOf(it) },
+                limit = 80,
+            )
+            val matchedActiveTrip = activeTrips.firstOrNull {
+                vehicle.tripId != null && it.tripId == vehicle.tripId
+            } ?: activeTrips.firstOrNull {
+                !vehicle.headsign.isNullOrBlank() &&
+                    it.headsign?.contains(vehicle.headsign.orEmpty(), ignoreCase = true) == true
+            } ?: activeTrips.firstOrNull()
+
+            if (timeline.isEmpty() && matchedActiveTrip != null) {
+                timeline = dao.getTripTimeline(matchedActiveTrip.tripId)
+            }
+
+            // 3. Try GTFS shapes.txt first
+            val shapePoints = matchedActiveTrip?.shapeId
+                ?.takeIf { it.isNotBlank() }
+                ?.let { dao.getShapePoints(it) }
+                .orEmpty()
+                .filter { MapGeoJsonBuilder.isValidCoordinate(it.lat, it.lon) }
+
+            val polylineFromShape = if (shapePoints.size >= 2) {
+                shapePoints.map { GeoPoint(it.lat, it.lon) }
+            } else {
+                emptyList()
+            }
+
+            // 4. Fallback to straight-line stop-sequence coordinates when shapes.txt is empty (Brno)
+            val fallbackTimeline = if (timeline.isNotEmpty()) {
+                timeline
+            } else if (matchedRoute != null) {
+                val directions = dao.getRouteDirections(matchedRoute.routeId)
+                val directionId = directions.firstOrNull { dir ->
+                    !vehicle.headsign.isNullOrBlank() &&
+                        dir.headsign.contains(vehicle.headsign.orEmpty(), ignoreCase = true)
+                }?.directionId ?: directions.firstOrNull()?.directionId ?: 0
+                dao.getRouteStops(matchedRoute.routeId, directionId).mapIndexed { idx, stop ->
+                    TripTimelineStop(
+                        stopSequence = idx + 1,
+                        stopId = stop.stopId,
+                        stopName = stop.stopName,
+                        platformCode = stop.platformCode,
+                        arrivalSec = nowSec + idx * 120,
+                        departureSec = nowSec + idx * 120,
+                        lat = stop.lat,
+                        lon = stop.lon,
+                        wheelchairBoarding = stop.wheelchairBoarding,
+                    )
+                }
+            } else {
+                emptyList()
+            }
+
+            val polyline = if (polylineFromShape.size >= 2) {
+                polylineFromShape
+            } else {
+                fallbackTimeline
+                    .filter { MapGeoJsonBuilder.isValidCoordinate(it.lat, it.lon) }
+                    .map { GeoPoint(it.lat, it.lon) }
+            }
+
+            VehicleRouteContext(
+                polyline = polyline,
+                timelineStops = fallbackTimeline,
+                routeColorHex = matchedRoute?.color,
+            )
+        } ?: VehicleRouteContext(polyline = emptyList(), timelineStops = emptyList())
+    }
+
+    override suspend fun toggleFavoriteStop(
+        regionId: String,
+        stop: Stop,
+        currentlyFavorite: Boolean,
+    ) {
+        if (currentlyFavorite) {
+            favoriteStopDao.delete(regionId, stop.stopId)
+        } else {
+            favoriteStopDao.upsert(
+                FavoriteStopEntity(
+                    regionId = regionId,
+                    stopId = stop.stopId,
+                    stopName = stop.stopName,
+                    lat = stop.lat,
+                    lon = stop.lon,
+                )
+            )
+        }
+    }
+}

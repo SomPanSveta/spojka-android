@@ -1,0 +1,451 @@
+package dev.spojka.transit.feature.map
+
+import dev.spojka.transit.core.database.region.TripTimelineStop
+import dev.spojka.transit.core.model.AlertSeverity
+import dev.spojka.transit.core.model.BoundingBox
+import dev.spojka.transit.core.model.Departure
+import dev.spojka.transit.core.model.RouteType
+import dev.spojka.transit.core.model.ServiceAlert
+import dev.spojka.transit.core.model.Stop
+import dev.spojka.transit.core.model.VehiclePosition
+import dev.spojka.transit.core.model.VehiclePositionSource
+import dev.spojka.transit.data.gtfs.RegionRegistry
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MapViewModelTest {
+
+    private val testDispatcher = StandardTestDispatcher()
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    private class FakeMapDataRepository : MapDataRepository {
+        val activeRegionFlow = MutableStateFlow<String?>(RegionRegistry.REGION_BRNO_JMK)
+        val installedRegionsFlow = MutableStateFlow(setOf(RegionRegistry.REGION_BRNO_JMK, RegionRegistry.REGION_TRENCIN_TSK))
+        val favoritesFlow = MutableStateFlow<Set<String>>(emptySet())
+
+        var stopsInBounds: List<Stop> = emptyList()
+        var nearestStop: Stop? = null
+        var departuresByStop: List<Departure> = emptyList()
+        var vehicles: List<VehiclePosition> = emptyList()
+        var alerts: List<ServiceAlert> = emptyList()
+        var routeContext: VehicleRouteContext = VehicleRouteContext(emptyList(), emptyList())
+        var favoriteRoutes: Set<String> = emptySet()
+
+        override fun observeActiveRegionId(): Flow<String?> = activeRegionFlow
+        override fun observeInstalledRegionIds(): Flow<Set<String>> = installedRegionsFlow
+        override fun observeFavoriteStopIds(regionId: String): Flow<Set<String>> = favoritesFlow
+
+        override suspend fun setActiveRegion(regionId: String) {
+            activeRegionFlow.value = regionId
+        }
+
+        override suspend fun getStopsInBounds(regionId: String, bbox: BoundingBox, limit: Int): List<Stop> =
+            stopsInBounds
+
+        override suspend fun getStopById(regionId: String, stopId: String): Stop? =
+            stopsInBounds.firstOrNull { it.stopId == stopId } ?: nearestStop?.takeIf { it.stopId == stopId }
+
+        override suspend fun findNearestStop(
+            regionId: String,
+            lat: Double,
+            lon: Double,
+            radiusMeters: Double,
+        ): Stop? = nearestStop
+
+        override suspend fun getStopPlatforms(regionId: String, stop: Stop): List<Stop> =
+            listOf(stop)
+
+        override suspend fun getStopDepartures(
+            regionId: String,
+            stopIds: Collection<String>,
+            serviceDate: LocalDate,
+            nowSec: Int,
+            limit: Int,
+        ): List<Departure> = departuresByStop
+
+        override suspend fun getFavoriteRouteShortNames(
+            regionId: String,
+            favoriteStopIds: Set<String>,
+            serviceDate: LocalDate,
+            nowSec: Int,
+        ): Set<String> = favoriteRoutes
+
+        override suspend fun getVehicles(
+            regionId: String,
+            bbox: BoundingBox?,
+            routeShortNames: Set<String>?,
+        ): Result<List<VehiclePosition>> = Result.success(vehicles)
+
+        override suspend fun getAlerts(regionId: String): List<ServiceAlert> = alerts
+
+        override suspend fun getVehicleRouteContext(
+            regionId: String,
+            vehicle: VehiclePosition,
+            serviceDate: LocalDate,
+            nowSec: Int,
+        ): VehicleRouteContext = routeContext
+
+        override suspend fun toggleFavoriteStop(regionId: String, stop: Stop, currentlyFavorite: Boolean) {
+            favoritesFlow.value = if (currentlyFavorite) {
+                favoritesFlow.value - stop.stopId
+            } else {
+                favoritesFlow.value + stop.stopId
+            }
+        }
+    }
+
+    private fun createViewModel(repo: FakeMapDataRepository): MapViewModel = MapViewModel(
+        regionRegistry = RegionRegistry(),
+        repository = repo,
+        clock = { 10_000L },
+        zonedDateTimeProvider = { zone -> ZonedDateTime.of(2026, 4, 15, 8, 30, 0, 0, zone) },
+        pollIntervalMs = 6_000L,
+        viewportDebounceMs = 0L,
+    )
+
+    @Test
+    fun `stop selection loads departures overlays live delays attaches alerts and toggles favorite`() = runTest {
+        val repo = FakeMapDataRepository()
+        val stop = Stop("stop_1", "Hlavní nádraží", "hlavni nadrazi", 49.1905, 16.6130, platformCode = "1")
+        repo.stopsInBounds = listOf(stop)
+        repo.departuresByStop = listOf(
+            Departure(
+                tripId = "trip_1",
+                routeId = "r1",
+                routeShortName = "1",
+                routeType = RouteType.TRAM,
+                headsign = "Bystrc",
+                stopId = "stop_1",
+                platformCode = "1",
+                scheduledDepartureSec = 8 * 3600 + 35 * 60,
+                serviceDate = 20260415,
+                effectiveTimeSec = 8 * 3600 + 35 * 60,
+            )
+        )
+        repo.vehicles = listOf(
+            VehiclePosition(
+                vehicleId = "veh_1",
+                regionId = RegionRegistry.REGION_BRNO_JMK,
+                routeShortName = "1",
+                routeType = RouteType.TRAM,
+                tripId = "trip_1",
+                headsign = "Bystrc",
+                lat = 49.19,
+                lon = 16.61,
+                delaySeconds = 180,
+                source = VehiclePositionSource.LIVE_GPS,
+                timestampEpochMs = 10_000L,
+            )
+        )
+        repo.alerts = listOf(
+            ServiceAlert(
+                id = "a1",
+                regionId = RegionRegistry.REGION_BRNO_JMK,
+                title = "Výluka linky 1",
+                description = "Odklon",
+                severity = AlertSeverity.WARNING,
+                affectedRouteShortNames = listOf("1"),
+            )
+        )
+
+        val vm = createViewModel(repo)
+        vm.refreshVehiclesOnce()
+        vm.onViewportChanged(BoundingBox(49.1, 16.5, 49.3, 16.7), zoom = 15.0)
+        advanceUntilIdle()
+
+        vm.onStopClicked("stop_1")
+        advanceUntilIdle()
+
+        val selected = vm.uiState.value.selectedStop
+        assertNotNull(selected)
+        assertEquals("stop_1", selected!!.stop.stopId)
+        assertFalse(selected.isFavorite)
+        assertEquals(1, selected.departures.size)
+        assertTrue(selected.departures.first().isRealtime)
+        assertEquals(180, selected.departures.first().delaySeconds)
+        assertEquals(1, selected.alerts.size)
+
+        vm.onToggleFavoriteStop(stop)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.selectedStop!!.isFavorite)
+        assertTrue("stop_1" in vm.uiState.value.favoriteStopIds)
+    }
+
+    @Test
+    fun `vehicle selection loads polyline fallback and stop ETAs then clearPolyline clears it`() = runTest {
+        val repo = FakeMapDataRepository()
+        val vehicle = VehiclePosition(
+            vehicleId = "veh_10",
+            regionId = RegionRegistry.REGION_BRNO_JMK,
+            routeShortName = "12",
+            routeType = RouteType.TRAM,
+            tripId = "trip_12",
+            headsign = "Komárov",
+            lat = 49.195,
+            lon = 16.605,
+            delaySeconds = 120,
+            nextStopId = "s2",
+            nextStopName = "Česká",
+            source = VehiclePositionSource.LIVE_GPS,
+            timestampEpochMs = 10_000L,
+        )
+        repo.vehicles = listOf(vehicle)
+        val fallbackPolyline = listOf(
+            GeoPoint(49.200, 16.600),
+            GeoPoint(49.195, 16.605),
+            GeoPoint(49.190, 16.613),
+        )
+        repo.routeContext = VehicleRouteContext(
+            polyline = fallbackPolyline,
+            timelineStops = listOf(
+                TripTimelineStop(1, "s1", "Grohova", null, 8 * 3600 + 25 * 60, 8 * 3600 + 25 * 60, 49.200, 16.600, 1),
+                TripTimelineStop(2, "s2", "Česká", "3", 8 * 3600 + 30 * 60, 8 * 3600 + 30 * 60, 49.195, 16.605, 1),
+                TripTimelineStop(3, "s3", "Hlavní nádraží", "2", 8 * 3600 + 35 * 60, 8 * 3600 + 35 * 60, 49.190, 16.613, 1),
+            ),
+            routeColorHex = "#D32F2F",
+        )
+
+        val vm = createViewModel(repo)
+        vm.refreshVehiclesOnce()
+        advanceUntilIdle()
+
+        vm.onVehicleClicked("veh_10")
+        advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertNotNull(state.selectedVehicle)
+        assertEquals(fallbackPolyline, state.highlightedPolyline)
+        assertEquals("#D32F2F", state.highlightedPolylineColorHex)
+
+        val stops = state.selectedVehicle!!.stops
+        assertEquals(3, stops.size)
+        assertTrue(stops[0].isPassed)
+        assertTrue(stops[1].isNextStop)
+        assertEquals(8 * 3600 + 32 * 60, stops[1].estimatedDepartureSec) // +120s live delay applied
+        assertFalse(stops[2].isPassed)
+
+        vm.onClearPolyline()
+        assertNull(vm.uiState.value.selectedVehicle)
+        assertTrue(vm.uiState.value.highlightedPolyline.isEmpty())
+    }
+
+    @Test
+    fun `filter changes and region switch update state and counts accurately`() = runTest {
+        val repo = FakeMapDataRepository()
+        repo.vehicles = listOf(
+            VehiclePosition("v_tram", RegionRegistry.REGION_BRNO_JMK, "1", routeType = RouteType.TRAM, lat = 49.19, lon = 16.61, source = VehiclePositionSource.LIVE_GPS, timestampEpochMs = 1L),
+            VehiclePosition("v_bus", RegionRegistry.REGION_BRNO_JMK, "44", routeType = RouteType.BUS, lat = 49.20, lon = 16.62, source = VehiclePositionSource.SCHEDULE_ESTIMATED, timestampEpochMs = 1L),
+        )
+
+        val vm = createViewModel(repo)
+        vm.refreshVehiclesOnce()
+        advanceUntilIdle()
+
+        assertEquals(2, vm.uiState.value.filteredVehicles.size)
+        assertEquals(1, vm.uiState.value.liveVehicleCount)
+        assertEquals(1, vm.uiState.value.estimatedVehicleCount)
+
+        vm.onSelectFilterCategory(MapFilterCategory.TRAM)
+        assertEquals(listOf("v_tram"), vm.uiState.value.filteredVehicles.map { it.vehicleId })
+        assertEquals(1, vm.uiState.value.liveVehicleCount)
+        assertEquals(0, vm.uiState.value.estimatedVehicleCount)
+
+        vm.onSelectFilterCategory(MapFilterCategory.ALL)
+        vm.onSelectRouteFilter("44")
+        assertEquals(listOf("v_bus"), vm.uiState.value.filteredVehicles.map { it.vehicleId })
+
+        vm.onClearRouteFilter()
+        assertEquals(2, vm.uiState.value.filteredVehicles.size)
+
+        // Switch region viewport to Trenčín
+        vm.onSwitchRegion(RegionRegistry.REGION_TRENCIN_TSK)
+        advanceUntilIdle()
+        assertEquals(RegionRegistry.REGION_TRENCIN_TSK, vm.uiState.value.activeRegionId)
+        val cam = vm.uiState.value.cameraTarget!!
+        assertTrue(cam.lat in 48.49..49.32)
+        assertTrue(cam.lon in 17.35..18.80)
+    }
+
+    @Test
+    fun `applyNavArgs handles highlightRoutePolyline focusStopId and trackTripId`() = runTest {
+        val repo = FakeMapDataRepository()
+        val stop = Stop("stop_hl", "Hlavní nádraží", "hlavni nadrazi", 49.1905, 16.6130)
+        repo.stopsInBounds = listOf(stop)
+        val trackedVehicle = VehiclePosition(
+            vehicleId = "veh_tracked",
+            regionId = RegionRegistry.REGION_BRNO_JMK,
+            routeShortName = "8",
+            routeType = RouteType.TRAM,
+            tripId = "trip_8",
+            headsign = "Líšeň",
+            lat = 49.198,
+            lon = 16.625,
+            source = VehiclePositionSource.LIVE_GPS,
+            timestampEpochMs = 10_000L,
+        )
+        repo.vehicles = listOf(trackedVehicle)
+        repo.routeContext = VehicleRouteContext(
+            polyline = listOf(GeoPoint(49.19, 16.61), GeoPoint(49.198, 16.625)),
+            timelineStops = emptyList(),
+        )
+
+        val vm = createViewModel(repo)
+        val navPolyline = listOf(GeoPoint(49.19, 16.61), GeoPoint(49.20, 16.62), GeoPoint(49.21, 16.63))
+        vm.applyNavArgs(
+            MapNavArgs(
+                regionId = RegionRegistry.REGION_BRNO_JMK,
+                filterRouteShortName = "8",
+                highlightRoutePolyline = navPolyline,
+            )
+        )
+        advanceUntilIdle()
+        assertEquals("8", vm.uiState.value.filter.routeShortName)
+        assertEquals(navPolyline, vm.uiState.value.highlightedPolyline)
+
+        vm.applyNavArgs(MapNavArgs(focusStopId = "stop_hl"))
+        advanceUntilIdle()
+        assertEquals("stop_hl", vm.uiState.value.selectedStop?.stop?.stopId)
+        assertEquals(49.1905, vm.uiState.value.cameraTarget!!.lat, 1e-4)
+
+        vm.applyNavArgs(MapNavArgs(trackTripId = "trip_8"))
+        advanceUntilIdle()
+        assertEquals("veh_tracked", vm.uiState.value.selectedVehicle?.vehicle?.vehicleId)
+        assertEquals(2, vm.uiState.value.highlightedPolyline.size)
+    }
+
+    @Test
+    fun `buildVehicleStopEtas handles overnight midnight spillover past 24h`() {
+        val nightVehicle = VehiclePosition(
+            vehicleId = "veh_n99",
+            regionId = RegionRegistry.REGION_BRNO_JMK,
+            routeShortName = "N99",
+            routeType = RouteType.BUS,
+            lat = 49.19,
+            lon = 16.61,
+            delaySeconds = 0,
+            source = VehiclePositionSource.LIVE_GPS,
+            timestampEpochMs = 10_000L,
+        )
+        val timeline = listOf(
+            TripTimelineStop(1, "s1", "Hlavní nádraží", null, 86_700, 86_700, 49.19, 16.61, 1), // 24:05
+            TripTimelineStop(2, "s2", "Česká", null, 87_600, 87_600, 49.195, 16.605, 1),       // 24:20
+            TripTimelineStop(3, "s3", "Technologický park", null, 88_200, 88_200, 49.22, 16.58, 1), // 24:30
+        )
+
+        // Wall-clock time 00:15 (900s) -> effective 87_300s (24:15), so s1 is passed and s2 is next
+        val etas = MapViewModel.buildVehicleStopEtas(timeline, nightVehicle, nowSec = 900)
+        assertTrue(etas[0].isPassed)
+        assertTrue(etas[1].isNextStop)
+        assertFalse(etas[2].isPassed)
+    }
+
+    @Test
+    fun `fresh install with zero installed regions reports isRegionInstalled false`() = runTest {
+        val repo = FakeMapDataRepository()
+        repo.installedRegionsFlow.value = emptySet()
+
+        val vm = createViewModel(repo)
+        advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.isRegionInstalled)
+
+        repo.installedRegionsFlow.value = setOf(RegionRegistry.REGION_BRNO_JMK)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.isRegionInstalled)
+
+        vm.onSwitchRegion(RegionRegistry.REGION_TRENCIN_TSK)
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.isRegionInstalled)
+    }
+
+    @Test
+    fun `tapping map near a stop opens its departures and tapping empty space dismisses sheet`() = runTest {
+        val repo = FakeMapDataRepository()
+        val ceska = Stop("stop_ceska", "Česká", "ceska", 49.1976, 16.6056, platformCode = "1")
+        repo.nearestStop = ceska
+        repo.departuresByStop = listOf(
+            Departure(
+                tripId = "trip_12",
+                routeId = "r12",
+                routeShortName = "12",
+                routeType = RouteType.TRAM,
+                headsign = "Technologický park",
+                stopId = "stop_ceska",
+                platformCode = "1",
+                scheduledDepartureSec = 8 * 3600 + 34 * 60,
+                serviceDate = 20260415,
+                effectiveTimeSec = 8 * 3600 + 34 * 60,
+            )
+        )
+
+        val vm = createViewModel(repo)
+        advanceUntilIdle()
+
+        // Tap near Česká on the basemap at zoom 15.0 -> snaps & loads departures
+        vm.onMapCoordinateClicked(49.1977, 16.6057, zoom = 15.0)
+        advanceUntilIdle()
+
+        val selected = vm.uiState.value.selectedStop
+        assertNotNull(selected)
+        assertEquals("Česká", selected!!.stop.stopName)
+        assertEquals(1, selected.departures.size)
+        assertEquals("12", selected.departures.first().routeShortName)
+
+        // Subsequent vehicle poll refreshes live delay on the open stop departure sheet
+        repo.vehicles = listOf(
+            VehiclePosition(
+                vehicleId = "veh_12",
+                regionId = RegionRegistry.REGION_BRNO_JMK,
+                routeShortName = "12",
+                routeType = RouteType.TRAM,
+                tripId = "trip_12",
+                headsign = "Technologický park",
+                lat = 49.196,
+                lon = 16.606,
+                delaySeconds = 120,
+                source = VehiclePositionSource.LIVE_GPS,
+                timestampEpochMs = 16_000L,
+            )
+        )
+        vm.refreshVehiclesOnce()
+        advanceUntilIdle()
+
+        val refreshedDep = vm.uiState.value.selectedStop!!.departures.first()
+        assertEquals(120, refreshedDep.delaySeconds)
+        assertTrue(refreshedDep.isRealtime)
+
+        // Tapping empty space with no nearby stop dismisses the bottom sheet
+        repo.nearestStop = null
+        vm.onMapCoordinateClicked(49.1500, 16.5000, zoom = 15.0)
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.selectedStop)
+    }
+}

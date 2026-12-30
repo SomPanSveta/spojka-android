@@ -1,0 +1,814 @@
+package dev.spojka.transit.feature.map
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dev.spojka.transit.core.database.region.TripTimelineStop
+import dev.spojka.transit.core.model.BoundingBox
+import dev.spojka.transit.core.model.Departure
+import dev.spojka.transit.core.model.ServiceAlert
+import dev.spojka.transit.core.model.Stop
+import dev.spojka.transit.core.model.VehiclePosition
+import dev.spojka.transit.core.model.VehiclePositionSource
+import dev.spojka.transit.data.gtfs.RegionRegistry
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
+
+class MapViewModel(
+    private val regionRegistry: RegionRegistry,
+    private val repository: MapDataRepository,
+    private val clock: () -> Long = { System.currentTimeMillis() },
+    private val zonedDateTimeProvider: (ZoneId) -> ZonedDateTime = { ZonedDateTime.now(it) },
+    private val pollIntervalMs: Long = VEHICLE_POLL_INTERVAL_MS,
+    private val viewportDebounceMs: Long = VIEWPORT_DEBOUNCE_MS,
+) : ViewModel() {
+
+    private val cameraRequestCounter = AtomicLong(1L)
+
+    private val _uiState = MutableStateFlow(buildInitialState())
+    val uiState: StateFlow<MapUiState> = _uiState.asStateFlow()
+
+    private var currentViewportBbox: BoundingBox? = null
+    private var favoriteRouteShortNames: Set<String> = emptySet()
+    private var pendingTrackTripId: String? = null
+    private var externalHighlightPolyline: List<GeoPoint> = emptyList()
+    private var hasExplicitRegionOverride: Boolean = false
+
+    private var pollingJob: Job? = null
+    private var viewportJob: Job? = null
+    private var favoritesJob: Job? = null
+    private var stopSelectionJob: Job? = null
+    private var vehicleSelectionJob: Job? = null
+
+    init {
+        observeInstalledAndActiveRegions()
+        observeFavoritesForRegion(_uiState.value.activeRegionId)
+    }
+
+    private fun buildInitialState(): MapUiState {
+        val enabled = regionRegistry.enabledRegions()
+        val defaultProvider = enabled.firstOrNull()
+        val regionId = defaultProvider?.id ?: RegionRegistry.REGION_BRNO_JMK
+        val languageTag = Locale.getDefault().language
+        val regionName = defaultProvider?.definition?.name?.forLocale(languageTag) ?: regionId
+        val options = enabled.map { provider ->
+            MapRegionOption(
+                regionId = provider.id,
+                displayName = provider.definition.name.forLocale(languageTag),
+                bbox = provider.definition.bbox,
+                isInstalled = false,
+            )
+        }
+        val initialTarget = defaultProvider?.definition?.bbox?.let { bbox ->
+            createCameraTarget(
+                lat = (bbox.minLat + bbox.maxLat) / 2.0,
+                lon = (bbox.minLon + bbox.maxLon) / 2.0,
+                zoom = DEFAULT_REGION_ZOOM,
+                animate = false,
+            )
+        }
+        return MapUiState(
+            activeRegionId = regionId,
+            activeRegionName = regionName,
+            availableRegions = options,
+            cameraTarget = initialTarget,
+        )
+    }
+
+    private fun observeInstalledAndActiveRegions() {
+        viewModelScope.launch {
+            repository.observeInstalledRegionIds().collectLatest { installedIds ->
+                val languageTag = Locale.getDefault().language
+                _uiState.update { state ->
+                    val options = regionRegistry.enabledRegions().map { provider ->
+                        MapRegionOption(
+                            regionId = provider.id,
+                            displayName = provider.definition.name.forLocale(languageTag),
+                            bbox = provider.definition.bbox,
+                            isInstalled = provider.id in installedIds,
+                        )
+                    }
+                    state.copy(
+                        availableRegions = options,
+                        isRegionInstalled = state.activeRegionId in installedIds,
+                    )
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            var lastObservedStoredRegion: String? = null
+            repository.observeActiveRegionId().collectLatest { storedRegionId ->
+                val isFirstEmission = lastObservedStoredRegion == null
+                val changedGlobally = !isFirstEmission && storedRegionId != lastObservedStoredRegion
+                lastObservedStoredRegion = storedRegionId
+                val shouldApply = if (isFirstEmission) !hasExplicitRegionOverride else changedGlobally
+                if (shouldApply &&
+                    !storedRegionId.isNullOrBlank() &&
+                    storedRegionId != _uiState.value.activeRegionId &&
+                    regionRegistry.getById(storedRegionId) != null
+                ) {
+                    hasExplicitRegionOverride = false
+                    switchToRegionInternal(storedRegionId, moveCamera = true)
+                }
+            }
+        }
+    }
+
+    private fun observeFavoritesForRegion(regionId: String) {
+        favoritesJob?.cancel()
+        favoritesJob = viewModelScope.launch {
+            repository.observeFavoriteStopIds(regionId).collectLatest { favIds ->
+                val (date, nowSec) = currentServiceDateTime(regionId)
+                favoriteRouteShortNames = repository.getFavoriteRouteShortNames(
+                    regionId = regionId,
+                    favoriteStopIds = favIds,
+                    serviceDate = date,
+                    nowSec = nowSec,
+                )
+                _uiState.update { state ->
+                    val updatedSelectedStop = state.selectedStop?.let { sel ->
+                        sel.copy(isFavorite = sel.stop.stopId in favIds)
+                    }
+                    val filtered = MapVehicleFilter.filter(
+                        vehicles = state.allVehicles,
+                        filterState = state.filter,
+                        favoriteRouteShortNames = favoriteRouteShortNames,
+                        favoriteStopIds = favIds,
+                    )
+                    state.copy(
+                        favoriteStopIds = favIds,
+                        selectedStop = updatedSelectedStop,
+                        filteredVehicles = filtered,
+                        liveVehicleCount = filtered.count { it.source == VehiclePositionSource.LIVE_GPS },
+                        estimatedVehicleCount = filtered.count { it.source == VehiclePositionSource.SCHEDULE_ESTIMATED },
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Applies incoming navigation arguments (active region, focus stop, tracked trip,
+     * single-line filter, or highlighted route polyline from search/departures).
+     */
+    fun applyNavArgs(args: MapNavArgs) {
+        val targetRegion = args.regionId?.takeIf { regionRegistry.getById(it) != null }
+        if (targetRegion != null) {
+            hasExplicitRegionOverride = true
+            if (targetRegion != _uiState.value.activeRegionId) {
+                switchToRegionInternal(targetRegion, moveCamera = args.focusStopId == null && args.highlightRoutePolyline.isEmpty())
+            }
+        }
+
+        if (!args.filterRouteShortName.isNullOrBlank()) {
+            onSelectRouteFilter(args.filterRouteShortName)
+        }
+
+        val validPolyline = args.highlightRoutePolyline.filter {
+            MapGeoJsonBuilder.isValidCoordinate(it.lat, it.lon)
+        }
+        if (validPolyline.size >= 2) {
+            externalHighlightPolyline = validPolyline
+            val mid = validPolyline[validPolyline.size / 2]
+            _uiState.update { state ->
+                state.copy(
+                    highlightedPolyline = validPolyline,
+                    highlightedPolylineColorHex = null,
+                    cameraTarget = createCameraTarget(mid.lat, mid.lon, zoom = 13.5, animate = true),
+                )
+            }
+        }
+
+        if (!args.focusStopId.isNullOrBlank()) {
+            onStopClicked(args.focusStopId, focusCamera = true)
+        }
+
+        if (!args.trackTripId.isNullOrBlank()) {
+            pendingTrackTripId = args.trackTripId
+            val existing = _uiState.value.allVehicles.firstOrNull {
+                it.tripId == args.trackTripId || it.vehicleId == args.trackTripId
+            }
+            if (existing != null) {
+                pendingTrackTripId = null
+                onVehicleClicked(existing.vehicleId, focusCamera = true)
+            } else {
+                refreshVehiclesOnce()
+            }
+        }
+    }
+
+    /**
+     * Starts or pauses the 6-second live vehicle polling loop in lockstep with screen lifecycle.
+     */
+    fun setMapActive(active: Boolean) {
+        if (active) {
+            if (pollingJob?.isActive == true) return
+            pollingJob = viewModelScope.launch {
+                loadAlertsForActiveRegion()
+                while (isActive) {
+                    pollVehiclesInternal()
+                    delay(pollIntervalMs)
+                }
+            }
+        } else {
+            pollingJob?.cancel()
+            pollingJob = null
+            _uiState.update { it.copy(isPollingVehicles = false) }
+        }
+    }
+
+    /**
+     * Triggers an immediate single vehicle + alert poll (useful for manual refresh and tests).
+     */
+    fun refreshVehiclesOnce() {
+        viewModelScope.launch {
+            loadAlertsForActiveRegion()
+            pollVehiclesInternal()
+        }
+    }
+
+    /**
+     * Called when the map camera becomes idle after pan/zoom. Debounces SQLite viewport queries.
+     */
+    fun onViewportChanged(bbox: BoundingBox, zoom: Double) {
+        currentViewportBbox = bbox
+        viewportJob?.cancel()
+        viewportJob = viewModelScope.launch {
+            if (viewportDebounceMs > 0L) {
+                delay(viewportDebounceMs)
+            }
+            val regionId = _uiState.value.activeRegionId
+            val limit = if (zoom >= 13.5) 2500 else 1200
+            val rawStops = repository.getStopsInBounds(regionId, bbox, limit = limit)
+                .filter { MapGeoJsonBuilder.isValidCoordinate(it.lat, it.lon) }
+            // When zoomed out, prefer station nodes & standalone stops to reduce visual clutter
+            // while keeping every stop in the viewport tappable.
+            val stops = if (zoom < 14.2 && rawStops.size > 400) {
+                val stationLevel = rawStops.filter { it.locationType == 1 || it.parentStation.isNullOrBlank() }
+                if (stationLevel.size >= 40) stationLevel else rawStops
+            } else {
+                rawStops
+            }
+            _uiState.update { state ->
+                state.copy(visibleStops = stops)
+            }
+        }
+    }
+
+    /**
+     * Handles a map tap at `(lat, lon)` when no vehicle or rendered stop symbol was directly hit
+     * (for instance, tapping OpenFreeMap's own transit stop icon/label or tapping near a stop dot).
+     * Snaps to the nearest GTFS stop within a zoom-appropriate radius, or dismisses open sheets.
+     */
+    fun onMapCoordinateClicked(lat: Double, lon: Double, zoom: Double) {
+        if (!MapGeoJsonBuilder.isValidCoordinate(lat, lon)) {
+            onDismissBottomSheet()
+            return
+        }
+        val snapRadiusMeters = snapRadiusForZoom(zoom)
+        if (snapRadiusMeters <= 0.0) {
+            onDismissBottomSheet()
+            return
+        }
+
+        val regionId = _uiState.value.activeRegionId
+        stopSelectionJob?.cancel()
+        stopSelectionJob = viewModelScope.launch {
+            val nearest = repository.findNearestStop(regionId, lat, lon, snapRadiusMeters)
+                ?: findNearestInMemory(_uiState.value.visibleStops, lat, lon, snapRadiusMeters)
+            if (nearest != null) {
+                onStopClicked(nearest.stopId, focusCamera = false)
+            } else {
+                onDismissBottomSheet()
+            }
+        }
+    }
+
+    fun onStopClicked(stopId: String, focusCamera: Boolean = false) {
+        stopSelectionJob?.cancel()
+        vehicleSelectionJob?.cancel()
+        val regionId = _uiState.value.activeRegionId
+        val cachedStop = _uiState.value.visibleStops.firstOrNull { it.stopId == stopId }
+
+        if (cachedStop != null) {
+            _uiState.update { state ->
+                state.copy(
+                    selectedVehicle = null,
+                    highlightedPolyline = externalHighlightPolyline,
+                    highlightedPolylineColorHex = null,
+                    selectedStop = SelectedStopDetail(
+                        stop = cachedStop,
+                        platforms = listOf(cachedStop),
+                        isFavorite = cachedStop.stopId in state.favoriteStopIds,
+                        departures = emptyList(),
+                        alerts = emptyList(),
+                        isLoading = true,
+                    ),
+                    cameraTarget = if (focusCamera && MapGeoJsonBuilder.isValidCoordinate(cachedStop.lat, cachedStop.lon)) {
+                        createCameraTarget(cachedStop.lat, cachedStop.lon, zoom = STOP_FOCUS_ZOOM, animate = true)
+                    } else {
+                        state.cameraTarget
+                    },
+                )
+            }
+        }
+
+        stopSelectionJob = viewModelScope.launch {
+            val stop = cachedStop ?: repository.getStopById(regionId, stopId) ?: return@launch
+            val platforms = repository.getStopPlatforms(regionId, stop)
+            val allStopIds = (listOf(stop.stopId) + platforms.map { it.stopId }).distinct()
+            val (serviceDate, nowSec) = currentServiceDateTime(regionId)
+            val scheduledDepartures = repository.getStopDepartures(
+                regionId = regionId,
+                stopIds = allStopIds,
+                serviceDate = serviceDate,
+                nowSec = nowSec,
+                limit = 20,
+            )
+
+            val liveDepartures = overlayLiveDelays(scheduledDepartures, _uiState.value.allVehicles)
+            val stopRoutes = liveDepartures.map { it.routeShortName.lowercase() }.toSet()
+            val contextualAlerts = filterAlertsForStop(
+                alerts = _uiState.value.activeAlerts,
+                stopIds = allStopIds.toSet(),
+                routeShortNames = stopRoutes,
+            )
+
+            _uiState.update { state ->
+                state.copy(
+                    selectedVehicle = null,
+                    highlightedPolyline = externalHighlightPolyline,
+                    highlightedPolylineColorHex = null,
+                    selectedStop = SelectedStopDetail(
+                        stop = stop,
+                        platforms = platforms,
+                        isFavorite = stop.stopId in state.favoriteStopIds,
+                        departures = liveDepartures,
+                        alerts = contextualAlerts,
+                        currentTimeSec = nowSec,
+                        isLoading = false,
+                    ),
+                    cameraTarget = if (focusCamera && MapGeoJsonBuilder.isValidCoordinate(stop.lat, stop.lon)) {
+                        createCameraTarget(stop.lat, stop.lon, zoom = STOP_FOCUS_ZOOM, animate = true)
+                    } else {
+                        state.cameraTarget
+                    },
+                )
+            }
+        }
+    }
+
+    fun onVehicleClicked(vehicleId: String, focusCamera: Boolean = false) {
+        vehicleSelectionJob?.cancel()
+        stopSelectionJob?.cancel()
+        val vehicle = _uiState.value.allVehicles.firstOrNull { it.vehicleId == vehicleId } ?: return
+        val regionId = _uiState.value.activeRegionId
+
+        val routeAlerts = _uiState.value.activeAlerts.filter { alert ->
+            alert.affectedRouteShortNames.any { it.equals(vehicle.routeShortName, ignoreCase = true) }
+        }
+
+        _uiState.update { state ->
+            state.copy(
+                selectedStop = null,
+                selectedVehicle = SelectedVehicleDetail(
+                    vehicle = vehicle,
+                    routePolyline = emptyList(),
+                    stops = emptyList(),
+                    alerts = routeAlerts,
+                    isLoading = true,
+                ),
+                cameraTarget = if (focusCamera && MapGeoJsonBuilder.isValidCoordinate(vehicle.lat, vehicle.lon)) {
+                    createCameraTarget(vehicle.lat, vehicle.lon, zoom = VEHICLE_FOCUS_ZOOM, animate = true)
+                } else {
+                    state.cameraTarget
+                },
+            )
+        }
+
+        vehicleSelectionJob = viewModelScope.launch {
+            val (serviceDate, nowSec) = currentServiceDateTime(regionId)
+            val context = repository.getVehicleRouteContext(
+                regionId = regionId,
+                vehicle = vehicle,
+                serviceDate = serviceDate,
+                nowSec = nowSec,
+            )
+            val stopEtas = buildVehicleStopEtas(
+                timeline = context.timelineStops,
+                vehicle = vehicle,
+                nowSec = nowSec,
+            )
+
+            _uiState.update { state ->
+                val currentVehicle = state.allVehicles.firstOrNull { it.vehicleId == vehicle.vehicleId } ?: vehicle
+                state.copy(
+                    selectedVehicle = SelectedVehicleDetail(
+                        vehicle = currentVehicle,
+                        routePolyline = context.polyline,
+                        routeColorHex = context.routeColorHex,
+                        stops = stopEtas,
+                        alerts = routeAlerts,
+                        isLoading = false,
+                    ),
+                    highlightedPolyline = context.polyline,
+                    highlightedPolylineColorHex = context.routeColorHex,
+                )
+            }
+        }
+    }
+
+    fun onToggleFavoriteStop(stop: Stop) {
+        val regionId = _uiState.value.activeRegionId
+        val currentlyFavorite = stop.stopId in _uiState.value.favoriteStopIds
+        viewModelScope.launch {
+            repository.toggleFavoriteStop(regionId, stop, currentlyFavorite)
+        }
+    }
+
+    fun onSelectFilterCategory(category: MapFilterCategory) {
+        _uiState.update { state ->
+            val nextFilter = state.filter.copy(category = category)
+            applyFilterToState(state, nextFilter)
+        }
+    }
+
+    fun onSelectRouteFilter(routeShortName: String?) {
+        val cleaned = routeShortName?.trim()?.takeIf { it.isNotEmpty() }
+        _uiState.update { state ->
+            val nextFilter = state.filter.copy(routeShortName = cleaned)
+            applyFilterToState(state, nextFilter)
+        }
+    }
+
+    fun onClearRouteFilter() {
+        onSelectRouteFilter(null)
+    }
+
+    fun onSwitchRegion(regionId: String) {
+        if (regionRegistry.getById(regionId) == null) return
+        hasExplicitRegionOverride = true
+        viewModelScope.launch {
+            repository.setActiveRegion(regionId)
+        }
+        switchToRegionInternal(regionId, moveCamera = true)
+    }
+
+    fun onClearPolyline() {
+        externalHighlightPolyline = emptyList()
+        _uiState.update { state ->
+            state.copy(
+                selectedVehicle = null,
+                highlightedPolyline = emptyList(),
+                highlightedPolylineColorHex = null,
+            )
+        }
+    }
+
+    fun onDismissBottomSheet() {
+        stopSelectionJob?.cancel()
+        vehicleSelectionJob?.cancel()
+        _uiState.update { state ->
+            state.copy(
+                selectedStop = null,
+                selectedVehicle = null,
+                highlightedPolyline = externalHighlightPolyline,
+                highlightedPolylineColorHex = null,
+            )
+        }
+    }
+
+    fun onRecenterToUserLocation(lat: Double, lon: Double) {
+        if (!MapGeoJsonBuilder.isValidCoordinate(lat, lon)) return
+        _uiState.update { state ->
+            state.copy(
+                userLocation = GeoPoint(lat, lon),
+                cameraTarget = createCameraTarget(lat, lon, zoom = USER_LOCATION_ZOOM, animate = true),
+            )
+        }
+    }
+
+    fun onRecenterToActiveRegion() {
+        val bbox = regionRegistry.getById(_uiState.value.activeRegionId)?.definition?.bbox ?: return
+        _uiState.update { state ->
+            state.copy(
+                cameraTarget = createCameraTarget(
+                    lat = (bbox.minLat + bbox.maxLat) / 2.0,
+                    lon = (bbox.minLon + bbox.maxLon) / 2.0,
+                    zoom = DEFAULT_REGION_ZOOM,
+                    animate = true,
+                )
+            )
+        }
+    }
+
+    private fun switchToRegionInternal(regionId: String, moveCamera: Boolean) {
+        val provider = regionRegistry.getById(regionId) ?: return
+        val languageTag = Locale.getDefault().language
+        val bbox = provider.definition.bbox
+        externalHighlightPolyline = emptyList()
+        currentViewportBbox = bbox
+
+        _uiState.update { state ->
+            val installedOption = state.availableRegions.firstOrNull { it.regionId == regionId }
+            state.copy(
+                activeRegionId = regionId,
+                activeRegionName = provider.definition.name.forLocale(languageTag),
+                isRegionInstalled = installedOption?.isInstalled ?: false,
+                visibleStops = emptyList(),
+                allVehicles = emptyList(),
+                filteredVehicles = emptyList(),
+                liveVehicleCount = 0,
+                estimatedVehicleCount = 0,
+                selectedStop = null,
+                selectedVehicle = null,
+                highlightedPolyline = emptyList(),
+                highlightedPolylineColorHex = null,
+                activeAlerts = emptyList(),
+                cameraTarget = if (moveCamera) {
+                    createCameraTarget(
+                        lat = (bbox.minLat + bbox.maxLat) / 2.0,
+                        lon = (bbox.minLon + bbox.maxLon) / 2.0,
+                        zoom = DEFAULT_REGION_ZOOM,
+                        animate = true,
+                    )
+                } else {
+                    state.cameraTarget
+                },
+            )
+        }
+
+        observeFavoritesForRegion(regionId)
+        viewModelScope.launch {
+            loadAlertsForActiveRegion()
+            pollVehiclesInternal()
+        }
+    }
+
+    private suspend fun loadAlertsForActiveRegion() {
+        val regionId = _uiState.value.activeRegionId
+        val alerts = runCatching { repository.getAlerts(regionId) }.getOrDefault(emptyList())
+        _uiState.update { it.copy(activeAlerts = alerts) }
+    }
+
+    private suspend fun pollVehiclesInternal() {
+        val regionId = _uiState.value.activeRegionId
+        _uiState.update { it.copy(isPollingVehicles = true) }
+
+        val result = repository.getVehicles(
+            regionId = regionId,
+            bbox = currentViewportBbox,
+            routeShortNames = null,
+        )
+
+        result.fold(
+            onSuccess = { fetched ->
+                val validVehicles = fetched.filter { MapGeoJsonBuilder.isValidCoordinate(it.lat, it.lon) }
+                val now = clock()
+                var autoSelectVehicleId: String? = null
+
+                _uiState.update { state ->
+                    if (state.activeRegionId != regionId) return@update state
+                    val filtered = MapVehicleFilter.filter(
+                        vehicles = validVehicles,
+                        filterState = state.filter,
+                        favoriteRouteShortNames = favoriteRouteShortNames,
+                        favoriteStopIds = state.favoriteStopIds,
+                    )
+                    val updatedSelectedVehicle = state.selectedVehicle?.let { sel ->
+                        val refreshed = validVehicles.firstOrNull { it.vehicleId == sel.vehicle.vehicleId }
+                        if (refreshed != null) sel.copy(vehicle = refreshed) else sel
+                    }
+                    val (_, refreshedNowSec) = currentServiceDateTime(regionId)
+                    val updatedSelectedStop = state.selectedStop?.let { sel ->
+                        if (sel.isLoading || sel.departures.isEmpty()) {
+                            sel
+                        } else {
+                            sel.copy(
+                                departures = overlayLiveDelays(sel.departures, validVehicles),
+                                currentTimeSec = refreshedNowSec,
+                            )
+                        }
+                    }
+
+                    val tracked = pendingTrackTripId
+                    if (tracked != null) {
+                        val match = validVehicles.firstOrNull {
+                            it.tripId == tracked || it.vehicleId == tracked
+                        }
+                        if (match != null) {
+                            autoSelectVehicleId = match.vehicleId
+                            pendingTrackTripId = null
+                        }
+                    }
+
+                    state.copy(
+                        allVehicles = validVehicles,
+                        filteredVehicles = filtered,
+                        liveVehicleCount = filtered.count { it.source == VehiclePositionSource.LIVE_GPS },
+                        estimatedVehicleCount = filtered.count { it.source == VehiclePositionSource.SCHEDULE_ESTIMATED },
+                        selectedStop = updatedSelectedStop,
+                        selectedVehicle = updatedSelectedVehicle,
+                        lastVehicleUpdateEpochMs = now,
+                        isPollingVehicles = false,
+                        errorMessage = null,
+                    )
+                }
+
+                autoSelectVehicleId?.let { onVehicleClicked(it, focusCamera = true) }
+            },
+            onFailure = { err ->
+                _uiState.update { state ->
+                    state.copy(
+                        isPollingVehicles = false,
+                        errorMessage = err.message,
+                    )
+                }
+            },
+        )
+    }
+
+    private fun applyFilterToState(state: MapUiState, nextFilter: MapFilterState): MapUiState {
+        val filtered = MapVehicleFilter.filter(
+            vehicles = state.allVehicles,
+            filterState = nextFilter,
+            favoriteRouteShortNames = favoriteRouteShortNames,
+            favoriteStopIds = state.favoriteStopIds,
+        )
+        return state.copy(
+            filter = nextFilter,
+            filteredVehicles = filtered,
+            liveVehicleCount = filtered.count { it.source == VehiclePositionSource.LIVE_GPS },
+            estimatedVehicleCount = filtered.count { it.source == VehiclePositionSource.SCHEDULE_ESTIMATED },
+        )
+    }
+
+    private fun currentServiceDateTime(regionId: String): Pair<java.time.LocalDate, Int> {
+        val tz = regionRegistry.getById(regionId)?.definition?.timezone ?: "Europe/Prague"
+        val now = zonedDateTimeProvider(ZoneId.of(tz))
+        val secondsOfDay = now.hour * 3600 + now.minute * 60 + now.second
+        return now.toLocalDate() to secondsOfDay
+    }
+
+    private fun createCameraTarget(
+        lat: Double,
+        lon: Double,
+        zoom: Double,
+        animate: Boolean,
+    ): MapCameraTarget = MapCameraTarget(
+        lat = lat,
+        lon = lon,
+        zoom = zoom,
+        animate = animate,
+        requestId = cameraRequestCounter.incrementAndGet(),
+    )
+
+    companion object {
+        const val VEHICLE_POLL_INTERVAL_MS = 6_000L
+        const val VIEWPORT_DEBOUNCE_MS = 250L
+        const val DEFAULT_REGION_ZOOM = 12.2
+        const val STOP_FOCUS_ZOOM = 16.0
+        const val VEHICLE_FOCUS_ZOOM = 15.0
+        const val USER_LOCATION_ZOOM = 15.5
+
+        internal fun snapRadiusForZoom(zoom: Double): Double = when {
+            zoom >= 16.0 -> 50.0
+            zoom >= 14.5 -> 75.0
+            zoom >= 13.0 -> 115.0
+            zoom >= 11.8 -> 170.0
+            else -> 0.0
+        }
+
+        private fun findNearestInMemory(
+            stops: List<Stop>,
+            lat: Double,
+            lon: Double,
+            radiusMeters: Double,
+        ): Stop? {
+            if (stops.isEmpty()) return null
+            val cosLat = kotlin.math.cos(Math.toRadians(lat)).coerceAtLeast(0.1)
+            val mPerDegLat = 111_320.0
+            val mPerDegLon = mPerDegLat * cosLat
+            val maxSq = radiusMeters * radiusMeters
+            var best: Stop? = null
+            var bestSq = Double.MAX_VALUE
+            for (stop in stops) {
+                val dy = (stop.lat - lat) * mPerDegLat
+                val dx = (stop.lon - lon) * mPerDegLon
+                val dSq = dx * dx + dy * dy
+                if (dSq <= maxSq && dSq < bestSq) {
+                    bestSq = dSq
+                    best = stop
+                }
+            }
+            return best
+        }
+
+        internal fun overlayLiveDelays(
+            departures: List<Departure>,
+            vehicles: List<VehiclePosition>,
+        ): List<Departure> {
+            val liveVehicles = vehicles.filter {
+                it.source == VehiclePositionSource.LIVE_GPS && it.delaySeconds != null
+            }
+            if (liveVehicles.isEmpty()) return departures
+
+            val byTripId = liveVehicles.mapNotNull { v ->
+                v.tripId?.let { it to v }
+            }.toMap()
+            val byRoute = liveVehicles.groupBy { it.routeShortName.lowercase() }
+
+            return departures.map { dep ->
+                val matched = byTripId[dep.tripId]
+                    ?: byRoute[dep.routeShortName.lowercase()]?.firstOrNull { v ->
+                        v.headsign.isNullOrBlank() ||
+                            dep.headsign.contains(v.headsign.orEmpty(), ignoreCase = true) ||
+                            v.headsign.orEmpty().contains(dep.headsign, ignoreCase = true)
+                    }
+                    ?: byRoute[dep.routeShortName.lowercase()]?.firstOrNull()
+
+                if (matched?.delaySeconds != null) {
+                    dep.copy(
+                        delaySeconds = matched.delaySeconds,
+                        isRealtime = true,
+                    )
+                } else {
+                    dep
+                }
+            }
+        }
+
+        internal fun filterAlertsForStop(
+            alerts: List<ServiceAlert>,
+            stopIds: Set<String>,
+            routeShortNames: Set<String>,
+        ): List<ServiceAlert> {
+            if (alerts.isEmpty()) return emptyList()
+            return alerts.filter { alert ->
+                val matchesStop = alert.affectedStopIds.any { it in stopIds }
+                val matchesRoute = alert.affectedRouteShortNames.any {
+                    it.lowercase() in routeShortNames
+                }
+                matchesStop || matchesRoute
+            }
+        }
+
+        internal fun buildVehicleStopEtas(
+            timeline: List<TripTimelineStop>,
+            vehicle: VehiclePosition,
+            nowSec: Int,
+        ): List<VehicleStopEta> {
+            if (timeline.isEmpty()) return emptyList()
+            val delaySec = if (vehicle.source == VehiclePositionSource.LIVE_GPS) {
+                vehicle.delaySeconds ?: 0
+            } else {
+                0
+            }
+
+            val effectiveNowSec = if (
+                timeline.first().departureSec >= dev.spojka.transit.core.model.GtfsTime.SECONDS_PER_DAY &&
+                nowSec < 6 * dev.spojka.transit.core.model.GtfsTime.SECONDS_PER_HOUR
+            ) {
+                nowSec + dev.spojka.transit.core.model.GtfsTime.SECONDS_PER_DAY
+            } else {
+                nowSec
+            }
+
+            var nextStopIdx = timeline.indexOfFirst { stop ->
+                (!vehicle.nextStopId.isNullOrBlank() && stop.stopId == vehicle.nextStopId) ||
+                    (!vehicle.nextStopName.isNullOrBlank() && stop.stopName.equals(vehicle.nextStopName, ignoreCase = true))
+            }
+            if (nextStopIdx < 0) {
+                nextStopIdx = timeline.indexOfFirst { stop ->
+                    stop.departureSec + delaySec >= effectiveNowSec
+                }.let { if (it < 0) timeline.lastIndex else it }
+            }
+
+            return timeline.mapIndexed { idx, stop ->
+                val etaSec = (stop.departureSec + delaySec).coerceAtLeast(0)
+                VehicleStopEta(
+                    stopSequence = stop.stopSequence,
+                    stopId = stop.stopId,
+                    stopName = stop.stopName,
+                    platformCode = stop.platformCode,
+                    scheduledDepartureSec = stop.departureSec,
+                    estimatedDepartureSec = etaSec,
+                    isPassed = idx < nextStopIdx,
+                    isNextStop = idx == nextStopIdx,
+                    wheelchairAccessible = stop.wheelchairBoarding == 1,
+                )
+            }
+        }
+    }
+}

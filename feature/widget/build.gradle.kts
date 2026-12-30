@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.spoj.transit.feature.widget"
+    namespace = "dev.spojka.transit.feature.widget"
     compileSdk = 36
 
     defaultConfig {

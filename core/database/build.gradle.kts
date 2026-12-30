@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.spoj.transit.core.database"
+    namespace = "dev.spojka.transit.core.database"
     compileSdk = 36
 
     defaultConfig {

@@ -1,11 +1,18 @@
 # Changelog
 
-All notable changes to **Spojka** (`dev.spoj.transit`) will be documented in this file.
+All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.7.0] - 2026-12-30
+
+### Changed (Breaking Package & Repository Migration)
+- **Full Package & Application ID Migration (`dev.spoj.transit` → `dev.spojka.transit`):**
+  - Migrated `applicationId`, all 13 module `namespace`s, Kotlin source/test packages (`dev/spoj/transit` → `dev/spojka/transit`), R8/ProGuard keep rules, widget configuration metadata, intent actions, and HTTP `User-Agent` (`SpojkaTransitAndroid/1.0`) to **`dev.spojka.transit`**.
+  - Migrated deep-link URI scheme from `spoj://` to **`spojka://`** (`spojka://departures/...`, `spojka://route/home`, `spojka://route/work`, `spojka://regions`).
+  - Migrated GitHub repository & `AppUpdateChecker` target from `SomPanSveta/spoj-android` to **`SomPanSveta/spojka-android`** and Gradle `rootProject.name` to `spojka-android`.
+  - *Note:* Because `applicationId` changed to `dev.spojka.transit`, Android installs `v0.7.0` as a fresh app alongside any older `dev.spoj.transit` install; all subsequent updates (`v0.7.0+`) update seamlessly in-place.
 
 ### Documentation
 - **Complete `README.md` Rewrite for Spojka:** Documented all 10 live CZ/SK regions and 5 GTFS-RT feeds, SMS ticket tariffs, minimal-step search, ultra-fast offline RAPTOR & swipe-to-shift transfers, bidirectional infinite scroll, always-light MapLibre map with tap-on-stop departures, WCAG 2.1 AA accessibility, Glance widgets, in-app self-updater, 13-module architecture, tech stack versions, and build/release instructions.

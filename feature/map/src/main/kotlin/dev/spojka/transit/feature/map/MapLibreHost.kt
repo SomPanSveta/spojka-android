@@ -1,0 +1,587 @@
+package dev.spojka.transit.feature.map
+
+import android.content.ComponentCallbacks
+import android.content.res.Configuration
+import android.graphics.Color as AndroidColor
+import android.graphics.RectF
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import dev.spojka.transit.core.model.BoundingBox
+import dev.spojka.transit.core.model.Stop
+import dev.spojka.transit.core.model.VehiclePosition
+import dev.spojka.transit.core.model.VehiclePositionSource
+import dev.spojka.transit.core.ui.theme.TransportModeStyles
+import org.maplibre.android.MapLibre
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.GeoJsonOptions
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.Point
+
+object OpenFreeMapStyles {
+    const val LIGHT_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
+    const val DARK_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
+
+    fun styleUrlForTheme(@Suppress("UNUSED_PARAMETER") isDarkTheme: Boolean): String =
+        LIGHT_STYLE_URL
+}
+
+private object MapLayerIds {
+    const val ROUTE_POLYLINE_SOURCE = "spoj-route-polyline-source"
+    const val ROUTE_POLYLINE_CASING_LAYER = "spoj-route-polyline-casing"
+    const val ROUTE_POLYLINE_LAYER = "spoj-route-polyline-layer"
+
+    const val STOPS_SOURCE = "spoj-stops-source"
+    const val STOPS_CLUSTER_CIRCLE_LAYER = "spoj-stops-cluster-circle"
+    const val STOPS_CLUSTER_COUNT_LAYER = "spoj-stops-cluster-count"
+    const val STOPS_UNCLUSTERED_CIRCLE_LAYER = "spoj-stops-unclustered-circle"
+    const val STOPS_UNCLUSTERED_LABEL_LAYER = "spoj-stops-unclustered-label"
+
+    const val SELECTED_STOP_SOURCE = "spoj-selected-stop-source"
+    const val SELECTED_STOP_HALO_LAYER = "spoj-selected-stop-halo"
+    const val SELECTED_STOP_DOT_LAYER = "spoj-selected-stop-dot"
+
+    const val VEHICLES_SOURCE = "spoj-vehicles-source"
+    const val VEHICLES_BEARING_LAYER = "spoj-vehicles-bearing-layer"
+    const val VEHICLES_BADGE_LAYER = "spoj-vehicles-badge-layer"
+
+    const val USER_LOCATION_SOURCE = "spoj-user-location-source"
+    const val USER_LOCATION_HALO_LAYER = "spoj-user-location-halo"
+    const val USER_LOCATION_DOT_LAYER = "spoj-user-location-dot"
+}
+
+/**
+ * Lifecycle-aware MapLibre Native host inside Compose featuring:
+ * - OpenFreeMap vector tiles (light `liberty` / dark `dark`) with zero API keys
+ * - Clustered transit stops (`clusterRadius = 50`, `clusterMaxZoom = 13`)
+ * - 60 FPS smoothly interpolated vehicle markers via [VehicleMotionAnimator] & [VehicleMarkerRenderer]
+ * - Route polyline rendering with casing
+ * - Touch hit-testing for vehicles, stop clusters, and individual stops
+ */
+@Composable
+fun MapLibreTransitHost(
+    isDarkTheme: Boolean,
+    stops: List<Stop>,
+    favoriteStopIds: Set<String>,
+    selectedStop: Stop?,
+    vehicles: List<VehiclePosition>,
+    selectedVehicleId: String?,
+    highlightedPolyline: List<GeoPoint>,
+    highlightedPolylineColorHex: String?,
+    cameraTarget: MapCameraTarget?,
+    userLocation: GeoPoint?,
+    onViewportChanged: (BoundingBox, Double) -> Unit,
+    onStopClick: (String) -> Unit,
+    onVehicleClick: (String) -> Unit,
+    onMapCoordinateClick: (lat: Double, lon: Double, zoom: Double) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val density = LocalDensity.current.density
+
+    val latestOnViewportChanged by rememberUpdatedState(onViewportChanged)
+    val latestOnStopClick by rememberUpdatedState(onStopClick)
+    val latestOnVehicleClick by rememberUpdatedState(onVehicleClick)
+    val latestOnMapCoordinateClick by rememberUpdatedState(onMapCoordinateClick)
+
+    val markerRenderer = remember(density) { VehicleMarkerRenderer(density = density.coerceIn(1.5f, 3.5f)) }
+    val motionAnimator = remember { VehicleMotionAnimator() }
+
+    var mapLibreMap by remember { mutableStateOf<MapLibreMap?>(null) }
+    var loadedStyle by remember { mutableStateOf<Style?>(null) }
+    var appliedCameraRequestId by remember { mutableLongStateOf(-1L) }
+    var pollGeneration by remember { mutableLongStateOf(0L) }
+
+    val mapView = remember(context) {
+        MapLibre.getInstance(context.applicationContext)
+        MapView(context).apply {
+            onCreate(null)
+        }
+    }
+
+    // Lifecycle & low-memory wiring for MapLibre MapView
+    DisposableEffect(lifecycleOwner, mapView) {
+        val lifecycleObserver = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> mapView.onStart()
+                Lifecycle.Event.ON_RESUME -> mapView.onResume()
+                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
+                Lifecycle.Event.ON_STOP -> mapView.onStop()
+                else -> Unit
+            }
+        }
+        val lowMemoryCallbacks = object : ComponentCallbacks {
+            override fun onConfigurationChanged(newConfig: Configuration) = Unit
+            override fun onLowMemory() {
+                mapView.onLowMemory()
+            }
+        }
+
+        lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
+        context.applicationContext.registerComponentCallbacks(lowMemoryCallbacks)
+
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
+            context.applicationContext.unregisterComponentCallbacks(lowMemoryCallbacks)
+            markerRenderer.clear()
+            motionAnimator.clear()
+            loadedStyle = null
+            mapLibreMap = null
+            mapView.onPause()
+            mapView.onStop()
+            mapView.onDestroy()
+        }
+    }
+
+    // Load or reload OpenFreeMap style when map initializes or light/dark theme flips
+    val styleUrl = OpenFreeMapStyles.styleUrlForTheme(isDarkTheme)
+    LaunchedEffect(mapLibreMap, styleUrl) {
+        val map = mapLibreMap ?: return@LaunchedEffect
+        loadedStyle = null
+        map.setStyle(Style.Builder().fromUri(styleUrl)) { style ->
+            installTransitLayers(
+                style = style,
+                markerRenderer = markerRenderer,
+                isDarkTheme = isDarkTheme,
+            )
+            loadedStyle = style
+            // Immediately query stops for the initial visible viewport without requiring a manual pan
+            val bounds = map.projection.visibleRegion.latLngBounds
+            latestOnViewportChanged(
+                BoundingBox(
+                    minLat = bounds.latitudeSouth,
+                    minLon = bounds.longitudeWest,
+                    maxLat = bounds.latitudeNorth,
+                    maxLon = bounds.longitudeEast,
+                ),
+                map.cameraPosition.zoom,
+            )
+        }
+    }
+
+    // Camera target one-shot updates
+    LaunchedEffect(mapLibreMap, cameraTarget?.requestId) {
+        val map = mapLibreMap ?: return@LaunchedEffect
+        val target = cameraTarget ?: return@LaunchedEffect
+        if (target.requestId == appliedCameraRequestId) return@LaunchedEffect
+        appliedCameraRequestId = target.requestId
+
+        val position = CameraPosition.Builder()
+            .target(LatLng(target.lat, target.lon))
+            .zoom(target.zoom)
+            .build()
+        val update = CameraUpdateFactory.newCameraPosition(position)
+        if (target.animate) {
+            map.animateCamera(update, 550)
+        } else {
+            map.moveCamera(update)
+        }
+    }
+
+    // Update clustered stops GeoJsonSource
+    LaunchedEffect(loadedStyle, stops, favoriteStopIds) {
+        val style = loadedStyle ?: return@LaunchedEffect
+        val source = style.getSourceAs<GeoJsonSource>(MapLayerIds.STOPS_SOURCE) ?: return@LaunchedEffect
+        source.setGeoJson(MapGeoJsonBuilder.buildStopsFeatureCollection(stops, favoriteStopIds))
+    }
+
+    // Update highlighted selected stop ring on the map
+    LaunchedEffect(loadedStyle, selectedStop) {
+        val style = loadedStyle ?: return@LaunchedEffect
+        val source = style.getSourceAs<GeoJsonSource>(MapLayerIds.SELECTED_STOP_SOURCE) ?: return@LaunchedEffect
+        val fc = if (selectedStop != null && MapGeoJsonBuilder.isValidCoordinate(selectedStop.lat, selectedStop.lon)) {
+            FeatureCollection.fromFeature(
+                org.maplibre.geojson.Feature.fromGeometry(Point.fromLngLat(selectedStop.lon, selectedStop.lat))
+            )
+        } else {
+            FeatureCollection.fromFeatures(emptyList())
+        }
+        source.setGeoJson(fc)
+    }
+
+    // Update selected route polyline GeoJsonSource + route color
+    LaunchedEffect(loadedStyle, highlightedPolyline, highlightedPolylineColorHex) {
+        val style = loadedStyle ?: return@LaunchedEffect
+        val source = style.getSourceAs<GeoJsonSource>(MapLayerIds.ROUTE_POLYLINE_SOURCE) ?: return@LaunchedEffect
+        source.setGeoJson(MapGeoJsonBuilder.buildPolylineFeatureCollection(highlightedPolyline))
+
+        val parsedColor = TransportModeStyles.parseHexColorOrNull(highlightedPolylineColorHex)?.toArgb()
+            ?: AndroidColor.parseColor("#0B57D0")
+        (style.getLayer(MapLayerIds.ROUTE_POLYLINE_LAYER) as? LineLayer)?.setProperties(
+            PropertyFactory.lineColor(parsedColor),
+        )
+    }
+
+    // Update user location dot
+    LaunchedEffect(loadedStyle, userLocation) {
+        val style = loadedStyle ?: return@LaunchedEffect
+        val source = style.getSourceAs<GeoJsonSource>(MapLayerIds.USER_LOCATION_SOURCE) ?: return@LaunchedEffect
+        val fc = if (userLocation != null && MapGeoJsonBuilder.isValidCoordinate(userLocation.lat, userLocation.lon)) {
+            FeatureCollection.fromFeature(
+                org.maplibre.geojson.Feature.fromGeometry(Point.fromLngLat(userLocation.lon, userLocation.lat))
+            )
+        } else {
+            FeatureCollection.fromFeatures(emptyList())
+        }
+        source.setGeoJson(fc)
+    }
+
+    // Feed new vehicle polls into VehicleMotionAnimator and register any unseen Canvas marker bitmaps
+    LaunchedEffect(loadedStyle, vehicles, selectedVehicleId) {
+        val style = loadedStyle ?: return@LaunchedEffect
+        val nowMs = System.currentTimeMillis()
+        motionAnimator.submitPoll(vehicles, nowMs)
+
+        // Ensure all required bitmaps are registered in the active MapLibre style atlas
+        for (v in vehicles) {
+            val isSelected = selectedVehicleId != null && v.vehicleId == selectedVehicleId
+            val key = VehicleMarkerKey.from(v, isSelected)
+            if (style.getImage(key.iconId) == null) {
+                style.addImage(key.iconId, markerRenderer.getOrRender(key))
+            }
+        }
+
+        // Push immediate frame so newly arrived / selected vehicles render without a frame delay
+        val source = style.getSourceAs<GeoJsonSource>(MapLayerIds.VEHICLES_SOURCE)
+        if (source != null) {
+            val snapshot = motionAnimator.sampleAt(nowMs)
+            source.setGeoJson(
+                MapGeoJsonBuilder.buildVehiclesFeatureCollection(
+                    vehicles = snapshot,
+                    selectedVehicleId = selectedVehicleId,
+                )
+            )
+        }
+        pollGeneration++
+    }
+
+    // Vsync-driven 60 FPS glide loop while any vehicle is interpolating between polls
+    LaunchedEffect(loadedStyle, pollGeneration, selectedVehicleId) {
+        val style = loadedStyle ?: return@LaunchedEffect
+        val source = style.getSourceAs<GeoJsonSource>(MapLayerIds.VEHICLES_SOURCE) ?: return@LaunchedEffect
+
+        while (motionAnimator.hasActiveTransitions(System.currentTimeMillis())) {
+            withFrameMillis {
+                val nowMs = System.currentTimeMillis()
+                val interpolated = motionAnimator.sampleAt(nowMs)
+                source.setGeoJson(
+                    MapGeoJsonBuilder.buildVehiclesFeatureCollection(
+                        vehicles = interpolated,
+                        selectedVehicleId = selectedVehicleId,
+                    )
+                )
+            }
+        }
+    }
+
+    AndroidView(
+        factory = {
+            mapView.getMapAsync { map ->
+                map.uiSettings.apply {
+                    isRotateGesturesEnabled = true
+                    isTiltGesturesEnabled = true
+                    isZoomGesturesEnabled = true
+                    isScrollGesturesEnabled = true
+                    isCompassEnabled = true
+                    isAttributionEnabled = true
+                    isLogoEnabled = false
+                }
+
+                map.addOnCameraIdleListener {
+                    val bounds = map.projection.visibleRegion.latLngBounds
+                    val bbox = BoundingBox(
+                        minLat = bounds.latitudeSouth,
+                        minLon = bounds.longitudeWest,
+                        maxLat = bounds.latitudeNorth,
+                        maxLon = bounds.longitudeEast,
+                    )
+                    latestOnViewportChanged(bbox, map.cameraPosition.zoom)
+                }
+
+                map.addOnMapClickListener { latLng ->
+                    val screenPt = map.projection.toScreenLocation(latLng)
+                    val vehicleTapRadiusPx = 22f * density
+                    val vehicleHitBox = RectF(
+                        screenPt.x - vehicleTapRadiusPx,
+                        screenPt.y - vehicleTapRadiusPx,
+                        screenPt.x + vehicleTapRadiusPx,
+                        screenPt.y + vehicleTapRadiusPx,
+                    )
+
+                    // 1. Prioritize live/estimated vehicle marker clicks
+                    val vehicleHits = map.queryRenderedFeatures(vehicleHitBox, MapLayerIds.VEHICLES_BADGE_LAYER)
+                    val hitVehicleId = vehicleHits.firstOrNull()
+                        ?.getStringProperty(MapGeoJsonBuilder.PROP_VEHICLE_ID)
+                    if (!hitVehicleId.isNullOrBlank()) {
+                        latestOnVehicleClick(hitVehicleId)
+                        return@addOnMapClickListener true
+                    }
+
+                    val stopTapRadiusPx = 28f * density
+                    val stopHitBox = RectF(
+                        screenPt.x - stopTapRadiusPx,
+                        screenPt.y - stopTapRadiusPx,
+                        screenPt.x + stopTapRadiusPx,
+                        screenPt.y + stopTapRadiusPx,
+                    )
+
+                    // 2. Individual stop click -> open Stop Departures Bottom Sheet immediately
+                    val stopHits = map.queryRenderedFeatures(
+                        stopHitBox,
+                        MapLayerIds.STOPS_UNCLUSTERED_CIRCLE_LAYER,
+                        MapLayerIds.STOPS_UNCLUSTERED_LABEL_LAYER,
+                    )
+                    val hitStopId = stopHits.firstOrNull()
+                        ?.getStringProperty(MapGeoJsonBuilder.PROP_STOP_ID)
+                    if (!hitStopId.isNullOrBlank()) {
+                        latestOnStopClick(hitStopId)
+                        return@addOnMapClickListener true
+                    }
+
+                    // 3. Stop cluster tap: open departures directly when already zoomed in, else expand cluster
+                    val clusterHits = map.queryRenderedFeatures(stopHitBox, MapLayerIds.STOPS_CLUSTER_CIRCLE_LAYER)
+                    val clusterGeometry = clusterHits.firstOrNull()?.geometry() as? Point
+                    if (clusterGeometry != null) {
+                        val zoom = map.cameraPosition.zoom
+                        if (zoom >= 13.5) {
+                            latestOnMapCoordinateClick(
+                                clusterGeometry.latitude(),
+                                clusterGeometry.longitude(),
+                                zoom,
+                            )
+                        } else {
+                            val nextZoom = (zoom + 2.2).coerceAtMost(15.5)
+                            map.animateCamera(
+                                CameraUpdateFactory.newLatLngZoom(
+                                    LatLng(clusterGeometry.latitude(), clusterGeometry.longitude()),
+                                    nextZoom,
+                                ),
+                                400,
+                            )
+                        }
+                        return@addOnMapClickListener true
+                    }
+
+                    // 4. Coordinate-snap fallback (e.g. tapping OpenFreeMap's own stop icon/label)
+                    latestOnMapCoordinateClick(latLng.latitude, latLng.longitude, map.cameraPosition.zoom)
+                    true
+                }
+
+                mapLibreMap = map
+            }
+            mapView
+        },
+        modifier = modifier,
+    )
+}
+
+private fun installTransitLayers(
+    style: Style,
+    markerRenderer: VehicleMarkerRenderer,
+    isDarkTheme: Boolean,
+) {
+    // Register directional bearing arrows once per style load
+    style.addImage(
+        MapGeoJsonBuilder.ARROW_ICON_LIVE,
+        markerRenderer.getOrRenderBearingArrow(VehiclePositionSource.LIVE_GPS),
+    )
+    style.addImage(
+        MapGeoJsonBuilder.ARROW_ICON_ESTIMATED,
+        markerRenderer.getOrRenderBearingArrow(VehiclePositionSource.SCHEDULE_ESTIMATED),
+    )
+
+    // 1. Route Polyline source & casing + foreground line layers
+    style.addSource(GeoJsonSource(MapLayerIds.ROUTE_POLYLINE_SOURCE))
+    style.addLayer(
+        LineLayer(MapLayerIds.ROUTE_POLYLINE_CASING_LAYER, MapLayerIds.ROUTE_POLYLINE_SOURCE).withProperties(
+            PropertyFactory.lineColor(if (isDarkTheme) AndroidColor.parseColor("#111318") else AndroidColor.WHITE),
+            PropertyFactory.lineWidth(8.5f),
+            PropertyFactory.lineOpacity(0.9f),
+            PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+            PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+        )
+    )
+    style.addLayer(
+        LineLayer(MapLayerIds.ROUTE_POLYLINE_LAYER, MapLayerIds.ROUTE_POLYLINE_SOURCE).withProperties(
+            PropertyFactory.lineColor(AndroidColor.parseColor("#0B57D0")),
+            PropertyFactory.lineWidth(5.0f),
+            PropertyFactory.lineOpacity(0.95f),
+            PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+            PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+        )
+    )
+
+    // 2. Dynamic Clustered Stops source & layers
+    val clusterOptions = GeoJsonOptions()
+        .withCluster(true)
+        .withClusterRadius(42)
+        .withClusterMaxZoom(12)
+    style.addSource(GeoJsonSource(MapLayerIds.STOPS_SOURCE, clusterOptions))
+
+    val clusterColor = if (isDarkTheme) "#3B82F6" else "#0B57D0"
+    val clusterLargeColor = if (isDarkTheme) "#00897B" else "#006A60"
+
+    style.addLayer(
+        CircleLayer(MapLayerIds.STOPS_CLUSTER_CIRCLE_LAYER, MapLayerIds.STOPS_SOURCE)
+            .withFilter(Expression.has("point_count"))
+            .withProperties(
+                PropertyFactory.circleColor(
+                    Expression.step(
+                        Expression.get("point_count"),
+                        Expression.literal(clusterColor),
+                        Expression.stop(25, Expression.literal(clusterLargeColor)),
+                    )
+                ),
+                PropertyFactory.circleRadius(
+                    Expression.step(
+                        Expression.get("point_count"),
+                        Expression.literal(15f),
+                        Expression.stop(10, Expression.literal(18f)),
+                        Expression.stop(40, Expression.literal(22f)),
+                    )
+                ),
+                PropertyFactory.circleStrokeWidth(2.2f),
+                PropertyFactory.circleStrokeColor(if (isDarkTheme) "#111318" else "#FFFFFF"),
+                PropertyFactory.circleOpacity(0.92f),
+            )
+    )
+
+    style.addLayer(
+        SymbolLayer(MapLayerIds.STOPS_CLUSTER_COUNT_LAYER, MapLayerIds.STOPS_SOURCE)
+            .withFilter(Expression.has("point_count"))
+            .withProperties(
+                PropertyFactory.textField(Expression.toString(Expression.get("point_count"))),
+                PropertyFactory.textFont(arrayOf("Noto Sans Bold")),
+                PropertyFactory.textSize(12f),
+                PropertyFactory.textColor(AndroidColor.WHITE),
+                PropertyFactory.textAllowOverlap(true),
+                PropertyFactory.textIgnorePlacement(true),
+            )
+    )
+
+    // Unclustered individual stop/platform circles (crisp & clearly tappable from zoom 13+)
+    style.addLayer(
+        CircleLayer(MapLayerIds.STOPS_UNCLUSTERED_CIRCLE_LAYER, MapLayerIds.STOPS_SOURCE)
+            .withFilter(Expression.not(Expression.has("point_count")))
+            .withProperties(
+                PropertyFactory.circleRadius(
+                    Expression.switchCase(
+                        Expression.eq(Expression.get(MapGeoJsonBuilder.PROP_IS_FAVORITE), Expression.literal(true)),
+                        Expression.literal(9.0f),
+                        Expression.literal(7.0f),
+                    )
+                ),
+                PropertyFactory.circleColor(
+                    Expression.switchCase(
+                        Expression.eq(Expression.get(MapGeoJsonBuilder.PROP_IS_FAVORITE), Expression.literal(true)),
+                        Expression.literal("#F59E0B"),
+                        Expression.literal(if (isDarkTheme) "#93C5FD" else "#0B57D0"),
+                    )
+                ),
+                PropertyFactory.circleStrokeWidth(2.4f),
+                PropertyFactory.circleStrokeColor(if (isDarkTheme) "#111318" else "#FFFFFF"),
+            )
+    )
+
+    // Stop name + platform code labels using OpenFreeMap Liberty's Noto Sans font stack
+    val stopLabelLayer = SymbolLayer(MapLayerIds.STOPS_UNCLUSTERED_LABEL_LAYER, MapLayerIds.STOPS_SOURCE)
+        .withFilter(Expression.not(Expression.has("point_count")))
+        .withProperties(
+            PropertyFactory.textField(Expression.get(MapGeoJsonBuilder.PROP_DISPLAY_LABEL)),
+            PropertyFactory.textFont(arrayOf("Noto Sans Regular")),
+            PropertyFactory.textSize(11.5f),
+            PropertyFactory.textOffset(arrayOf(0f, 1.35f)),
+            PropertyFactory.textAnchor(Property.TEXT_ANCHOR_TOP),
+            PropertyFactory.textColor(if (isDarkTheme) "#E2E2E9" else "#1A1C1E"),
+            PropertyFactory.textHaloColor(if (isDarkTheme) "#111318" else "#FFFFFF"),
+            PropertyFactory.textHaloWidth(1.6f),
+        )
+    stopLabelLayer.minZoom = 14.0f
+    style.addLayer(stopLabelLayer)
+
+    // Selected stop highlight ring so the active stop stands out immediately on the map
+    style.addSource(GeoJsonSource(MapLayerIds.SELECTED_STOP_SOURCE))
+    style.addLayer(
+        CircleLayer(MapLayerIds.SELECTED_STOP_HALO_LAYER, MapLayerIds.SELECTED_STOP_SOURCE).withProperties(
+            PropertyFactory.circleRadius(18f),
+            PropertyFactory.circleColor("#0B57D0"),
+            PropertyFactory.circleOpacity(0.24f),
+        )
+    )
+    style.addLayer(
+        CircleLayer(MapLayerIds.SELECTED_STOP_DOT_LAYER, MapLayerIds.SELECTED_STOP_SOURCE).withProperties(
+            PropertyFactory.circleRadius(10f),
+            PropertyFactory.circleColor("#0B57D0"),
+            PropertyFactory.circleStrokeWidth(3.0f),
+            PropertyFactory.circleStrokeColor("#FFFFFF"),
+        )
+    )
+
+    // 3. User location indicator
+    style.addSource(GeoJsonSource(MapLayerIds.USER_LOCATION_SOURCE))
+    style.addLayer(
+        CircleLayer(MapLayerIds.USER_LOCATION_HALO_LAYER, MapLayerIds.USER_LOCATION_SOURCE).withProperties(
+            PropertyFactory.circleRadius(14f),
+            PropertyFactory.circleColor("#3B82F6"),
+            PropertyFactory.circleOpacity(0.22f),
+        )
+    )
+    style.addLayer(
+        CircleLayer(MapLayerIds.USER_LOCATION_DOT_LAYER, MapLayerIds.USER_LOCATION_SOURCE).withProperties(
+            PropertyFactory.circleRadius(6.5f),
+            PropertyFactory.circleColor("#1D4ED8"),
+            PropertyFactory.circleStrokeWidth(2.5f),
+            PropertyFactory.circleStrokeColor("#FFFFFF"),
+        )
+    )
+
+    // 4. Live & Estimated Vehicles (bearing arrow underneath + upright crisp line badge on top)
+    style.addSource(GeoJsonSource(MapLayerIds.VEHICLES_SOURCE))
+    style.addLayer(
+        SymbolLayer(MapLayerIds.VEHICLES_BEARING_LAYER, MapLayerIds.VEHICLES_SOURCE)
+            .withFilter(Expression.eq(Expression.get(MapGeoJsonBuilder.PROP_HAS_BEARING), Expression.literal(true)))
+            .withProperties(
+                PropertyFactory.iconImage(Expression.get(MapGeoJsonBuilder.PROP_ARROW_ICON_ID)),
+                PropertyFactory.iconRotate(Expression.get(MapGeoJsonBuilder.PROP_BEARING)),
+                PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.iconIgnorePlacement(true),
+            )
+    )
+    style.addLayer(
+        SymbolLayer(MapLayerIds.VEHICLES_BADGE_LAYER, MapLayerIds.VEHICLES_SOURCE)
+            .withProperties(
+                PropertyFactory.iconImage(Expression.get(MapGeoJsonBuilder.PROP_ICON_ID)),
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.iconIgnorePlacement(true),
+            )
+    )
+}

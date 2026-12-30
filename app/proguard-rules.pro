@@ -2,9 +2,9 @@
 -keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod, Exceptions, RuntimeVisibleAnnotations
 
 # App & domain models / DTOs / realtime / network
--keep class dev.spoj.transit.core.model.** { *; }
--keep class dev.spoj.transit.core.network.** { *; }
--keep class dev.spoj.transit.data.realtime.** { *; }
+-keep class dev.spojka.transit.core.model.** { *; }
+-keep class dev.spojka.transit.core.network.** { *; }
+-keep class dev.spojka.transit.data.realtime.** { *; }
 
 # Kotlinx Serialization
 -keepattributes *Annotation*, InnerClasses
@@ -15,11 +15,11 @@
 -keepclasseswithmembers class kotlinx.serialization.json.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
--keep,includedescriptorclasses class dev.spoj.transit.**$$serializer { *; }
--keepclassmembers class dev.spoj.transit.** {
+-keep,includedescriptorclasses class dev.spojka.transit.**$$serializer { *; }
+-keepclassmembers class dev.spojka.transit.** {
     *** Companion;
 }
--keepclasseswithmembers class dev.spoj.transit.** {
+-keepclasseswithmembers class dev.spojka.transit.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
 

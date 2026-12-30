@@ -1,0 +1,1249 @@
+package dev.spojka.transit.core.database.region
+
+import dev.spojka.transit.core.model.CalendarDateException
+import dev.spojka.transit.core.model.Departure
+import dev.spojka.transit.core.model.FeedMeta
+import dev.spojka.transit.core.model.GtfsDate
+import dev.spojka.transit.core.model.GtfsTime
+import dev.spojka.transit.core.model.NearbyStop
+import dev.spojka.transit.core.model.Route
+import dev.spojka.transit.core.model.RouteType
+import dev.spojka.transit.core.model.ServiceCalendar
+import dev.spojka.transit.core.model.ServiceCalendarResolver
+import dev.spojka.transit.core.model.ShapePoint
+import dev.spojka.transit.core.model.Stop
+import dev.spojka.transit.core.model.StopTime
+import dev.spojka.transit.core.model.TextNormalizer
+import dev.spojka.transit.core.model.Transfer
+import java.time.DayOfWeek
+import java.time.LocalDate
+import kotlin.math.asin
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+data class ActiveTripSummary(
+    val tripId: String,
+    val routeId: String,
+    val routeShortName: String,
+    val routeType: RouteType,
+    val headsign: String?,
+    val shapeId: String?,
+    val serviceDate: Int,
+    val effectiveQueryTimeSec: Int,
+    val wheelchairAccessible: Boolean,
+)
+
+/**
+ * Logical transit station grouping child platforms by `parent_station` or identical
+ * normalized stop name within 250 meters.
+ */
+data class StopGroup(
+    val primaryStop: Stop,
+    val platforms: List<Stop>,
+) {
+    val allStopIds: List<String>
+        get() = (listOf(primaryStop.stopId) + platforms.map { it.stopId }).distinct()
+}
+
+data class TripTimelineStop(
+    val stopSequence: Int,
+    val stopId: String,
+    val stopName: String,
+    val platformCode: String?,
+    val arrivalSec: Int,
+    val departureSec: Int,
+    val lat: Double,
+    val lon: Double,
+    val wheelchairBoarding: Int,
+    val zoneId: String? = null,
+)
+
+/**
+ * Result of finding the previous (`direction < 0`) or next (`direction > 0`) scheduled trip
+ * on the same route connecting the boarding stop (or sibling platform) to the alighting stop.
+ */
+data class AdjacentLegTripMatch(
+    val tripId: String,
+    val boardStopSequence: Int,
+    val alightStopSequence: Int,
+    val departureSec: Int,
+    val arrivalSec: Int,
+    val headsign: String,
+    val shapeId: String?,
+    val wheelchairAccessible: Boolean,
+    val bikesAllowed: Boolean,
+    val timelineSlice: List<TripTimelineStop>,
+)
+
+data class RouteDirectionInfo(
+    val directionId: Int,
+    val headsign: String,
+    val tripCount: Int,
+)
+
+enum class ServiceDayKind {
+    WORKDAYS,
+    SATURDAYS,
+    SUNDAYS_HOLIDAYS,
+}
+
+/**
+ * Classic CZ/SK stop-pole timetable grid grouping scheduled departure minutes by hour.
+ */
+data class StopTimetableGrid(
+    val stopId: String,
+    val routeId: String,
+    val directionId: Int,
+    val serviceDayKind: ServiceDayKind,
+    val departuresByHour: Map<Int, List<Int>>,
+    val headsign: String?,
+)
+
+data class BatchTripStopInfo(
+    val stopSequence: Int,
+    val stopId: String,
+    val arrivalSec: Int,
+    val departureSec: Int,
+    val lat: Double,
+    val lon: Double,
+)
+
+data class BatchTripMeta(
+    val tripId: String,
+    val routeId: String,
+    val routeShortName: String,
+    val routeType: RouteType,
+    val headsign: String?,
+    val wheelchairAccessible: Boolean,
+    val stops: List<BatchTripStopInfo>,
+)
+
+/**
+ * Pure SQL query layer over a single per-region SQLite GTFS database (`region_<id>.db`).
+ */
+class RegionDao(
+    private val db: ReadOnlySqlDatabase,
+) {
+
+    fun getFeedMeta(): FeedMeta {
+        val map = mutableMapOf<String, String>()
+        db.rawQuery("SELECT key, value FROM feed_meta").use { cursor ->
+            while (cursor.moveToNext()) {
+                val k = cursor.getString(0) ?: continue
+                val v = cursor.getString(1) ?: continue
+                map[k] = v
+            }
+        }
+        return FeedMeta(
+            schemaVersion = map["schema_version"]?.toIntOrNull() ?: RegionSchema.SCHEMA_VERSION,
+            regionId = map["region_id"].orEmpty(),
+            feedPublisherName = map["feed_publisher_name"],
+            feedVersion = map["feed_version"],
+            validFrom = map["valid_from"]?.let { runCatching { GtfsDate.parseFlexible(it) }.getOrDefault(0) } ?: 0,
+            validTo = map["valid_to"]?.let { runCatching { GtfsDate.parseFlexible(it) }.getOrDefault(0) } ?: 0,
+            timezone = map["timezone"] ?: "Europe/Prague",
+            builtAt = map["built_at"],
+        )
+    }
+
+    fun getStopById(stopId: String): Stop? {
+        val sql = """
+            SELECT stop_id, stop_name, stop_name_ascii, stop_lat, stop_lon,
+                   location_type, parent_station, platform_code, zone_id, wheelchair_boarding
+            FROM stops
+            WHERE stop_id = ?
+            LIMIT 1
+        """.trimIndent()
+        return db.rawQuery(sql, arrayOf(stopId)).use { cursor ->
+            if (cursor.moveToNext()) cursor.readStop() else null
+        }
+    }
+
+    fun getChildStops(parentStationId: String): List<Stop> {
+        val sql = """
+            SELECT stop_id, stop_name, stop_name_ascii, stop_lat, stop_lon,
+                   location_type, parent_station, platform_code, zone_id, wheelchair_boarding
+            FROM stops
+            WHERE parent_station = ?
+            ORDER BY platform_code ASC, stop_id ASC
+        """.trimIndent()
+        return db.rawQuery(sql, arrayOf(parentStationId)).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(cursor.readStop())
+            }
+        }
+    }
+
+    /**
+     * Diacritic-insensitive FTS4 prefix search with Czech/Slovak abbreviation expansion
+     * ("hl. n." -> "hlavni nadrazi" / "hlavna stanica").
+     * Uses standard FTS4 syntax compatible with stock Android SQLiteDatabase across API 26–36.
+     */
+    fun searchStops(query: String, limit: Int = 30): List<Stop> {
+        val variants = TextNormalizer.expandSearchVariants(query)
+        if (variants.isEmpty()) return emptyList()
+
+        val ftsSql = """
+            SELECT s.stop_id, s.stop_name, s.stop_name_ascii, s.stop_lat, s.stop_lon,
+                   s.location_type, s.parent_station, s.platform_code, s.zone_id, s.wheelchair_boarding
+            FROM stops_fts f
+            JOIN stops s ON s.stop_id = f.stop_id
+            WHERE stops_fts MATCH ?
+            ORDER BY (s.stop_name_ascii = ?) DESC,
+                     (s.stop_name_ascii LIKE ?) DESC,
+                     s.location_type DESC,
+                     length(s.stop_name) ASC
+            LIMIT ?
+        """.trimIndent()
+
+        val collected = LinkedHashMap<String, Stop>()
+        for (variant in variants) {
+            val tokens = variant.split(' ').map { it.trim() }.filter { it.isNotEmpty() }
+            if (tokens.isEmpty()) continue
+            val ftsMatch = tokens.joinToString(separator = " ") { token -> "${token.replace("\"", "")}*" }
+            val exact = variant
+            val prefix = "$variant%"
+            val variantResults = runCatching {
+                db.rawQuery(ftsSql, arrayOf(ftsMatch, exact, prefix, limit.toString())).use { cursor ->
+                    buildList {
+                        while (cursor.moveToNext()) add(cursor.readStop())
+                    }
+                }
+            }.getOrDefault(emptyList())
+            for (stop in variantResults) {
+                collected.putIfAbsent(stop.stopId, stop)
+                if (collected.size >= limit) break
+            }
+            if (collected.size >= limit) break
+        }
+
+        if (collected.isNotEmpty()) {
+            return collected.values.take(limit)
+        }
+
+        val ascii = TextNormalizer.toAsciiLowercase(query)
+        if (ascii.isEmpty()) return emptyList()
+        val fallbackSql = """
+            SELECT stop_id, stop_name, stop_name_ascii, stop_lat, stop_lon,
+                   location_type, parent_station, platform_code, zone_id, wheelchair_boarding
+            FROM stops
+            WHERE stop_name_ascii LIKE ?
+            ORDER BY (stop_name_ascii = ?) DESC,
+                     (stop_name_ascii LIKE ?) DESC,
+                     length(stop_name) ASC
+            LIMIT ?
+        """.trimIndent()
+        return db.rawQuery(fallbackSql, arrayOf("%$ascii%", ascii, "$ascii%", limit.toString())).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(cursor.readStop())
+            }
+        }
+    }
+
+    /**
+     * Searches stops via FTS5 + CZ/SK abbreviation expansion and groups child platforms by
+     * `parent_station` or identical normalized stop name within 250 meters into [StopGroup]s.
+     */
+    fun searchStopsGrouped(query: String, limit: Int = 25): List<StopGroup> {
+        val rawMatches = searchStops(query, limit = (limit * 6).coerceAtLeast(60))
+        if (rawMatches.isEmpty()) return emptyList()
+
+        val parentIdsToLoad = rawMatches.mapNotNull { stop ->
+            when {
+                stop.locationType == 1 -> stop.stopId
+                !stop.parentStation.isNullOrBlank() -> stop.parentStation
+                else -> null
+            }
+        }.distinct()
+
+        val parentsById = mutableMapOf<String, Stop>()
+        val childrenByParent = mutableMapOf<String, List<Stop>>()
+        for (parentId in parentIdsToLoad) {
+            getStopById(parentId)?.let { parentsById[parentId] = it }
+            val kids = getChildStops(parentId)
+            if (kids.isNotEmpty()) {
+                childrenByParent[parentId] = kids
+            }
+        }
+
+        val groups = mutableListOf<StopGroup>()
+        val handledParentIds = mutableSetOf<String>()
+        val standaloneBuckets = mutableListOf<MutableList<Stop>>()
+
+        for (stop in rawMatches) {
+            val resolvedParentId = when {
+                stop.locationType == 1 -> stop.stopId
+                !stop.parentStation.isNullOrBlank() -> stop.parentStation
+                else -> null
+            }
+
+            if (resolvedParentId != null) {
+                if (handledParentIds.add(resolvedParentId)) {
+                    val children = childrenByParent[resolvedParentId].orEmpty()
+                    val primary = parentsById[resolvedParentId] ?: children.firstOrNull() ?: stop
+                    val platforms = if (children.isNotEmpty()) children else listOf(stop)
+                    groups.add(StopGroup(primaryStop = primary, platforms = platforms))
+                }
+            } else {
+                val matchingBucket = standaloneBuckets.firstOrNull { bucket ->
+                    val anchor = bucket.first()
+                    anchor.stopNameAscii == stop.stopNameAscii && areSameStationProximity(anchor, stop)
+                }
+                if (matchingBucket != null) {
+                    if (matchingBucket.none { it.stopId == stop.stopId }) {
+                        matchingBucket.add(stop)
+                    }
+                } else {
+                    standaloneBuckets.add(mutableListOf(stop))
+                }
+            }
+        }
+
+        for (bucket in standaloneBuckets) {
+            val sorted = bucket.sortedWith(
+                compareBy<Stop> { it.platformCode.orEmpty() }.thenBy { it.stopId }
+            )
+            groups.add(StopGroup(primaryStop = sorted.first(), platforms = sorted))
+        }
+
+        return groups.take(limit)
+    }
+
+    /**
+     * Returns stops within the visible map viewport bounding box, strictly excluding sentinel
+     * coordinates (`stop_lat <= 1.0 OR stop_lon <= 1.0`), ordered by proximity to the viewport
+     * center so central stops are never truncated alphabetically.
+     */
+    fun getStopsInBounds(
+        minLat: Double,
+        maxLat: Double,
+        minLon: Double,
+        maxLon: Double,
+        limit: Int = 500,
+    ): List<Stop> {
+        val centerLat = (minLat + maxLat) / 2.0
+        val centerLon = (minLon + maxLon) / 2.0
+        val sql = """
+            SELECT stop_id, stop_name, stop_name_ascii, stop_lat, stop_lon,
+                   location_type, parent_station, platform_code, zone_id, wheelchair_boarding
+            FROM stops
+            WHERE stop_lat > 1.0 AND stop_lon > 1.0
+              AND stop_lat BETWEEN ? AND ?
+              AND stop_lon BETWEEN ? AND ?
+            ORDER BY ((stop_lat - ?) * (stop_lat - ?) + (stop_lon - ?) * (stop_lon - ?)) ASC
+            LIMIT ?
+        """.trimIndent()
+        val cLat = centerLat.toString()
+        val cLon = centerLon.toString()
+        val args = arrayOf(
+            minLat.toString(),
+            maxLat.toString(),
+            minLon.toString(),
+            maxLon.toString(),
+            cLat,
+            cLat,
+            cLon,
+            cLon,
+            limit.toString(),
+        )
+        return db.rawQuery(sql, args).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(cursor.readStop())
+            }
+        }
+    }
+
+    fun getNearbyStops(
+        lat: Double,
+        lon: Double,
+        radiusMeters: Double,
+        limit: Int = 20,
+    ): List<NearbyStop> {
+        val latDelta = radiusMeters / 111_320.0
+        val cosLat = cos(Math.toRadians(lat)).coerceAtLeast(0.01)
+        val lonDelta = radiusMeters / (111_320.0 * cosLat)
+
+        val sql = """
+            SELECT stop_id, stop_name, stop_name_ascii, stop_lat, stop_lon,
+                   location_type, parent_station, platform_code, zone_id, wheelchair_boarding
+            FROM stops
+            WHERE stop_lat > 1.0 AND stop_lon > 1.0
+              AND stop_lat BETWEEN ? AND ?
+              AND stop_lon BETWEEN ? AND ?
+        """.trimIndent()
+
+        val args = arrayOf(
+            (lat - latDelta).toString(),
+            (lat + latDelta).toString(),
+            (lon - lonDelta).toString(),
+            (lon + lonDelta).toString(),
+        )
+
+        val candidates = db.rawQuery(sql, args).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    val stop = cursor.readStop()
+                    val dist = haversineMeters(lat, lon, stop.lat, stop.lon)
+                    if (dist <= radiusMeters) {
+                        add(NearbyStop(stop = stop, distanceMeters = dist))
+                    }
+                }
+            }
+        }
+
+        return candidates.sortedBy { it.distanceMeters }.take(limit)
+    }
+
+    fun getAllRoutes(): List<Route> = getRoutes()
+
+    fun getRoutes(): List<Route> {
+        val sql = """
+            SELECT route_id, agency_id, route_short_name, route_long_name,
+                   route_type, route_color, route_text_color
+            FROM routes
+            ORDER BY route_type ASC, length(route_short_name) ASC, route_short_name ASC
+        """.trimIndent()
+        return db.rawQuery(sql).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    val rawType = cursor.getInt(4)
+                    add(
+                        Route(
+                            routeId = cursor.getString(0).orEmpty(),
+                            agencyId = cursor.getString(1),
+                            shortName = cursor.getString(2).orEmpty(),
+                            longName = cursor.getString(3),
+                            routeType = RouteType.fromGtfsCode(rawType),
+                            rawRouteType = rawType,
+                            color = cursor.getString(5),
+                            textColor = cursor.getString(6),
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun getRouteDirections(routeId: String): List<RouteDirectionInfo> {
+        val sql = """
+            SELECT direction_id, COALESCE(trip_headsign, ''), COUNT(*) AS cnt
+            FROM trips
+            WHERE route_id = ?
+            GROUP BY direction_id, trip_headsign
+            ORDER BY direction_id ASC, cnt DESC
+        """.trimIndent()
+        val byDirection = linkedMapOf<Int, Pair<String, Int>>()
+        val totalCounts = mutableMapOf<Int, Int>()
+        db.rawQuery(sql, arrayOf(routeId)).use { cursor ->
+            while (cursor.moveToNext()) {
+                val dirId = cursor.getInt(0)
+                val headsign = cursor.getString(1).orEmpty()
+                val cnt = cursor.getInt(2)
+                totalCounts[dirId] = (totalCounts[dirId] ?: 0) + cnt
+                if (!byDirection.containsKey(dirId) && headsign.isNotBlank()) {
+                    byDirection[dirId] = headsign to cnt
+                } else if (!byDirection.containsKey(dirId)) {
+                    byDirection[dirId] = "" to cnt
+                }
+            }
+        }
+        return byDirection.entries.map { (dirId, pair) ->
+            RouteDirectionInfo(
+                directionId = dirId,
+                headsign = pair.first,
+                tripCount = totalCounts[dirId] ?: pair.second,
+            )
+        }
+    }
+
+    fun getRouteStops(routeId: String, directionId: Int): List<Stop> {
+        val repTripSql = """
+            SELECT st.trip_id
+            FROM trips t
+            JOIN stop_times st ON st.trip_id = t.trip_id
+            WHERE t.route_id = ? AND t.direction_id = ?
+            GROUP BY st.trip_id
+            ORDER BY COUNT(*) DESC
+            LIMIT 1
+        """.trimIndent()
+        val repTripId = db.rawQuery(repTripSql, arrayOf(routeId, directionId.toString())).use { cursor ->
+            if (cursor.moveToNext()) cursor.getString(0) else null
+        } ?: return emptyList()
+
+        val stopsSql = """
+            SELECT s.stop_id, s.stop_name, s.stop_name_ascii, s.stop_lat, s.stop_lon,
+                   s.location_type, s.parent_station, s.platform_code, s.zone_id, s.wheelchair_boarding
+            FROM stop_times st
+            JOIN stops s ON s.stop_id = st.stop_id
+            WHERE st.trip_id = ?
+            ORDER BY st.stop_sequence ASC
+        """.trimIndent()
+        return db.rawQuery(stopsSql, arrayOf(repTripId)).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(cursor.readStop())
+            }
+        }
+    }
+
+    /**
+     * Classic stop-pole timetable grid (`hour -> sorted minutes`) for a given stop, route, direction,
+     * and [ServiceDayKind] (Workdays / Saturdays / Sundays & Holidays).
+     */
+    fun getStopTimetable(
+        stopId: String,
+        routeId: String,
+        directionId: Int,
+        serviceDayKind: ServiceDayKind,
+    ): StopTimetableGrid {
+        val serviceIds = getServiceIdsForDayKind(serviceDayKind)
+        if (serviceIds.isEmpty()) {
+            return StopTimetableGrid(stopId, routeId, directionId, serviceDayKind, emptyMap(), null)
+        }
+
+        val placeholders = serviceIds.joinToString(",") { "?" }
+        val sql = """
+            SELECT DISTINCT st.departure_sec, COALESCE(t.trip_headsign, '')
+            FROM stop_times st
+            JOIN trips t ON t.trip_id = st.trip_id
+            WHERE st.stop_id = ?
+              AND t.route_id = ?
+              AND t.direction_id = ?
+              AND st.pickup_type != 1
+              AND t.service_id IN ($placeholders)
+            ORDER BY st.departure_sec ASC
+        """.trimIndent()
+
+        val args = buildList {
+            add(stopId)
+            add(routeId)
+            add(directionId.toString())
+            addAll(serviceIds)
+        }.toTypedArray()
+
+        val byHour = linkedMapOf<Int, MutableSet<Int>>()
+        var sampleHeadsign: String? = null
+        db.rawQuery(sql, args).use { cursor ->
+            while (cursor.moveToNext()) {
+                val depSec = cursor.getInt(0)
+                val hs = cursor.getString(1)?.takeIf { it.isNotBlank() }
+                if (sampleHeadsign == null && hs != null) {
+                    sampleHeadsign = hs
+                }
+                val wrappedSec = depSec % GtfsTime.SECONDS_PER_DAY
+                val hour = wrappedSec / GtfsTime.SECONDS_PER_HOUR
+                val minute = (wrappedSec % GtfsTime.SECONDS_PER_HOUR) / GtfsTime.SECONDS_PER_MINUTE
+                byHour.getOrPut(hour) { linkedSetOf() }.add(minute)
+            }
+        }
+
+        val sortedGrid = byHour.entries
+            .sortedBy { it.key }
+            .associate { (hour, mins) -> hour to mins.sorted() }
+
+        return StopTimetableGrid(
+            stopId = stopId,
+            routeId = routeId,
+            directionId = directionId,
+            serviceDayKind = serviceDayKind,
+            departuresByHour = sortedGrid,
+            headsign = sampleHeadsign,
+        )
+    }
+
+    fun getTripTimeline(tripId: String): List<TripTimelineStop> {
+        val sql = """
+            SELECT st.stop_sequence, st.stop_id, s.stop_name, s.platform_code,
+                   st.arrival_sec, st.departure_sec, s.stop_lat, s.stop_lon, s.wheelchair_boarding,
+                   s.zone_id
+            FROM stop_times st
+            JOIN stops s ON s.stop_id = st.stop_id
+            WHERE st.trip_id = ?
+            ORDER BY st.stop_sequence ASC
+        """.trimIndent()
+        return db.rawQuery(sql, arrayOf(tripId)).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    add(
+                        TripTimelineStop(
+                            stopSequence = cursor.getInt(0),
+                            stopId = cursor.getString(1).orEmpty(),
+                            stopName = cursor.getString(2).orEmpty(),
+                            platformCode = cursor.getString(3),
+                            arrivalSec = cursor.getInt(4),
+                            departureSec = cursor.getInt(5),
+                            lat = cursor.getDouble(6),
+                            lon = cursor.getDouble(7),
+                            wheelchairBoarding = cursor.getInt(8),
+                            zoneId = cursor.getString(9),
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Finds the immediately previous (`direction < 0`) or next (`direction > 0`) trip on [routeId]
+     * connecting [fromStopId] to [toStopId] (also matching sibling platforms of the same
+     * `parent_station` so platform changes on trains/hubs work seamlessly).
+     */
+    fun findAdjacentTripForLeg(
+        routeId: String,
+        fromStopId: String,
+        toStopId: String,
+        serviceDate: LocalDate,
+        currentScheduledDepartureSec: Int,
+        currentTripId: String,
+        direction: Int,
+    ): AdjacentLegTripMatch? {
+        if (direction == 0 || routeId.isBlank() || fromStopId.isBlank() || toStopId.isBlank()) return null
+
+        val fromStopIds = expandSiblingPlatformIds(fromStopId)
+        val toStopIds = expandSiblingPlatformIds(toStopId)
+
+        val todayServices = getActiveServiceIds(GtfsDate.toInt(serviceDate))
+        val yesterdayServices = if (currentScheduledDepartureSec < 5 * GtfsTime.SECONDS_PER_HOUR) {
+            getActiveServiceIds(GtfsDate.toInt(serviceDate.minusDays(1)))
+        } else {
+            emptySet()
+        }
+
+        data class RawCandidate(
+            val tripId: String,
+            val boardSeq: Int,
+            val alightSeq: Int,
+            val depSec: Int,
+            val arrSec: Int,
+            val headsign: String,
+            val shapeId: String?,
+            val wheelchair: Boolean,
+            val bikes: Boolean,
+            val timeOffsetSec: Int,
+        )
+
+        fun queryServiceSet(services: Set<String>, timeOffsetSec: Int): RawCandidate? {
+            if (services.isEmpty()) return null
+            val shiftedCurrentSec = currentScheduledDepartureSec - timeOffsetSec
+            val svcList = services.toList()
+            val fromPh = fromStopIds.joinToString(",") { "?" }
+            val toPh = toStopIds.joinToString(",") { "?" }
+            val svcPh = svcList.joinToString(",") { "?" }
+            val cmpOp = if (direction > 0) ">" else "<"
+            val orderDir = if (direction > 0) "ASC" else "DESC"
+            val extraNightFilter = if (timeOffsetSec < 0) " AND st1.departure_sec >= ${GtfsTime.SECONDS_PER_DAY}" else ""
+
+            val sql = """
+                SELECT t.trip_id, st1.stop_sequence, st2.stop_sequence,
+                       st1.departure_sec, st2.arrival_sec,
+                       COALESCE(t.trip_headsign, ''), t.shape_id,
+                       t.wheelchair_accessible, t.bikes_allowed
+                FROM trips t
+                JOIN stop_times st1 ON st1.trip_id = t.trip_id
+                  AND st1.stop_id IN ($fromPh)
+                  AND st1.pickup_type != 1
+                JOIN stop_times st2 ON st2.trip_id = t.trip_id
+                  AND st2.stop_id IN ($toPh)
+                  AND st2.drop_off_type != 1
+                WHERE t.route_id = ?
+                  AND t.service_id IN ($svcPh)
+                  AND st1.stop_sequence < st2.stop_sequence
+                  $extraNightFilter
+                  AND (st1.departure_sec $cmpOp ? OR (st1.departure_sec = ? AND t.trip_id $cmpOp ?))
+                ORDER BY st1.departure_sec $orderDir, st2.arrival_sec $orderDir, t.trip_id $orderDir
+                LIMIT 1
+            """.trimIndent()
+
+            val args = buildList<String>(fromStopIds.size + toStopIds.size + svcList.size + 4) {
+                addAll(fromStopIds)
+                addAll(toStopIds)
+                add(routeId)
+                addAll(svcList)
+                add(shiftedCurrentSec.toString())
+                add(shiftedCurrentSec.toString())
+                add(currentTripId)
+            }.toTypedArray()
+
+            return db.rawQuery(sql, args).use { c ->
+                if (c.moveToNext()) {
+                    RawCandidate(
+                        tripId = c.getString(0).orEmpty(),
+                        boardSeq = c.getInt(1),
+                        alightSeq = c.getInt(2),
+                        depSec = c.getInt(3) + timeOffsetSec,
+                        arrSec = c.getInt(4) + timeOffsetSec,
+                        headsign = c.getString(5).orEmpty(),
+                        shapeId = c.getString(6),
+                        wheelchair = c.getInt(7) == 1,
+                        bikes = c.getInt(8) == 1,
+                        timeOffsetSec = timeOffsetSec,
+                    )
+                } else {
+                    null
+                }
+            }
+        }
+
+        val candidates = listOfNotNull(
+            queryServiceSet(todayServices, 0),
+            queryServiceSet(yesterdayServices, -GtfsTime.SECONDS_PER_DAY),
+        )
+        val best = if (direction > 0) {
+            candidates.minWithOrNull(compareBy<RawCandidate> { it.depSec }.thenBy { it.arrSec })
+        } else {
+            candidates.maxWithOrNull(compareBy<RawCandidate> { it.depSec }.thenBy { it.arrSec })
+        } ?: return null
+
+        val fullTimeline = getTripTimeline(best.tripId)
+        val slice = fullTimeline
+            .filter { it.stopSequence in best.boardSeq..best.alightSeq }
+            .map { stop ->
+                if (best.timeOffsetSec == 0) {
+                    stop
+                } else {
+                    stop.copy(
+                        arrivalSec = stop.arrivalSec + best.timeOffsetSec,
+                        departureSec = stop.departureSec + best.timeOffsetSec,
+                    )
+                }
+            }
+        if (slice.size < 2) return null
+
+        return AdjacentLegTripMatch(
+            tripId = best.tripId,
+            boardStopSequence = best.boardSeq,
+            alightStopSequence = best.alightSeq,
+            departureSec = best.depSec,
+            arrivalSec = best.arrSec,
+            headsign = best.headsign.ifBlank { slice.last().stopName },
+            shapeId = best.shapeId,
+            wheelchairAccessible = best.wheelchair,
+            bikesAllowed = best.bikes,
+            timelineSlice = slice,
+        )
+    }
+
+    private fun expandSiblingPlatformIds(stopId: String): List<String> {
+        val stop = getStopById(stopId) ?: return listOf(stopId)
+        val parentId = when {
+            stop.locationType == 1 -> stop.stopId
+            !stop.parentStation.isNullOrBlank() -> stop.parentStation
+            else -> null
+        } ?: return listOf(stopId)
+        val kids = getChildStops(parentId).map { it.stopId }
+        return if (kids.isEmpty()) listOf(stopId) else (listOf(stopId) + kids).distinct()
+    }
+
+    fun getActiveServiceIds(yyyymmdd: Int): Set<String> {
+        val calendars = db.rawQuery(
+            """
+            SELECT service_id, monday, tuesday, wednesday, thursday, friday, saturday, sunday,
+                   start_date, end_date
+            FROM calendar
+            WHERE start_date <= ? AND end_date >= ?
+            """.trimIndent(),
+            arrayOf(yyyymmdd.toString(), yyyymmdd.toString()),
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    add(
+                        ServiceCalendar(
+                            serviceId = cursor.getString(0).orEmpty(),
+                            monday = cursor.getInt(1) == 1,
+                            tuesday = cursor.getInt(2) == 1,
+                            wednesday = cursor.getInt(3) == 1,
+                            thursday = cursor.getInt(4) == 1,
+                            friday = cursor.getInt(5) == 1,
+                            saturday = cursor.getInt(6) == 1,
+                            sunday = cursor.getInt(7) == 1,
+                            startDate = cursor.getInt(8),
+                            endDate = cursor.getInt(9),
+                        )
+                    )
+                }
+            }
+        }
+
+        val exceptions = db.rawQuery(
+            "SELECT service_id, date, exception_type FROM calendar_dates WHERE date = ?",
+            arrayOf(yyyymmdd.toString()),
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    add(
+                        CalendarDateException(
+                            serviceId = cursor.getString(0).orEmpty(),
+                            date = cursor.getInt(1),
+                            exceptionType = cursor.getInt(2),
+                        )
+                    )
+                }
+            }
+        }
+
+        return ServiceCalendarResolver.resolveActiveServiceIds(yyyymmdd, calendars, exceptions)
+    }
+
+    /**
+     * Queries upcoming departures across one or more [stopIds] (e.g. all platforms of a station),
+     * automatically combining today's services with yesterday's midnight-spillover trips (>= 24:00:00).
+     */
+    fun getDepartures(
+        stopIds: Collection<String>,
+        serviceDate: LocalDate,
+        fromSec: Int,
+        limit: Int = 30,
+    ): List<Departure> = getDeparturesForStopGroup(
+        stopIds = stopIds,
+        dateYyyymmdd = GtfsDate.toInt(serviceDate),
+        prevDateYyyymmdd = GtfsDate.toInt(serviceDate.minusDays(1)),
+        nowSec = fromSec,
+        windowSec = 0,
+        limit = limit,
+    )
+
+    /**
+     * Fast departure board query across all platforms of a [StopGroup] (or single platform),
+     * supporting midnight spillover from [prevDateYyyymmdd] and an optional time window [windowSec].
+     */
+    fun getDeparturesForStopGroup(
+        stopIds: Collection<String>,
+        dateYyyymmdd: Int,
+        prevDateYyyymmdd: Int,
+        nowSec: Int,
+        windowSec: Int = 7_200,
+        limit: Int = 40,
+    ): List<Departure> {
+        if (stopIds.isEmpty()) return emptyList()
+
+        val todayServices = getActiveServiceIds(dateYyyymmdd)
+        val yesterdayServices = getActiveServiceIds(prevDateYyyymmdd)
+        val maxTodaySec = if (windowSec > 0) nowSec + windowSec else null
+
+        val departures = mutableListOf<Departure>()
+
+        if (yesterdayServices.isNotEmpty() && nowSec < 6 * GtfsTime.SECONDS_PER_HOUR) {
+            departures += queryDeparturesForServiceSet(
+                stopIds = stopIds,
+                serviceIds = yesterdayServices,
+                serviceDateInt = prevDateYyyymmdd,
+                minDepartureSec = nowSec + GtfsTime.SECONDS_PER_DAY,
+                maxDepartureSec = maxTodaySec?.let { it + GtfsTime.SECONDS_PER_DAY },
+                timeOffsetToTodaySec = -GtfsTime.SECONDS_PER_DAY,
+                limit = limit,
+            )
+        }
+
+        if (todayServices.isNotEmpty()) {
+            departures += queryDeparturesForServiceSet(
+                stopIds = stopIds,
+                serviceIds = todayServices,
+                serviceDateInt = dateYyyymmdd,
+                minDepartureSec = nowSec,
+                maxDepartureSec = maxTodaySec,
+                timeOffsetToTodaySec = 0,
+                limit = limit,
+            )
+        }
+
+        return departures
+            .sortedBy { it.effectiveTimeSec }
+            .take(limit)
+    }
+
+    fun getTripStopTimes(tripId: String): List<StopTime> {
+        val sql = """
+            SELECT trip_id, stop_sequence, stop_id, arrival_sec, departure_sec,
+                   pickup_type, drop_off_type, shape_dist_traveled
+            FROM stop_times
+            WHERE trip_id = ?
+            ORDER BY stop_sequence ASC
+        """.trimIndent()
+        return db.rawQuery(sql, arrayOf(tripId)).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    add(
+                        StopTime(
+                            tripId = cursor.getString(0).orEmpty(),
+                            stopSequence = cursor.getInt(1),
+                            stopId = cursor.getString(2).orEmpty(),
+                            arrivalSec = cursor.getInt(3),
+                            departureSec = cursor.getInt(4),
+                            pickupType = cursor.getInt(5),
+                            dropOffType = cursor.getInt(6),
+                            shapeDistTraveled = if (cursor.isNull(7)) null else cursor.getDouble(7),
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun getShapePoints(shapeId: String): List<ShapePoint> {
+        val sql = """
+            SELECT shape_id, shape_pt_sequence, shape_pt_lat, shape_pt_lon, shape_dist_traveled
+            FROM shapes
+            WHERE shape_id = ?
+            ORDER BY shape_pt_sequence ASC
+        """.trimIndent()
+        return db.rawQuery(sql, arrayOf(shapeId)).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    add(
+                        ShapePoint(
+                            shapeId = cursor.getString(0).orEmpty(),
+                            sequence = cursor.getInt(1),
+                            lat = cursor.getDouble(2),
+                            lon = cursor.getDouble(3),
+                            distTraveled = if (cursor.isNull(4)) null else cursor.getDouble(4),
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun getTransfersFrom(stopId: String): List<Transfer> {
+        val sql = """
+            SELECT from_stop_id, to_stop_id, transfer_type, min_transfer_time
+            FROM transfers
+            WHERE from_stop_id = ?
+        """.trimIndent()
+        return db.rawQuery(sql, arrayOf(stopId)).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    add(
+                        Transfer(
+                            fromStopId = cursor.getString(0).orEmpty(),
+                            toStopId = cursor.getString(1).orEmpty(),
+                            transferType = cursor.getInt(2),
+                            minTransferTimeSec = if (cursor.isNull(3)) null else cursor.getInt(3),
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Finds trips currently in motion at [timeSec] on [serviceDate] (including yesterday's night spillover)
+     * so SchedulePositionInterpolator can estimate vehicle positions offline.
+     */
+    fun getActiveTripsAtTime(
+        serviceDate: LocalDate,
+        timeSec: Int,
+        routeIds: Collection<String>? = null,
+        limit: Int = 200,
+    ): List<ActiveTripSummary> = getActiveTripsSnapshot(
+        dateYyyymmdd = GtfsDate.toInt(serviceDate),
+        prevDateYyyymmdd = GtfsDate.toInt(serviceDate.minusDays(1)),
+        nowSec = timeSec,
+        routeIds = routeIds,
+        limit = limit,
+    )
+
+    fun getActiveTripsSnapshot(
+        dateYyyymmdd: Int,
+        prevDateYyyymmdd: Int,
+        nowSec: Int,
+        routeIds: Collection<String>? = null,
+        limit: Int = 200,
+    ): List<ActiveTripSummary> {
+        val todayServices = getActiveServiceIds(dateYyyymmdd)
+        val yesterdayServices = getActiveServiceIds(prevDateYyyymmdd)
+
+        val result = mutableListOf<ActiveTripSummary>()
+
+        if (yesterdayServices.isNotEmpty() && nowSec < 6 * GtfsTime.SECONDS_PER_HOUR) {
+            result += queryActiveTripsForServiceSet(
+                serviceIds = yesterdayServices,
+                serviceDateInt = prevDateYyyymmdd,
+                querySec = nowSec + GtfsTime.SECONDS_PER_DAY,
+                routeIds = routeIds,
+                limit = limit,
+            )
+        }
+
+        if (todayServices.isNotEmpty() && result.size < limit) {
+            result += queryActiveTripsForServiceSet(
+                serviceIds = todayServices,
+                serviceDateInt = dateYyyymmdd,
+                querySec = nowSec,
+                routeIds = routeIds,
+                limit = limit - result.size,
+            )
+        }
+
+        return result
+    }
+
+    private fun getServiceIdsForDayKind(kind: ServiceDayKind): Set<String> {
+        val whereClause = when (kind) {
+            ServiceDayKind.WORKDAYS -> "(monday = 1 OR tuesday = 1 OR wednesday = 1 OR thursday = 1 OR friday = 1)"
+            ServiceDayKind.SATURDAYS -> "saturday = 1"
+            ServiceDayKind.SUNDAYS_HOLIDAYS -> "sunday = 1"
+        }
+        val fromCalendar = db.rawQuery("SELECT service_id FROM calendar WHERE $whereClause").use { cursor ->
+            buildSet {
+                while (cursor.moveToNext()) {
+                    cursor.getString(0)?.let { add(it) }
+                }
+            }
+        }
+        if (fromCalendar.isNotEmpty()) return fromCalendar
+
+        // Fallback for calendar_dates-only feeds
+        return db.rawQuery("SELECT service_id, date FROM calendar_dates WHERE exception_type = 1").use { cursor ->
+            buildSet {
+                while (cursor.moveToNext()) {
+                    val sid = cursor.getString(0) ?: continue
+                    val date = cursor.getInt(1)
+                    val dow = runCatching { GtfsDate.dayOfWeek(date) }.getOrNull() ?: continue
+                    val matches = when (kind) {
+                        ServiceDayKind.WORKDAYS -> dow in DayOfWeek.MONDAY..DayOfWeek.FRIDAY
+                        ServiceDayKind.SATURDAYS -> dow == DayOfWeek.SATURDAY
+                        ServiceDayKind.SUNDAYS_HOLIDAYS -> dow == DayOfWeek.SUNDAY
+                    }
+                    if (matches) add(sid)
+                }
+            }
+        }
+    }
+
+    private fun queryDeparturesForServiceSet(
+        stopIds: Collection<String>,
+        serviceIds: Set<String>,
+        serviceDateInt: Int,
+        minDepartureSec: Int,
+        maxDepartureSec: Int?,
+        timeOffsetToTodaySec: Int,
+        limit: Int,
+    ): List<Departure> {
+        val stopPlaceholders = stopIds.joinToString(",") { "?" }
+        val servicePlaceholders = serviceIds.joinToString(",") { "?" }
+        val maxClause = if (maxDepartureSec != null) " AND st.departure_sec <= ?" else ""
+        val sql = """
+            SELECT st.trip_id, t.route_id, r.route_short_name, r.route_type,
+                   r.route_color, r.route_text_color, COALESCE(t.trip_headsign, r.route_long_name, ''),
+                   st.stop_id, s.platform_code, st.departure_sec,
+                   t.wheelchair_accessible, t.bikes_allowed
+            FROM stop_times st
+            JOIN trips t ON t.trip_id = st.trip_id
+            JOIN routes r ON r.route_id = t.route_id
+            JOIN stops s ON s.stop_id = st.stop_id
+            WHERE st.stop_id IN ($stopPlaceholders)
+              AND st.departure_sec >= ?
+              $maxClause
+              AND st.pickup_type != 1
+              AND t.service_id IN ($servicePlaceholders)
+            ORDER BY st.departure_sec ASC
+            LIMIT ?
+        """.trimIndent()
+
+        val args = buildList {
+            addAll(stopIds)
+            add(minDepartureSec.toString())
+            if (maxDepartureSec != null) add(maxDepartureSec.toString())
+            addAll(serviceIds)
+            add(limit.toString())
+        }.toTypedArray()
+
+        return db.rawQuery(sql, args).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    val depSec = cursor.getInt(9)
+                    add(
+                        Departure(
+                            tripId = cursor.getString(0).orEmpty(),
+                            routeId = cursor.getString(1).orEmpty(),
+                            routeShortName = cursor.getString(2).orEmpty(),
+                            routeType = RouteType.fromGtfsCode(cursor.getInt(3)),
+                            routeColor = cursor.getString(4),
+                            routeTextColor = cursor.getString(5),
+                            headsign = cursor.getString(6).orEmpty(),
+                            stopId = cursor.getString(7).orEmpty(),
+                            platformCode = cursor.getString(8),
+                            scheduledDepartureSec = depSec,
+                            serviceDate = serviceDateInt,
+                            effectiveTimeSec = depSec + timeOffsetToTodaySec,
+                            wheelchairAccessible = cursor.getInt(10) == 1,
+                            bikesAllowed = cursor.getInt(11) == 1,
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun queryActiveTripsForServiceSet(
+        serviceIds: Set<String>,
+        serviceDateInt: Int,
+        querySec: Int,
+        routeIds: Collection<String>?,
+        limit: Int,
+    ): List<ActiveTripSummary> {
+        val servicePlaceholders = serviceIds.joinToString(",") { "?" }
+        val routeFilter = if (!routeIds.isNullOrEmpty()) {
+            " AND t.route_id IN (${routeIds.joinToString(",") { "?" }})"
+        } else {
+            ""
+        }
+
+        val sql = """
+            SELECT t.trip_id, t.route_id, r.route_short_name, r.route_type,
+                   t.trip_headsign, t.shape_id, t.wheelchair_accessible
+            FROM trips t
+            JOIN routes r ON r.route_id = t.route_id
+            JOIN (
+                SELECT trip_id, MIN(departure_sec) AS first_dep, MAX(arrival_sec) AS last_arr
+                FROM stop_times
+                GROUP BY trip_id
+                HAVING first_dep <= CAST(? AS INTEGER) AND last_arr >= CAST(? AS INTEGER)
+            ) bounds ON bounds.trip_id = t.trip_id
+            WHERE t.service_id IN ($servicePlaceholders)
+            $routeFilter
+            LIMIT ?
+        """.trimIndent()
+
+        val args = buildList {
+            add(querySec.toString())
+            add(querySec.toString())
+            addAll(serviceIds)
+            if (!routeIds.isNullOrEmpty()) {
+                addAll(routeIds)
+            }
+            add(limit.toString())
+        }.toTypedArray()
+
+        return db.rawQuery(sql, args).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    add(
+                        ActiveTripSummary(
+                            tripId = cursor.getString(0).orEmpty(),
+                            routeId = cursor.getString(1).orEmpty(),
+                            routeShortName = cursor.getString(2).orEmpty(),
+                            routeType = RouteType.fromGtfsCode(cursor.getInt(3)),
+                            headsign = cursor.getString(4),
+                            shapeId = cursor.getString(5),
+                            serviceDate = serviceDateInt,
+                            effectiveQueryTimeSec = querySec,
+                            wheelchairAccessible = cursor.getInt(6) == 1,
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Batch-loads trip/route metadata and ordered stop_times + coordinates for live GTFS-RT
+     * trip enrichment and GPS-based real-time delay calculation.
+     */
+    fun getTripsWithStopsBatch(tripIds: Collection<String>): Map<String, BatchTripMeta> {
+        val uniqueIds = tripIds.filter { it.isNotBlank() }.distinct()
+        if (uniqueIds.isEmpty()) return emptyMap()
+
+        val result = LinkedHashMap<String, BatchTripMeta>(uniqueIds.size)
+        for (chunk in uniqueIds.chunked(400)) {
+            val placeholders = chunk.joinToString(",") { "?" }
+            val args = chunk.toTypedArray()
+
+            val headers = LinkedHashMap<String, Array<Any?>>(chunk.size)
+            val tripSql = """
+                SELECT t.trip_id, t.route_id, r.route_short_name, r.route_type,
+                       t.trip_headsign, t.wheelchair_accessible
+                FROM trips t
+                JOIN routes r ON r.route_id = t.route_id
+                WHERE t.trip_id IN ($placeholders)
+            """.trimIndent()
+            db.rawQuery(tripSql, args).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val tid = cursor.getString(0) ?: continue
+                    headers[tid] = arrayOf(
+                        cursor.getString(1).orEmpty(),
+                        cursor.getString(2).orEmpty(),
+                        RouteType.fromGtfsCode(cursor.getInt(3)),
+                        cursor.getString(4),
+                        cursor.getInt(5) == 1,
+                    )
+                }
+            }
+            if (headers.isEmpty()) continue
+
+            val stopsByTrip = LinkedHashMap<String, MutableList<BatchTripStopInfo>>(headers.size)
+            val stopSql = """
+                SELECT st.trip_id, st.stop_sequence, st.stop_id,
+                       st.arrival_sec, st.departure_sec, s.stop_lat, s.stop_lon
+                FROM stop_times st
+                JOIN stops s ON s.stop_id = st.stop_id
+                WHERE st.trip_id IN ($placeholders)
+                ORDER BY st.trip_id ASC, st.stop_sequence ASC
+            """.trimIndent()
+            db.rawQuery(stopSql, args).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val tid = cursor.getString(0) ?: continue
+                    stopsByTrip.getOrPut(tid) { mutableListOf() }.add(
+                        BatchTripStopInfo(
+                            stopSequence = cursor.getInt(1),
+                            stopId = cursor.getString(2).orEmpty(),
+                            arrivalSec = cursor.getInt(3),
+                            departureSec = cursor.getInt(4),
+                            lat = cursor.getDouble(5),
+                            lon = cursor.getDouble(6),
+                        )
+                    )
+                }
+            }
+
+            for ((tid, h) in headers) {
+                result[tid] = BatchTripMeta(
+                    tripId = tid,
+                    routeId = h[0] as String,
+                    routeShortName = h[1] as String,
+                    routeType = h[2] as RouteType,
+                    headsign = h[3] as String?,
+                    wheelchairAccessible = h[4] as Boolean,
+                    stops = stopsByTrip[tid].orEmpty(),
+                )
+            }
+        }
+        return result
+    }
+
+    private fun areSameStationProximity(a: Stop, b: Stop): Boolean {
+        val aValid = a.lat > 1.0 && a.lon > 1.0
+        val bValid = b.lat > 1.0 && b.lon > 1.0
+        if (!aValid && !bValid) return true
+        if (!aValid || !bValid) return false
+        return haversineMeters(a.lat, a.lon, b.lat, b.lon) <= GROUP_PROXIMITY_METERS
+    }
+
+    private fun SqlRowCursor.readStop(): Stop = Stop(
+        stopId = getString(0).orEmpty(),
+        stopName = getString(1).orEmpty(),
+        stopNameAscii = getString(2).orEmpty(),
+        lat = getDouble(3),
+        lon = getDouble(4),
+        locationType = getInt(5),
+        parentStation = getString(6),
+        platformCode = getString(7),
+        zoneId = getString(8),
+        wheelchairBoarding = getInt(9),
+    )
+
+    companion object {
+        private const val EARTH_RADIUS_METERS = 6_371_000.0
+        private const val GROUP_PROXIMITY_METERS = 250.0
+
+        fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+            val dLat = Math.toRadians(lat2 - lat1)
+            val dLon = Math.toRadians(lon2 - lon1)
+            val a = sin(dLat / 2).pow(2) +
+                cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) * sin(dLon / 2).pow(2)
+            val c = 2 * asin(sqrt(a.coerceIn(0.0, 1.0)))
+            return EARTH_RADIUS_METERS * c
+        }
+    }
+}

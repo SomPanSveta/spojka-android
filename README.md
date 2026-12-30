@@ -1,12 +1,12 @@
 # Spojka — Offline-First aplikácia verejnej dopravy pre CZ & SK
 
-**Spojka** (`dev.spoj.transit`) je moderná, rýchla, offline-first Android aplikácia pre cestovné poriadky verejnej dopravy v **Českej republike a na Slovensku** (MHD, regionálne autobusy a vlaky). Inšpiruje sa rýchlosťou a prehľadnosťou Pubtranu, pričom prináša čistý **Material 3** dizajn, živé GPS meškania a polohy vozidiel, interaktívnu vektorovú mapu bez poplatkov a okamžité offline vyhľadávanie spojení bez reklám.
+**Spojka** (`dev.spojka.transit`) je moderná, rýchla, offline-first Android aplikácia pre cestovné poriadky verejnej dopravy v **Českej republike a na Slovensku** (MHD, regionálne autobusy a vlaky). Inšpiruje sa rýchlosťou a prehľadnosťou Pubtranu, pričom prináša čistý **Material 3** dizajn, živé GPS meškania a polohy vozidiel, interaktívnu vektorovú mapu bez poplatkov a okamžité offline vyhľadávanie spojení bez reklám.
 
 ---
 
 ## Stiahnutie a aktualizácie
 
-- **Release APK (`arm64-v8a`, R8 optimalizovaný):** [GitHub Releases](https://github.com/SomPanSveta/spoj-android/releases/latest) (`spojka-vX.Y.Z-arm64-v8a-release.apk`)
+- **Release APK (`arm64-v8a`, R8 optimalizovaný):** [GitHub Releases](https://github.com/SomPanSveta/spojka-android/releases/latest) (`spojka-vX.Y.Z-arm64-v8a-release.apk`)
 - **Automatické aktualizácie v aplikácii:** V **Nastavenia → Aktualizácia aplikácie** dokáže Spojka priamo stiahnuť najnovší APK balíček z GitHub Releases a spustiť inštaláciu na mieste bez straty obľúbených zastávok či stiahnutých regiónov (vďaka trvalému release podpisu).
 - **Požiadavky:** Android 8.0+ (API 26+), odporúčané `arm64-v8a`.
 
@@ -67,7 +67,7 @@ Všetkých 10 regiónov sa sťahuje ako kompaktné predbudované offline SQLite 
 
 Aplikácia využíva Clean Architecture + MVVM/MVI, Koin DI a vzor **Database-per-Region**:
 
-- **`:app`** — Material 3 4-tabová navigácia (`Spojenie`, `Odchody`, `Mapa`, `Viac`), Koin DI, deep-linky widgetov (`spoj://departures/...`, `spoj://route/home|work`), `SpojTheme`, WorkManager startup sync a potvrdenie ukončenia aplikácie.
+- **`:app`** — Material 3 4-tabová navigácia (`Spojenie`, `Odchody`, `Mapa`, `Viac`), Koin DI, deep-linky widgetov (`spojka://departures/...`, `spojka://route/home|work`), `SpojTheme`, WorkManager startup sync a potvrdenie ukončenia aplikácie.
 - **`:core:model`** — Pure-JVM doménové modely, `GtfsTime` (podpora nočných spojov `>= 24:00:00`), `TextNormalizer` (normalizácia CZ/SK diakritiky + expanzia skratiek), `ServiceCalendarResolver`, `TransitRegionProvider`, `SmsTicketOption`.
 - **`:core:database`** — Izolovaná databáza pre každý región:
   - **Room (`app_meta.db`, v2 s non-destructive `MIGRATION_1_2`):** Obľúbené zastávky, pripnuté trasy `A → B`, skratky Domov/Práca, história, nastavenia a metadáta regiónov.

@@ -20,7 +20,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "spoj-android"
+rootProject.name = "spojka-android"
 
 include(":app")
 include(":core:model")

@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.spoj.transit.core.ui"
+    namespace = "dev.spojka.transit.core.ui"
     compileSdk = 36
 
     defaultConfig {

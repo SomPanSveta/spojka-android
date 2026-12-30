@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.spoj.transit.feature.search"
+    namespace = "dev.spojka.transit.feature.search"
     compileSdk = 36
 
     defaultConfig {

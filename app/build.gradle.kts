@@ -5,15 +5,15 @@ plugins {
 }
 
 android {
-    namespace = "dev.spoj.transit"
+    namespace = "dev.spojka.transit"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "dev.spoj.transit"
+        applicationId = "dev.spojka.transit"
         minSdk = 26
         targetSdk = 36
-        versionCode = 18
-        versionName = "0.6.0"
+        versionCode = 19
+        versionName = "0.7.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.spoj.transit.data.gtfs"
+    namespace = "dev.spojka.transit.data.gtfs"
     compileSdk = 36
 
     defaultConfig {

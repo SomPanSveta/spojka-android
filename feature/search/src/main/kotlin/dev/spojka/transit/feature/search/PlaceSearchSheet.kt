@@ -1,0 +1,332 @@
+package dev.spojka.transit.feature.search
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DirectionsTransit
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.spojka.transit.core.model.Route
+import dev.spojka.transit.core.routing.RoutePlace
+import dev.spojka.transit.core.ui.components.LineBadge
+
+/**
+ * Intelligent fuzzy search picker across:
+ *  - Grouped offline Stops (diacritics + CZ/SK abbreviations + expandable individual platforms)
+ *  - OpenStreetMap Addresses (Photon/Nominatim, bbox-scoped & offline-safe)
+ *  - Transit Line Numbers (opens line timetable)
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun PlaceSearchSheet(
+    regionId: String?,
+    target: PlacePickerTarget,
+    currentLocation: LocationSnapshot?,
+    viewModel: PlaceSearchViewModel,
+    onPlaceSelected: (RoutePlace) -> Unit,
+    onRouteSelected: (Route) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    val title = when (target) {
+        PlacePickerTarget.ORIGIN -> stringResource(R.string.picker_title_origin)
+        PlacePickerTarget.DESTINATION -> stringResource(R.string.picker_title_destination)
+        PlacePickerTarget.SHORTCUT_HOME -> stringResource(R.string.picker_title_shortcut, stringResource(R.string.shortcut_home))
+        PlacePickerTarget.SHORTCUT_WORK -> stringResource(R.string.picker_title_shortcut, stringResource(R.string.shortcut_work))
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(text = title, style = MaterialTheme.typography.titleMedium)
+
+            OutlinedTextField(
+                value = state.query,
+                onValueChange = { viewModel.onQueryChanged(regionId, it) },
+                placeholder = { Text(stringResource(R.string.picker_search_hint)) },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            if (state.isSearching) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(2.dp))
+            }
+
+            if (currentLocation != null && (target == PlacePickerTarget.ORIGIN || target == PlacePickerTarget.DESTINATION)) {
+                val myLocLabel = stringResource(R.string.search_my_location)
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            onPlaceSelected(
+                                RoutePlace.CoordinatePlace(
+                                    lat = currentLocation.lat,
+                                    lon = currentLocation.lon,
+                                    label = null,
+                                )
+                            )
+                        },
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Rounded.MyLocation, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Text(text = myLocLabel, style = MaterialTheme.typography.titleSmall)
+                    }
+                }
+            }
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(420.dp),
+                contentPadding = PaddingValues(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                // Matching lines
+                if (state.matchingRoutes.isNotEmpty()) {
+                    item(key = "section_lines") {
+                        Text(
+                            text = stringResource(R.string.picker_section_lines),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            state.matchingRoutes.forEach { route ->
+                                LineBadge(
+                                    routeShortName = route.shortName,
+                                    routeType = route.routeType,
+                                    routeColorHex = route.color,
+                                    routeTextColorHex = route.textColor,
+                                    modifier = Modifier.clickable { onRouteSelected(route) },
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        HorizontalDivider()
+                    }
+                }
+
+                // Grouped stops with expandable individual platforms
+                if (state.stopGroups.isNotEmpty()) {
+                    item(key = "section_stops") {
+                        Text(
+                            text = stringResource(R.string.picker_section_stops),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    items(state.stopGroups, key = { "sg_${it.primaryStop.stopId}" }) { group ->
+                        val isExpanded = group.primaryStop.stopId in state.expandedStopGroupKeys
+                        Column {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        val place = if (group.platforms.size > 1) {
+                                            RoutePlace.StationGroupPlace(
+                                                stationName = group.primaryStop.stopName,
+                                                stopIds = group.allStopIds,
+                                                parentStationId = group.primaryStop.stopId,
+                                                lat = group.primaryStop.lat,
+                                                lon = group.primaryStop.lon,
+                                            )
+                                        } else {
+                                            RoutePlace.StopPlace(
+                                                stopId = group.primaryStop.stopId,
+                                                stopName = group.primaryStop.stopName,
+                                                lat = group.primaryStop.lat,
+                                                lon = group.primaryStop.lon,
+                                            )
+                                        }
+                                        onPlaceSelected(place)
+                                    }
+                                    .padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    Icons.Rounded.DirectionsTransit,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = group.primaryStop.stopName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (group.platforms.size > 1) {
+                                        Text(
+                                            text = stringResource(R.string.picker_platforms_expand, group.platforms.size),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                if (group.platforms.size > 1) {
+                                    IconButton(onClick = { viewModel.toggleStopGroupExpanded(group.primaryStop.stopId) }) {
+                                        Icon(
+                                            imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                            contentDescription = null,
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (isExpanded) {
+                                group.platforms.forEach { platform ->
+                                    val platLabel = platform.platformCode?.takeIf { it.isNotBlank() } ?: platform.stopId
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                onPlaceSelected(
+                                                    RoutePlace.StopPlace(
+                                                        stopId = platform.stopId,
+                                                        stopName = "${platform.stopName} ($platLabel)",
+                                                        lat = platform.lat,
+                                                        lon = platform.lon,
+                                                    )
+                                                )
+                                            }
+                                            .padding(start = 36.dp, top = 6.dp, bottom = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.picker_platform_item, platLabel),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                        }
+                    }
+                }
+
+                // OSM Addresses
+                if (state.addresses.isNotEmpty() || state.isAddressesOffline) {
+                    item(key = "section_addresses") {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = stringResource(R.string.picker_section_addresses),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    if (state.isAddressesOffline) {
+                        item(key = "addr_offline") {
+                            Text(
+                                text = stringResource(R.string.picker_addresses_offline),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    } else {
+                        items(state.addresses, key = { "addr_${it.lat}_${it.lon}_${it.label}" }) { addr ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        onPlaceSelected(
+                                            RoutePlace.CoordinatePlace(
+                                                lat = addr.lat,
+                                                lon = addr.lon,
+                                                label = addr.label,
+                                            )
+                                        )
+                                    }
+                                    .padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.LocationOn,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Text(
+                                    text = addr.label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                        }
+                    }
+                }
+
+                if (state.query.length < 2 && state.matchingRoutes.isEmpty()) {
+                    item(key = "picker_hint") {
+                        Text(
+                            text = stringResource(R.string.picker_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

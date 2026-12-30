@@ -40,54 +40,99 @@ class RoutePathGeometryTest {
     }
 
     @Test
-    fun `RouteGeometrySnapper snaps bus stops via OSRM, caches results, and skips rail routes`() = runTest {
-        var requestCount = 0
-        val mockEngine = MockEngine {
-            requestCount++
-            respond(
-                content = """
-                    {
-                      "code": "Ok",
-                      "routes": [
+    fun `RouteGeometrySnapper snaps buses via OSRM, trains via BRouter rail, caches separately, and skips subway or ferry`() = runTest {
+        var roadRequests = 0
+        var railRequests = 0
+        val mockEngine = MockEngine { request ->
+            val url = request.url.toString()
+            if (url.contains("profile=rail")) {
+                railRequests++
+                respond(
+                    content = """
                         {
-                          "geometry": {
-                            "type": "LineString",
-                            "coordinates": [
-                              [16.68437, 49.17216],
-                              [16.67800, 49.17550],
-                              [16.66350, 49.17950]
-                            ]
-                          }
+                          "type": "FeatureCollection",
+                          "features": [
+                            {
+                              "type": "Feature",
+                              "geometry": {
+                                "type": "LineString",
+                                "coordinates": [
+                                  [16.61278, 49.19062, 206.75],
+                                  [16.62500, 49.20500, 212.0],
+                                  [16.59927, 49.22751, 218.5]
+                                ]
+                              }
+                            }
+                          ]
                         }
-                      ]
-                    }
-                """.trimIndent(),
-                status = HttpStatusCode.OK,
-                headers = headersOf(HttpHeaders.ContentType, "application/json"),
-            )
+                    """.trimIndent(),
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, "application/vnd.geo+json"),
+                )
+            } else {
+                roadRequests++
+                respond(
+                    content = """
+                        {
+                          "code": "Ok",
+                          "routes": [
+                            {
+                              "geometry": {
+                                "type": "LineString",
+                                "coordinates": [
+                                  [16.68437, 49.17216],
+                                  [16.67800, 49.17550],
+                                  [16.66350, 49.17950]
+                                ]
+                              }
+                            }
+                          ]
+                        }
+                    """.trimIndent(),
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                )
+            }
         }
-        val snapper = RouteGeometrySnapper(HttpClient(mockEngine), requestTimeoutMs = 0L)
+        val snapper = RouteGeometrySnapper(
+            httpClient = HttpClient(mockEngine),
+            requestTimeoutMs = 0L,
+            railRequestTimeoutMs = 0L,
+        )
         val stops = listOf(
-            GeoPoint(49.17216, 16.68437),
-            GeoPoint(49.17950, 16.66350),
+            GeoPoint(49.19062, 16.61278),
+            GeoPoint(49.22751, 16.59927),
         )
 
-        // Rail routes should never hit road routing
-        assertNull(snapper.snapToRoad(stops, RouteType.RAIL))
-        assertEquals(0, requestCount)
+        // Subway and ferry skip snapping
+        assertNull(snapper.snapToRoad(stops, RouteType.SUBWAY))
+        assertNull(snapper.snapToRoad(stops, RouteType.FERRY))
+        assertEquals(0, roadRequests)
+        assertEquals(0, railRequests)
 
-        // Bus routes snap onto real road points
-        val first = snapper.snapToRoad(stops, RouteType.BUS)
-        assertNotNull(first)
-        assertEquals(3, first!!.size)
-        assertEquals(49.17550, first[1].lat, 1e-5)
-        assertEquals(16.67800, first[1].lon, 1e-5)
-        assertEquals(1, requestCount)
+        // Rail routes snap onto real OSM railway tracks via BRouter rail profile
+        val railFirst = snapper.snapToRoad(stops, RouteType.RAIL)
+        assertNotNull(railFirst)
+        assertEquals(3, railFirst!!.size)
+        assertEquals(49.20500, railFirst[1].lat, 1e-5)
+        assertEquals(16.62500, railFirst[1].lon, 1e-5)
+        assertEquals(1, railRequests)
+        assertEquals(0, roadRequests)
 
-        // Second identical request hits in-memory LRU cache (0 extra network calls)
-        val cached = snapper.snapToRoad(stops, RouteType.BUS)
-        assertEquals(first, cached)
-        assertEquals(1, requestCount)
+        // Rail cache hit (0 extra network calls)
+        assertEquals(railFirst, snapper.snapToRoad(stops, RouteType.RAIL))
+        assertEquals(1, railRequests)
+
+        // Same stop coordinates for a BUS do not collide with the RAIL cache entry
+        val busFirst = snapper.snapToRoad(stops, RouteType.BUS)
+        assertNotNull(busFirst)
+        assertEquals(3, busFirst!!.size)
+        assertEquals(49.17550, busFirst[1].lat, 1e-5)
+        assertEquals(1, roadRequests)
+
+        // Bus cache hit (0 extra network calls)
+        assertEquals(busFirst, snapper.snapToRoad(stops, RouteType.BUS))
+        assertEquals(1, roadRequests)
     }
 
     @Test
@@ -95,12 +140,14 @@ class RoutePathGeometryTest {
         val failingEngine = MockEngine {
             respond(content = "error", status = HttpStatusCode.ServiceUnavailable)
         }
-        val snapper = RouteGeometrySnapper(HttpClient(failingEngine), requestTimeoutMs = 0L)
-        val result = snapper.snapToRoad(
-            listOf(GeoPoint(49.17216, 16.68437), GeoPoint(49.17950, 16.66350)),
-            RouteType.BUS,
+        val snapper = RouteGeometrySnapper(
+            httpClient = HttpClient(failingEngine),
+            requestTimeoutMs = 0L,
+            railRequestTimeoutMs = 0L,
         )
-        assertNull(result)
+        val stops = listOf(GeoPoint(49.17216, 16.68437), GeoPoint(49.17950, 16.66350))
+        assertNull(snapper.snapToRoad(stops, RouteType.BUS))
+        assertNull(snapper.snapToRoad(stops, RouteType.RAIL))
         assertTrue(RoutePathSplitter.splitAtPoint(emptyList(), 49.17, 16.68).upcoming.isEmpty())
     }
 }

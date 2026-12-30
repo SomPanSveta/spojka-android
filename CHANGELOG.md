@@ -5,6 +5,11 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.6] - 2026-12-30
+
+### Improved
+- **Railway Track Snapping for Trains (`RouteGeometrySnapper`):** Trains (`RouteType.RAIL`) on regions without GTFS `shapes.txt` (e.g. Brno IDS JMK S-lines, regional & national rail) now snap onto actual OpenStreetMap railway tracks via the free public BRouter `rail` profile (`brouter.de/brouter?profile=rail&format=geojson`), with separate per-mode LRU caching and graceful pair-by-pair fallback if an individual station sits slightly off-track.
+
 ## [0.11.5] - 2026-12-30
 
 ### Fixed

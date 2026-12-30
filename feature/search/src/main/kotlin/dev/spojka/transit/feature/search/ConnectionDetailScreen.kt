@@ -4,21 +4,10 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.CalendarContract
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,11 +17,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -72,22 +64,21 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -100,6 +91,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.spojka.transit.core.model.CarrierAppLink
 import dev.spojka.transit.core.model.ElevatorOutage
@@ -116,12 +108,15 @@ import dev.spojka.transit.core.ui.components.LineBadge
 import dev.spojka.transit.core.ui.components.VehicleAttributeRow
 import dev.spojka.transit.core.ui.theme.ContrastUtils
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.absoluteValue
 
 @Composable
 fun ConnectionDetailScreen(
@@ -134,8 +129,10 @@ fun ConnectionDetailScreen(
     carrierApps: List<CarrierAppLink> = emptyList(),
     elevatorOutages: List<ElevatorOutage> = emptyList(),
     liveVehicleStops: Map<String, LiveVehicleStopInfo> = emptyMap(),
+    legCarouselOptions: Map<Int, List<ItineraryLeg.TransitLeg>> = emptyMap(),
     shiftingLegIndex: Int? = null,
     legShiftNotice: LegShiftNotice? = null,
+    onSelectCarouselLeg: (legIndex: Int, leg: ItineraryLeg.TransitLeg) -> Unit = { _, _ -> },
     onShiftTransitLeg: (legIndex: Int, direction: Int) -> Unit = { _, _ -> },
     onFindAlternative: ((Itinerary) -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -218,13 +215,15 @@ fun ConnectionDetailScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // Smart "Kedy vyraziť" (Leave-Now) Banner (auto-refreshing every 15s)
             if (leaveNowStatus != null) {
                 item(key = "leave_now_banner") {
-                    LeaveNowBanner(status = leaveNowStatus)
+                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        LeaveNowBanner(status = leaveNowStatus)
+                    }
                 }
             }
 
@@ -234,6 +233,7 @@ fun ConnectionDetailScreen(
                     val isCritical = itinerary.hasCanceledLeg || worstRisk == TransferRisk.MISSED
                     val bannerBg = if (isCritical) Color(0xFFC62828) else ContrastUtils.warningBannerBackground()
                     Surface(
+                        modifier = Modifier.padding(horizontal = 16.dp),
                         shape = RoundedCornerShape(14.dp),
                         color = bannerBg,
                         contentColor = Color.White,
@@ -297,66 +297,72 @@ fun ConnectionDetailScreen(
             // Elevator Outages Warning Banner (barrier-free accessibility alert)
             if (elevatorOutages.isNotEmpty()) {
                 item(key = "detail_elevator_outages") {
-                    ElevatorOutagesBanner(outages = elevatorOutages)
+                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        ElevatorOutagesBanner(outages = elevatorOutages)
+                    }
                 }
             }
 
             // Top Interactive MapLibre Mini-Map
             item(key = "mini_map_preview") {
-                ItineraryMiniMap(
-                    itinerary = itinerary,
-                    onShowItineraryOnMap = { onShowOnFullMap(itinerary) },
-                )
+                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    ItineraryMiniMap(
+                        itinerary = itinerary,
+                        onShowItineraryOnMap = { onShowOnFullMap(itinerary) },
+                    )
+                }
             }
 
             // "Idem týmto spojom" Trip Companion CTA
             item(key = "trip_companion_cta") {
-                if (isTrackingThis) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                        shape = RoundedCornerShape(14.dp),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    if (isTrackingThis) {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                            shape = RoundedCornerShape(14.dp),
                         ) {
-                            Text(
-                                text = stringResource(R.string.detail_companion_active),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            companionState?.let { snap ->
-                                Text(
-                                    text = stringResource(
-                                        R.string.companion_notif_body,
-                                        snap.remainingStopsCount,
-                                        snap.targetStopName,
-                                        snap.minutesToTarget,
-                                    ),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
-                            }
-                            Button(
-                                onClick = { TripCompanionService.stop(context) },
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                                modifier = Modifier.fillMaxWidth(),
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Icon(Icons.Rounded.StopCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text(stringResource(R.string.detail_companion_stop))
+                                Text(
+                                    text = stringResource(R.string.detail_companion_active),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                companionState?.let { snap ->
+                                    Text(
+                                        text = stringResource(
+                                            R.string.companion_notif_body,
+                                            snap.remainingStopsCount,
+                                            snap.targetStopName,
+                                            snap.minutesToTarget,
+                                        ),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                }
+                                Button(
+                                    onClick = { TripCompanionService.stop(context) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Icon(Icons.Rounded.StopCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(stringResource(R.string.detail_companion_stop))
+                                }
                             }
                         }
-                    }
-                } else {
-                    Button(
-                        onClick = { TripCompanionService.start(context, itinerary) },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(Icons.Rounded.Navigation, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.detail_companion_start))
+                    } else {
+                        Button(
+                            onClick = { TripCompanionService.start(context, itinerary) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(Icons.Rounded.Navigation, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.detail_companion_start))
+                        }
                     }
                 }
             }
@@ -364,40 +370,42 @@ fun ConnectionDetailScreen(
             // Departure Reminder ("Pripomenúť" 5 min / 10 min before departure)
             if (itinerary.transitLegs.isNotEmpty()) {
                 item(key = "departure_reminder_row") {
-                    DepartureReminderCard(
-                        selectedLeadMinutes = scheduledReminderLeadMin,
-                        feedbackText = reminderFeedbackText,
-                        onSelectLeadMinutes = { leadMin ->
-                            if (scheduledReminderLeadMin == leadMin) {
-                                DepartureReminderScheduler.cancel(context, itinerary, serviceDate, leadMin)
-                                scheduledReminderLeadMin = null
-                                reminderFeedbackText = context.getString(R.string.detail_reminder_cancelled)
-                            } else {
-                                scheduledReminderLeadMin?.let { prev ->
-                                    DepartureReminderScheduler.cancel(context, itinerary, serviceDate, prev)
+                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        DepartureReminderCard(
+                            selectedLeadMinutes = scheduledReminderLeadMin,
+                            feedbackText = reminderFeedbackText,
+                            onSelectLeadMinutes = { leadMin ->
+                                if (scheduledReminderLeadMin == leadMin) {
+                                    DepartureReminderScheduler.cancel(context, itinerary, serviceDate, leadMin)
+                                    scheduledReminderLeadMin = null
+                                    reminderFeedbackText = context.getString(R.string.detail_reminder_cancelled)
+                                } else {
+                                    scheduledReminderLeadMin?.let { prev ->
+                                        DepartureReminderScheduler.cancel(context, itinerary, serviceDate, prev)
+                                    }
+                                    when (DepartureReminderScheduler.schedule(context, itinerary, serviceDate, leadMin)) {
+                                        is ReminderScheduleOutcome.Scheduled -> {
+                                            scheduledReminderLeadMin = leadMin
+                                            reminderFeedbackText = context.getString(
+                                                R.string.detail_reminder_scheduled,
+                                                leadMin,
+                                            )
+                                        }
+                                        ReminderScheduleOutcome.DepartureTooSoon -> {
+                                            scheduledReminderLeadMin = null
+                                            reminderFeedbackText = context.getString(R.string.detail_reminder_too_soon)
+                                        }
+                                        ReminderScheduleOutcome.NoTransitLeg,
+                                        is ReminderScheduleOutcome.Failed,
+                                        -> {
+                                            scheduledReminderLeadMin = null
+                                            reminderFeedbackText = null
+                                        }
+                                    }
                                 }
-                                when (DepartureReminderScheduler.schedule(context, itinerary, serviceDate, leadMin)) {
-                                    is ReminderScheduleOutcome.Scheduled -> {
-                                        scheduledReminderLeadMin = leadMin
-                                        reminderFeedbackText = context.getString(
-                                            R.string.detail_reminder_scheduled,
-                                            leadMin,
-                                        )
-                                    }
-                                    ReminderScheduleOutcome.DepartureTooSoon -> {
-                                        scheduledReminderLeadMin = null
-                                        reminderFeedbackText = context.getString(R.string.detail_reminder_too_soon)
-                                    }
-                                    ReminderScheduleOutcome.NoTransitLeg,
-                                    is ReminderScheduleOutcome.Failed,
-                                    -> {
-                                        scheduledReminderLeadMin = null
-                                        reminderFeedbackText = null
-                                    }
-                                }
-                            }
-                        },
-                    )
+                            },
+                        )
+                    }
                 }
             }
 
@@ -406,30 +414,37 @@ fun ConnectionDetailScreen(
             val firstTransitIdx = itinerary.legs.indexOfFirst { it is ItineraryLeg.TransitLeg }
             itemsIndexed(itinerary.legs, key = { idx, _ -> "leg_$idx" }) { idx, leg ->
                 when (leg) {
-                    is ItineraryLeg.WalkLeg -> WalkLegCard(leg)
-                    is ItineraryLeg.TransferLeg -> TransferLegCard(
-                        leg = leg,
-                        onNavigateToStop = { lat, lon, name ->
-                            openExternalMapsForStop(context, lat, lon, name)
-                        },
-                    )
+                    is ItineraryLeg.WalkLeg -> Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        WalkLegCard(leg)
+                    }
+                    is ItineraryLeg.TransferLeg -> Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        TransferLegCard(
+                            leg = leg,
+                            onNavigateToStop = { lat, lon, name ->
+                                openExternalMapsForStop(context, lat, lon, name)
+                            },
+                        )
+                    }
                     is ItineraryLeg.TransitLeg -> {
                         val isDirectSameStopTransfer = idx > 0 &&
                             itinerary.legs[idx - 1] is ItineraryLeg.TransitLeg
                         val showBoardingCompass = (idx == firstTransitIdx || idx > firstTransitIdx) &&
                             leg.fromLat > 1.0 && leg.fromLon > 1.0
                         val noticeForThisLeg = legShiftNotice?.takeIf { it.legIndex == idx }
-                        TransitLegCard(
-                            leg = leg,
-                            liveVehicleStop = liveVehicleStops[leg.tripId],
+                        val carouselItems = legCarouselOptions[idx].orEmpty().ifEmpty { listOf(leg) }
+                        TransitLegCarousel(
+                            activeLeg = leg,
+                            carouselLegs = carouselItems,
+                            liveVehicleStops = liveVehicleStops,
                             expanded = expandedIntermediates[idx] == true,
                             isShifting = shiftingLegIndex == idx,
                             showSwipeHint = hasTransfers,
                             showSameStopTransferBanner = isDirectSameStopTransfer && leg.transferMarginSec != null,
                             showBoardingCompass = showBoardingCompass,
                             shiftNotice = noticeForThisLeg,
-                            onShiftEarlier = { onShiftTransitLeg(idx, -1) },
-                            onShiftLater = { onShiftTransitLeg(idx, +1) },
+                            onSelectCarouselLeg = { chosen -> onSelectCarouselLeg(idx, chosen) },
+                            onFallbackShiftEarlier = { onShiftTransitLeg(idx, -1) },
+                            onFallbackShiftLater = { onShiftTransitLeg(idx, +1) },
                             onToggleExpanded = {
                                 expandedIntermediates[idx] = !(expandedIntermediates[idx] == true)
                             },
@@ -448,6 +463,7 @@ fun ConnectionDetailScreen(
                         onClick = { showSmsSheet = true },
                         modifier = Modifier
                             .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
                             .defaultMinSize(minHeight = 48.dp),
                     ) {
                         Icon(Icons.Rounded.Sms, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -467,7 +483,9 @@ fun ConnectionDetailScreen(
 
             item(key = "share_calendar_row") {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     OutlinedButton(
@@ -845,58 +863,80 @@ private fun TransferLegCard(
 }
 
 @Composable
-private fun TransitLegCard(
-    leg: ItineraryLeg.TransitLeg,
-    liveVehicleStop: LiveVehicleStopInfo?,
+private fun TransitLegCarousel(
+    activeLeg: ItineraryLeg.TransitLeg,
+    carouselLegs: List<ItineraryLeg.TransitLeg>,
+    liveVehicleStops: Map<String, LiveVehicleStopInfo>,
     expanded: Boolean,
     isShifting: Boolean,
     showSwipeHint: Boolean,
     showSameStopTransferBanner: Boolean,
     showBoardingCompass: Boolean = false,
     shiftNotice: LegShiftNotice?,
-    onShiftEarlier: () -> Unit,
-    onShiftLater: () -> Unit,
+    onSelectCarouselLeg: (ItineraryLeg.TransitLeg) -> Unit,
+    onFallbackShiftEarlier: () -> Unit,
+    onFallbackShiftLater: () -> Unit,
     onToggleExpanded: () -> Unit,
     onNavigateToStop: (lat: Double, lon: Double, stopName: String) -> Unit,
 ) {
-    val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
-    val swipeThresholdPx = with(density) { 52.dp.toPx() }
-    val maxVisualDragPx = with(density) { 128.dp.toPx() }
-    var rawDragOffsetPx by remember(leg.tripId, leg.scheduledStartTimeSec) { mutableFloatStateOf(0f) }
-    // +1 = switching to LATER (card exits LEFT, next enters from RIGHT); -1 = EARLIER (exits RIGHT, enters from LEFT)
-    var lastShiftDirection by remember { mutableIntStateOf(1) }
-    val animatedOffsetPx by animateFloatAsState(
-        targetValue = rawDragOffsetPx,
-        animationSpec = spring(stiffness = 520f, dampingRatio = 0.82f),
-        label = "transit_leg_swipe_offset",
+    val coroutineScope = rememberCoroutineScope()
+
+    val activeKey = ConnectionResultsViewModel.legIdentityKey(activeLeg)
+    val options = remember(carouselLegs, activeLeg, activeKey) {
+        val hasActive = carouselLegs.any { ConnectionResultsViewModel.legIdentityKey(it) == activeKey }
+        if (hasActive) {
+            carouselLegs.map { opt ->
+                if (ConnectionResultsViewModel.legIdentityKey(opt) == activeKey) activeLeg else opt
+            }
+        } else {
+            (carouselLegs + activeLeg).sortedWith(
+                compareBy<ItineraryLeg.TransitLeg> { it.scheduledStartTimeSec }
+                    .thenBy { it.scheduledEndTimeSec }
+                    .thenBy { it.tripId }
+            )
+        }
+    }
+    val selectedIndex = remember(options, activeKey) {
+        options.indexOfFirst { ConnectionResultsViewModel.legIdentityKey(it) == activeKey }
+            .coerceAtLeast(0)
+    }
+
+    val pagerState = rememberPagerState(
+        initialPage = selectedIndex,
+        pageCount = { options.size },
     )
 
-    // Subtle horizontal bounce feedback when no earlier/later trip exists, plus reset drag offset
-    val noTripShakePx = remember { Animatable(0f) }
-    val shakeAmpPx = with(density) { 12.dp.toPx() }
-    LaunchedEffect(isShifting, shiftNotice) {
-        if (!isShifting && rawDragOffsetPx != 0f) {
-            rawDragOffsetPx = 0f
-        }
-        if (shiftNotice != null) {
-            val dir = if (shiftNotice.direction == LegShiftDirection.EARLIER) 1f else -1f
-            noTripShakePx.snapTo(0f)
-            noTripShakePx.animateTo(dir * shakeAmpPx, tween(70))
-            noTripShakePx.animateTo(-dir * shakeAmpPx * 0.65f, tween(80))
-            noTripShakePx.animateTo(dir * shakeAmpPx * 0.3f, tween(70))
-            noTripShakePx.animateTo(0f, tween(80))
+    val latestOptions by rememberUpdatedState(options)
+    val latestActiveKey by rememberUpdatedState(activeKey)
+    val latestOnSelectCarouselLeg by rememberUpdatedState(onSelectCarouselLeg)
+
+    // Keep pager aligned seamlessly when earlier/later options are prepended/appended around the active leg
+    LaunchedEffect(selectedIndex, options.size, activeKey) {
+        if (!pagerState.isScrollInProgress && pagerState.currentPage != selectedIndex) {
+            pagerState.scrollToPage(selectedIndex)
         }
     }
 
-    fun triggerEarlier() {
-        lastShiftDirection = -1
-        onShiftEarlier()
-    }
-
-    fun triggerLater() {
-        lastShiftDirection = 1
-        onShiftLater()
+    // Commit selection only after an actual user swipe or animated button scroll settles
+    LaunchedEffect(pagerState) {
+        var didScroll = false
+        snapshotFlow { pagerState.currentPage to pagerState.isScrollInProgress }
+            .distinctUntilChanged()
+            .collect { (page, scrolling) ->
+                if (scrolling) {
+                    didScroll = true
+                    return@collect
+                }
+                if (!didScroll) return@collect
+                didScroll = false
+                val target = latestOptions.getOrNull(page) ?: return@collect
+                val targetKey = ConnectionResultsViewModel.legIdentityKey(target)
+                if (targetKey != latestActiveKey) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    latestOnSelectCarouselLeg(target)
+                }
+            }
     }
 
     Column(
@@ -905,10 +945,10 @@ private fun TransitLegCard(
     ) {
         // Same-stop transfer banner when two TransitLegs connect directly without a TransferLeg card
         if (showSameStopTransferBanner) {
-            val marginSec = leg.transferMarginSec ?: 0
+            val marginSec = activeLeg.transferMarginSec ?: 0
             val marginMin = if (marginSec >= 0) (marginSec + 30) / 60 else (marginSec - 30) / 60
             val surfaceColor = MaterialTheme.colorScheme.surface
-            val statusColor = when (leg.transferRisk) {
+            val statusColor = when (activeLeg.transferRisk) {
                 TransferRisk.MISSED -> ContrastUtils.errorForeground(surfaceColor)
                 TransferRisk.TIGHT -> ContrastUtils.warningForeground(surfaceColor)
                 TransferRisk.SAFE -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -916,12 +956,13 @@ private fun TransitLegCard(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
                     .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(
-                    width = if (leg.transferRisk != TransferRisk.SAFE) 1.5.dp else 1.dp,
-                    color = if (leg.transferRisk != TransferRisk.SAFE) statusColor else MaterialTheme.colorScheme.outlineVariant,
+                    width = if (activeLeg.transferRisk != TransferRisk.SAFE) 1.5.dp else 1.dp,
+                    color = if (activeLeg.transferRisk != TransferRisk.SAFE) statusColor else MaterialTheme.colorScheme.outlineVariant,
                 ),
             ) {
                 Row(
@@ -932,7 +973,7 @@ private fun TransitLegCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Icon(
-                        imageVector = if (leg.transferRisk == TransferRisk.MISSED) {
+                        imageVector = if (activeLeg.transferRisk == TransferRisk.MISSED) {
                             Icons.Rounded.WarningAmber
                         } else {
                             Icons.Rounded.TransferWithinAStation
@@ -942,431 +983,440 @@ private fun TransitLegCard(
                         modifier = Modifier.size(18.dp),
                     )
                     Text(
-                        text = if (marginSec < 0 || leg.transferRisk == TransferRisk.MISSED) {
+                        text = if (marginSec < 0 || activeLeg.transferRisk == TransferRisk.MISSED) {
                             stringResource(R.string.detail_same_stop_transfer_missed, marginMin)
                         } else {
                             stringResource(R.string.detail_same_stop_transfer, marginMin)
                         },
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = if (leg.transferRisk != TransferRisk.SAFE) FontWeight.Bold else FontWeight.SemiBold,
+                        fontWeight = if (activeLeg.transferRisk != TransferRisk.SAFE) FontWeight.Bold else FontWeight.SemiBold,
                         color = statusColor,
                     )
                 }
             }
         }
 
-        val tripKey = "${leg.tripId}_${leg.scheduledStartTimeSec}"
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clipToBounds(),
-        ) {
-            // Directional peek backdrop visible while dragging left or right
-            val dragFraction = (abs(animatedOffsetPx) / swipeThresholdPx).coerceIn(0f, 1f)
-            if (abs(animatedOffsetPx) > 1f) {
-                val pullingRightForEarlier = animatedOffsetPx > 0f
-                val thresholdReached = abs(animatedOffsetPx) >= swipeThresholdPx * 0.72f
-                val backdropColor = if (thresholdReached) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.primaryContainer
-                }
-                val backdropContentColor = if (thresholdReached) {
-                    MaterialTheme.colorScheme.onPrimary
-                } else {
-                    MaterialTheme.colorScheme.onPrimaryContainer
-                }
-                Surface(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .graphicsLayer { alpha = (0.35f + dragFraction * 0.65f).coerceIn(0f, 1f) },
-                    shape = RoundedCornerShape(14.dp),
-                    color = backdropColor,
-                    contentColor = backdropContentColor,
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 18.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = if (pullingRightForEarlier) {
-                            Arrangement.Start
-                        } else {
-                            Arrangement.End
-                        },
-                    ) {
-                        if (pullingRightForEarlier) {
-                            Icon(
-                                imageVector = Icons.Rounded.ChevronLeft,
-                                contentDescription = null,
-                                tint = backdropContentColor,
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = stringResource(R.string.detail_leg_prev),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = backdropContentColor,
-                            )
-                        } else {
-                            Text(
-                                text = stringResource(R.string.detail_leg_next),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = backdropContentColor,
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Icon(
-                                imageVector = Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = backdropContentColor,
-                            )
-                        }
-                    }
-                }
-            }
+        val hasCarouselNeighbors = options.size > 1
+        HorizontalPager(
+            state = pagerState,
+            contentPadding = PaddingValues(horizontal = if (hasCarouselNeighbors) 22.dp else 16.dp),
+            pageSpacing = 10.dp,
+            beyondViewportPageCount = 1,
+            verticalAlignment = Alignment.Top,
+            key = { pageIdx ->
+                val item = options[pageIdx]
+                ConnectionResultsViewModel.legIdentityKey(item)
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { page ->
+            val cardLeg = options[page]
+            val isCurrentCard = page == pagerState.currentPage
+            val pageOffset = (
+                (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
+            ).absoluteValue.coerceIn(0f, 1f)
+            val cardScale = lerp(1f, 0.93f, pageOffset)
+            val cardAlpha = lerp(1f, 0.56f, pageOffset)
 
-            // Full directional slide-out / slide-in transition when trip changes via swipe or buttons
-            AnimatedContent(
-                targetState = leg,
-                contentKey = { "${it.tripId}_${it.scheduledStartTimeSec}" },
-                transitionSpec = {
-                    val slideSpec = tween<androidx.compose.ui.unit.IntOffset>(
-                        durationMillis = 300,
-                        easing = FastOutSlowInEasing,
-                    )
-                    val fadeInSpec = tween<Float>(durationMillis = 240)
-                    val fadeOutSpec = tween<Float>(durationMillis = 200)
-                    if (lastShiftDirection >= 0) {
-                        // Later trip: exiting card slides OUT to LEFT, entering card slides IN from RIGHT
-                        (slideInHorizontally(animationSpec = slideSpec) { width -> width } + fadeIn(fadeInSpec))
-                            .togetherWith(
-                                slideOutHorizontally(animationSpec = slideSpec) { width -> -width } + fadeOut(fadeOutSpec)
-                            )
+            val canGoEarlier = page > 0
+            val canGoLater = page < options.lastIndex
+
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        scaleX = cardScale
+                        scaleY = cardScale
+                        alpha = cardAlpha
+                    }
+                    .then(
+                        if (!isCurrentCard) {
+                            Modifier.clickable {
+                                coroutineScope.launch {
+                                    pagerState.animateScrollToPage(page)
+                                }
+                            }
+                        } else {
+                            Modifier
+                        }
+                    ),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(
+                    width = if (isCurrentCard && hasCarouselNeighbors) 1.5.dp else 1.dp,
+                    color = if (isCurrentCard && hasCarouselNeighbors) {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)
                     } else {
-                        // Earlier trip: exiting card slides OUT to RIGHT, entering card slides IN from LEFT
-                        (slideInHorizontally(animationSpec = slideSpec) { width -> -width } + fadeIn(fadeInSpec))
-                            .togetherWith(
-                                slideOutHorizontally(animationSpec = slideSpec) { width -> width } + fadeOut(fadeOutSpec)
-                            )
-                    }
-                },
-                label = "transit_leg_slide_transition",
-            ) { animatedLeg ->
-                val isCurrentCard = animatedLeg.tripId == leg.tripId &&
-                    animatedLeg.scheduledStartTimeSec == leg.scheduledStartTimeSec
-                val totalTranslationX = if (isCurrentCard) animatedOffsetPx + noTripShakePx.value else 0f
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer {
-                            translationX = totalTranslationX
-                            alpha = if (isCurrentCard) {
-                                (1f - (abs(animatedOffsetPx) / (maxVisualDragPx * 3.5f))).coerceIn(0.82f, 1f)
-                            } else {
-                                1f
-                            }
+                        MaterialTheme.colorScheme.outlineVariant
+                    },
+                ),
+                elevation = CardDefaults.cardElevation(
+                    defaultElevation = if (isCurrentCard) 2.dp else 0.dp,
+                ),
+            ) {
+                TransitLegCardBody(
+                    leg = cardLeg,
+                    isCurrentCard = isCurrentCard,
+                    liveVehicleStop = if (isCurrentCard) liveVehicleStops[cardLeg.tripId] else null,
+                    expanded = expanded && isCurrentCard,
+                    isShifting = isShifting && isCurrentCard,
+                    showSwipeHint = showSwipeHint && !hasCarouselNeighbors,
+                    showBoardingCompass = showBoardingCompass && isCurrentCard,
+                    shiftNotice = if (isCurrentCard) shiftNotice else null,
+                    currentIndex = page,
+                    totalCount = options.size,
+                    canGoEarlier = canGoEarlier || !hasCarouselNeighbors,
+                    canGoLater = canGoLater || !hasCarouselNeighbors,
+                    onPrevClick = {
+                        if (canGoEarlier) {
+                            coroutineScope.launch { pagerState.animateScrollToPage(page - 1) }
+                        } else if (!hasCarouselNeighbors) {
+                            onFallbackShiftEarlier()
                         }
-                        .pointerInput(animatedLeg.tripId, animatedLeg.scheduledStartTimeSec, isShifting) {
-                            if (isShifting) return@pointerInput
-                            var cumulativeDrag = 0f
-                            var thresholdHapticFired = false
-                            detectHorizontalDragGestures(
-                                onDragStart = {
-                                    cumulativeDrag = 0f
-                                    thresholdHapticFired = false
-                                },
-                                onHorizontalDrag = { change, dragAmount ->
-                                    change.consume()
-                                    cumulativeDrag += dragAmount
-                                    rawDragOffsetPx = (cumulativeDrag * 0.75f).coerceIn(-maxVisualDragPx, maxVisualDragPx)
-                                    if (!thresholdHapticFired && abs(cumulativeDrag) >= swipeThresholdPx) {
-                                        thresholdHapticFired = true
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    } else if (thresholdHapticFired && abs(cumulativeDrag) < swipeThresholdPx * 0.75f) {
-                                        thresholdHapticFired = false
-                                    }
-                                },
-                                onDragCancel = {
-                                    rawDragOffsetPx = 0f
-                                    cumulativeDrag = 0f
-                                    thresholdHapticFired = false
-                                },
-                                onDragEnd = {
-                                    val delta = cumulativeDrag
-                                    cumulativeDrag = 0f
-                                    thresholdHapticFired = false
-                                    when {
-                                        delta >= swipeThresholdPx -> triggerEarlier()
-                                        delta <= -swipeThresholdPx -> triggerLater()
-                                        else -> rawDragOffsetPx = 0f
-                                    }
-                                },
-                            )
-                        },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                ) {
+                    },
+                    onNextClick = {
+                        if (canGoLater) {
+                            coroutineScope.launch { pagerState.animateScrollToPage(page + 1) }
+                        } else if (!hasCarouselNeighbors) {
+                            onFallbackShiftLater()
+                        }
+                    },
+                    onToggleExpanded = onToggleExpanded,
+                    onNavigateToStop = onNavigateToStop,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TransitLegCardBody(
+    leg: ItineraryLeg.TransitLeg,
+    isCurrentCard: Boolean,
+    liveVehicleStop: LiveVehicleStopInfo?,
+    expanded: Boolean,
+    isShifting: Boolean,
+    showSwipeHint: Boolean,
+    showBoardingCompass: Boolean,
+    shiftNotice: LegShiftNotice?,
+    currentIndex: Int,
+    totalCount: Int,
+    canGoEarlier: Boolean,
+    canGoLater: Boolean,
+    onPrevClick: () -> Unit,
+    onNextClick: () -> Unit,
+    onToggleExpanded: () -> Unit,
+    onNavigateToStop: (lat: Double, lon: Double, stopName: String) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            LineBadge(
+                routeShortName = leg.routeShortName,
+                routeType = leg.routeType,
+                routeColorHex = leg.routeColor,
+                routeTextColorHex = leg.routeTextColor,
+                showModeIcon = true,
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = leg.headsign, style = MaterialTheme.typography.titleMedium)
+                VehicleAttributeRow(
+                    wheelchairAccessible = leg.wheelchairAccessible,
+                    bikesAllowed = leg.bikesAllowed,
+                )
+            }
+            DelayBadge(
+                delaySeconds = leg.delaySeconds,
+                isRealtime = leg.realtimeStatus == RealtimeTripStatus.LIVE,
+            )
+        }
+
+        // Live Vehicle Current Stop Banner
+        if (isCurrentCard && liveVehicleStop != null) {
+            LiveVehicleCurrentStopPill(info = liveVehicleStop)
+        }
+
+        if (leg.realtimeStatus == RealtimeTripStatus.CANCELED) {
+            val canceledColor = ContrastUtils.errorForeground(MaterialTheme.colorScheme.surface)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = canceledColor, modifier = Modifier.size(16.dp))
+                Text(
+                    text = stringResource(R.string.results_canceled),
+                    color = canceledColor,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+
+        // Boarding stop + 1-tap external maps navigation
+        StopEndpointRow(
+            timeText = GtfsTime.formatToDisplayTime(leg.startTimeSec),
+            stopName = leg.fromStopName,
+            platformCode = leg.fromPlatformCode,
+            onNavigateClick = if (isCurrentCard && leg.fromLat > 1.0 && leg.fromLon > 1.0) {
+                { onNavigateToStop(leg.fromLat, leg.fromLon, leg.fromStopName) }
+            } else {
+                null
+            },
+        )
+
+        // Micro-orientation platform compass for boarding / transfer stop
+        if (isCurrentCard && showBoardingCompass && leg.fromLat > 1.0 && leg.fromLon > 1.0) {
+            PlatformCompassCard(
+                stopName = leg.fromStopName,
+                platformCode = leg.fromPlatformCode,
+                targetLat = leg.fromLat,
+                targetLon = leg.fromLon,
+            )
+        }
+
+        // Expandable intermediate stops (48dp accessible touch target)
+        if (leg.intermediateStops.isNotEmpty()) {
+            val expandState = stringResource(
+                if (expanded) dev.spojka.transit.core.ui.R.string.alerts_collapse
+                else dev.spojka.transit.core.ui.R.string.alerts_expand
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(enabled = isCurrentCard, role = Role.Button, onClick = onToggleExpanded)
+                    .semantics(mergeDescendants = true) { stateDescription = expandState }
+                    .padding(horizontal = 4.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = stringResource(R.string.detail_intermediate_stops, leg.intermediateStops.size),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            if (expanded) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(start = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                LineBadge(
-                    routeShortName = animatedLeg.routeShortName,
-                    routeType = animatedLeg.routeType,
-                    routeColorHex = animatedLeg.routeColor,
-                    routeTextColorHex = animatedLeg.routeTextColor,
-                    showModeIcon = true,
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(text = animatedLeg.headsign, style = MaterialTheme.typography.titleMedium)
-                    VehicleAttributeRow(
-                        wheelchairAccessible = animatedLeg.wheelchairAccessible,
-                        bikesAllowed = animatedLeg.bikesAllowed,
-                    )
-                }
-                DelayBadge(
-                    delaySeconds = animatedLeg.delaySeconds,
-                    isRealtime = animatedLeg.realtimeStatus == RealtimeTripStatus.LIVE,
-                )
-            }
-
-            // Live Vehicle Current Stop Banner
-            if (isCurrentCard && liveVehicleStop != null) {
-                LiveVehicleCurrentStopPill(info = liveVehicleStop)
-            }
-
-            if (animatedLeg.realtimeStatus == RealtimeTripStatus.CANCELED) {
-                val canceledColor = ContrastUtils.errorForeground(MaterialTheme.colorScheme.surface)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = canceledColor, modifier = Modifier.size(16.dp))
-                    Text(
-                        text = stringResource(R.string.results_canceled),
-                        color = canceledColor,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
-
-            // Boarding stop + 1-tap external maps navigation
-            StopEndpointRow(
-                timeText = GtfsTime.formatToDisplayTime(animatedLeg.startTimeSec),
-                stopName = animatedLeg.fromStopName,
-                platformCode = animatedLeg.fromPlatformCode,
-                onNavigateClick = if (animatedLeg.fromLat > 1.0 && animatedLeg.fromLon > 1.0) {
-                    { onNavigateToStop(animatedLeg.fromLat, animatedLeg.fromLon, animatedLeg.fromStopName) }
-                } else {
-                    null
-                },
-            )
-
-            // Micro-orientation platform compass for boarding / transfer stop
-            if (isCurrentCard && showBoardingCompass && animatedLeg.fromLat > 1.0 && animatedLeg.fromLon > 1.0) {
-                PlatformCompassCard(
-                    stopName = animatedLeg.fromStopName,
-                    platformCode = animatedLeg.fromPlatformCode,
-                    targetLat = animatedLeg.fromLat,
-                    targetLon = animatedLeg.fromLon,
-                )
-            }
-
-            // Expandable intermediate stops (48dp accessible touch target)
-            if (animatedLeg.intermediateStops.isNotEmpty()) {
-                val expandState = stringResource(
-                    if (expanded) dev.spojka.transit.core.ui.R.string.alerts_collapse
-                    else dev.spojka.transit.core.ui.R.string.alerts_expand
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(role = Role.Button, onClick = onToggleExpanded)
-                        .semantics(mergeDescendants = true) { stateDescription = expandState }
-                        .padding(horizontal = 4.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                    Text(
-                        text = stringResource(R.string.detail_intermediate_stops, animatedLeg.intermediateStops.size),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                if (expanded) {
-                    Column(
-                        modifier = Modifier.padding(start = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        animatedLeg.intermediateStops.forEach { mid ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = mid.stopName,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Text(
-                                    text = GtfsTime.formatToDisplayTime(mid.departureSec),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                    leg.intermediateStops.forEach { mid ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = mid.stopName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = GtfsTime.formatToDisplayTime(mid.departureSec),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }
             }
+        }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
-            // Alighting / transfer stop + 1-tap external maps navigation
-            StopEndpointRow(
-                timeText = GtfsTime.formatToDisplayTime(animatedLeg.endTimeSec),
-                stopName = animatedLeg.toStopName,
-                platformCode = animatedLeg.toPlatformCode,
-                onNavigateClick = if (animatedLeg.toLat > 1.0 && animatedLeg.toLon > 1.0) {
-                    { onNavigateToStop(animatedLeg.toLat, animatedLeg.toLon, animatedLeg.toStopName) }
-                } else {
-                    null
-                },
-            )
+        // Alighting / transfer stop + 1-tap external maps navigation
+        StopEndpointRow(
+            timeText = GtfsTime.formatToDisplayTime(leg.endTimeSec),
+            stopName = leg.toStopName,
+            platformCode = leg.toPlatformCode,
+            onNavigateClick = if (isCurrentCard && leg.toLat > 1.0 && leg.toLon > 1.0) {
+                { onNavigateToStop(leg.toLat, leg.toLon, leg.toStopName) }
+            } else {
+                null
+            },
+        )
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
-            // Independent previous/next trip switcher (matches horizontal swipe gesture + 48dp accessible controls)
+        // Carousel footer: Previous button | animated pill dots indicator | Next button
+        val prevTint = if (canGoEarlier) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+        val nextTint = if (canGoLater) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(
+                        enabled = !isShifting && canGoEarlier,
+                        role = Role.Button,
+                        onClick = onPrevClick,
+                    )
+                    .padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Row(
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(
-                            enabled = !isShifting,
-                            role = Role.Button,
-                            onClick = ::triggerEarlier,
-                        )
-                        .padding(horizontal = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ChevronLeft,
-                        contentDescription = stringResource(R.string.detail_leg_prev_cd),
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.detail_leg_prev),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Rounded.ChevronLeft,
+                    contentDescription = stringResource(R.string.detail_leg_prev_cd),
+                    tint = prevTint,
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    text = stringResource(R.string.detail_leg_prev),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = prevTint,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
 
-                Box(
-                    modifier = Modifier.weight(1f),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    when {
-                        isShifting -> {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.Center,
+            ) {
+                when {
+                    isShifting -> {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                        )
+                    }
+                    shiftNotice != null -> {
+                        Text(
+                            text = stringResource(
+                                if (shiftNotice.direction == LegShiftDirection.EARLIER) {
+                                    R.string.detail_leg_no_earlier
+                                } else {
+                                    R.string.detail_leg_no_later
+                                },
+                                shiftNotice.routeShortName,
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ContrastUtils.warningForeground(MaterialTheme.colorScheme.surface),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                    }
+                    totalCount > 1 -> {
+                        CarouselDotsIndicator(
+                            currentIndex = currentIndex,
+                            totalCount = totalCount,
+                        )
+                    }
+                    showSwipeHint -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SwapHoriz,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp),
                             )
-                        }
-                        shiftNotice != null -> {
                             Text(
-                                text = stringResource(
-                                    if (shiftNotice.direction == LegShiftDirection.EARLIER) {
-                                        R.string.detail_leg_no_earlier
-                                    } else {
-                                        R.string.detail_leg_no_later
-                                    },
-                                    shiftNotice.routeShortName,
-                                ),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = ContrastUtils.warningForeground(MaterialTheme.colorScheme.surface),
+                                text = stringResource(R.string.detail_leg_swipe_hint),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                             )
-                        }
-                        showSwipeHint -> {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.SwapHoriz,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Text(
-                                    text = stringResource(R.string.detail_leg_swipe_hint),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
                         }
                     }
                 }
+            }
 
-                Row(
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(
-                            enabled = !isShifting,
-                            role = Role.Button,
-                            onClick = ::triggerLater,
-                        )
-                        .padding(horizontal = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.detail_leg_next),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
+            Row(
+                modifier = Modifier
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(
+                        enabled = !isShifting && canGoLater,
+                        role = Role.Button,
+                        onClick = onNextClick,
                     )
-                    Icon(
-                        imageVector = Icons.Rounded.ChevronRight,
-                        contentDescription = stringResource(R.string.detail_leg_next_cd),
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.detail_leg_next),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = nextTint,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = stringResource(R.string.detail_leg_next_cd),
+                    tint = nextTint,
+                    modifier = Modifier.size(20.dp),
+                )
             }
-                }
-                }
-            }
+        }
+    }
+}
+
+@Composable
+private fun CarouselDotsIndicator(
+    currentIndex: Int,
+    totalCount: Int,
+    maxVisibleDots: Int = 7,
+) {
+    val windowSize = minOf(totalCount, maxVisibleDots)
+    val half = windowSize / 2
+    val startIdx = (currentIndex - half).coerceIn(0, (totalCount - windowSize).coerceAtLeast(0))
+    val endIdx = (startIdx + windowSize - 1).coerceAtMost(totalCount - 1)
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        for (idx in startIdx..endIdx) {
+            val isSelected = idx == currentIndex
+            val isEdgeOverflow = (idx == startIdx && startIdx > 0) || (idx == endIdx && endIdx < totalCount - 1)
+            val width by animateDpAsState(
+                targetValue = when {
+                    isSelected -> 18.dp
+                    isEdgeOverflow -> 4.dp
+                    else -> 6.dp
+                },
+                label = "carousel_dot_width",
+            )
+            val height = if (isEdgeOverflow && !isSelected) 4.dp else 6.dp
+            Box(
+                modifier = Modifier
+                    .width(width)
+                    .height(height)
+                    .clip(CircleShape)
+                    .background(
+                        if (isSelected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant
+                        }
+                    ),
+            )
         }
     }
 }

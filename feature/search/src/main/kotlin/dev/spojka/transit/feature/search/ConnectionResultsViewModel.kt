@@ -47,6 +47,7 @@ data class ConnectionResultsUiState(
     val computeTimeMs: Long? = null,
     val errorMessage: String? = null,
     val selectedItinerary: Itinerary? = null,
+    val legCarouselOptions: Map<Int, List<ItineraryLeg.TransitLeg>> = emptyMap(),
     val shiftingLegIndex: Int? = null,
     val legShiftNotice: LegShiftNotice? = null,
     val isRoutePinned: Boolean = false,
@@ -69,6 +70,10 @@ class ConnectionResultsViewModel(
     private var liveStopsJob: Job? = null
     private var elevatorOutagesJob: Job? = null
     private var shiftLegJob: Job? = null
+    private var carouselPreloadJob: Job? = null
+    private val carouselEdgeJobs = HashMap<String, Job>()
+    private val exhaustedEarlierLegs = HashSet<Int>()
+    private val exhaustedLaterLegs = HashSet<Int>()
 
     private var earliestAnchorDate: LocalDate? = null
     private var earliestAnchorSec: Int = 0
@@ -363,15 +368,27 @@ class ConnectionResultsViewModel(
 
     fun selectItinerary(itinerary: Itinerary) {
         shiftLegJob?.cancel()
+        carouselPreloadJob?.cancel()
+        carouselEdgeJobs.values.forEach { it.cancel() }
+        carouselEdgeJobs.clear()
+        exhaustedEarlierLegs.clear()
+        exhaustedLaterLegs.clear()
+
+        val initialCarousel = itinerary.legs.mapIndexedNotNull { idx, leg ->
+            if (leg is ItineraryLeg.TransitLeg) idx to listOf(leg) else null
+        }.toMap()
+
         _uiState.update {
             it.copy(
                 selectedItinerary = itinerary,
+                legCarouselOptions = initialCarousel,
                 shiftingLegIndex = null,
                 legShiftNotice = null,
                 liveVehicleStopsByTripId = emptyMap(),
                 relevantElevatorOutages = emptyList(),
             )
         }
+        preloadLegCarousels(itinerary)
         refreshLiveVehicleStops()
         refreshElevatorOutages()
     }
@@ -380,14 +397,178 @@ class ConnectionResultsViewModel(
         liveStopsJob?.cancel()
         elevatorOutagesJob?.cancel()
         shiftLegJob?.cancel()
+        carouselPreloadJob?.cancel()
+        carouselEdgeJobs.values.forEach { it.cancel() }
+        carouselEdgeJobs.clear()
+        exhaustedEarlierLegs.clear()
+        exhaustedLaterLegs.clear()
         _uiState.update {
             it.copy(
                 selectedItinerary = null,
+                legCarouselOptions = emptyMap(),
                 shiftingLegIndex = null,
                 legShiftNotice = null,
                 liveVehicleStopsByTripId = emptyMap(),
                 relevantElevatorOutages = emptyList(),
             )
+        }
+    }
+
+    /**
+     * Immediately switches a single transit leg inside the selected itinerary to a carousel card
+     * already loaded in [ConnectionResultsUiState.legCarouselOptions], recalculating transfer
+     * margins, transfer risk, total duration, and mini-map without waiting on SQLite.
+     * Automatically prefetches more earlier/later departures when nearing either edge of the carousel.
+     */
+    fun selectTransitLegFromCarousel(legIndex: Int, replacementLeg: ItineraryLeg.TransitLeg) {
+        val state = _uiState.value
+        val query = state.query ?: return
+        val itinerary = state.selectedItinerary ?: return
+        val currentLeg = itinerary.legs.getOrNull(legIndex) as? ItineraryLeg.TransitLeg ?: return
+        if (legIdentityKey(currentLeg) == legIdentityKey(replacementLeg)) return
+
+        val shiftedBase = ItineraryLegShifter.replaceTransitLeg(
+            itinerary = itinerary,
+            legIndex = legIndex,
+            replacementLeg = replacementLeg,
+            minTransferTimeSec = query.preferences.minTransferTimeSec,
+        )
+
+        _uiState.update { current ->
+            val updatedOptions = mergeCarouselLegs(
+                current.legCarouselOptions[legIndex].orEmpty(),
+                listOf(replacementLeg),
+            )
+            current.copy(
+                selectedItinerary = shiftedBase,
+                legCarouselOptions = current.legCarouselOptions + (legIndex to updatedOptions),
+                shiftingLegIndex = null,
+                legShiftNotice = null,
+            )
+        }
+
+        // Extend the carousel seamlessly if the user swiped close to either end
+        val options = _uiState.value.legCarouselOptions[legIndex].orEmpty()
+        val chosenIdx = options.indexOfFirst { legIdentityKey(it) == legIdentityKey(replacementLeg) }
+        val effectiveDate = parseServiceDate(itinerary.serviceDateIso) ?: query.serviceDate
+        if (chosenIdx in 0..1 && legIndex !in exhaustedEarlierLegs) {
+            extendLegCarouselEdge(query.regionId, effectiveDate, legIndex, options.first(), direction = -1)
+        }
+        if (chosenIdx >= 0 && chosenIdx >= options.lastIndex - 1 && legIndex !in exhaustedLaterLegs) {
+            extendLegCarouselEdge(query.regionId, effectiveDate, legIndex, options.last(), direction = +1)
+        }
+
+        shiftLegJob?.cancel()
+        shiftLegJob = viewModelScope.launch {
+            val overlaid = applyRealtimeToBatch(query, listOf(shiftedBase)).firstOrNull()
+            if (overlaid != null && overlaid != shiftedBase) {
+                val overlaidLeg = overlaid.legs.getOrNull(legIndex) as? ItineraryLeg.TransitLeg
+                _uiState.update { current ->
+                    if (current.selectedItinerary == shiftedBase) {
+                        val refreshedOptions = if (overlaidLeg != null) {
+                            current.legCarouselOptions[legIndex].orEmpty().map { opt ->
+                                if (legIdentityKey(opt) == legIdentityKey(overlaidLeg)) overlaidLeg else opt
+                            }
+                        } else {
+                            current.legCarouselOptions[legIndex].orEmpty()
+                        }
+                        current.copy(
+                            selectedItinerary = overlaid,
+                            legCarouselOptions = current.legCarouselOptions + (legIndex to refreshedOptions),
+                        )
+                    } else {
+                        current
+                    }
+                }
+            }
+            refreshLiveVehicleStops()
+            refreshElevatorOutages()
+        }
+    }
+
+    private fun preloadLegCarousels(itinerary: Itinerary) {
+        val query = _uiState.value.query ?: return
+        val effectiveDate = parseServiceDate(itinerary.serviceDateIso) ?: query.serviceDate
+        val transitEntries = itinerary.legs.mapIndexedNotNull { idx, leg ->
+            (leg as? ItineraryLeg.TransitLeg)?.let { idx to it }
+        }
+        if (transitEntries.isEmpty()) return
+
+        carouselPreloadJob = viewModelScope.launch {
+            for ((legIdx, leg) in transitEntries) {
+                val earlier = runCatching {
+                    repository.findAdjacentTransitLegs(
+                        regionId = query.regionId,
+                        serviceDate = effectiveDate,
+                        leg = leg,
+                        direction = -1,
+                        limit = CAROUSEL_WINDOW_SIDE,
+                    )
+                }.getOrDefault(emptyList())
+                val later = runCatching {
+                    repository.findAdjacentTransitLegs(
+                        regionId = query.regionId,
+                        serviceDate = effectiveDate,
+                        leg = leg,
+                        direction = +1,
+                        limit = CAROUSEL_WINDOW_SIDE,
+                    )
+                }.getOrDefault(emptyList())
+
+                if (earlier.size < CAROUSEL_WINDOW_SIDE) exhaustedEarlierLegs.add(legIdx)
+                if (later.size < CAROUSEL_WINDOW_SIDE) exhaustedLaterLegs.add(legIdx)
+
+                _uiState.update { current ->
+                    val activeSelected = current.selectedItinerary ?: return@update current
+                    val activeLeg = activeSelected.legs.getOrNull(legIdx) as? ItineraryLeg.TransitLeg
+                        ?: return@update current
+                    val merged = mergeCarouselLegs(
+                        existing = current.legCarouselOptions[legIdx].orEmpty(),
+                        additions = earlier + listOf(activeLeg) + later,
+                    )
+                    current.copy(
+                        legCarouselOptions = current.legCarouselOptions + (legIdx to merged),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun extendLegCarouselEdge(
+        regionId: String,
+        serviceDate: LocalDate,
+        legIndex: Int,
+        anchorLeg: ItineraryLeg.TransitLeg,
+        direction: Int,
+    ) {
+        val edgeKey = "${legIndex}_$direction"
+        if (carouselEdgeJobs[edgeKey]?.isActive == true) return
+        carouselEdgeJobs[edgeKey] = viewModelScope.launch {
+            val extra = runCatching {
+                repository.findAdjacentTransitLegs(
+                    regionId = regionId,
+                    serviceDate = serviceDate,
+                    leg = anchorLeg,
+                    direction = direction,
+                    limit = CAROUSEL_WINDOW_SIDE,
+                )
+            }.getOrDefault(emptyList())
+
+            if (extra.size < CAROUSEL_WINDOW_SIDE) {
+                if (direction < 0) exhaustedEarlierLegs.add(legIndex) else exhaustedLaterLegs.add(legIndex)
+            }
+            if (extra.isEmpty()) return@launch
+
+            _uiState.update { current ->
+                if (current.selectedItinerary == null) return@update current
+                val merged = mergeCarouselLegs(
+                    existing = current.legCarouselOptions[legIndex].orEmpty(),
+                    additions = extra,
+                )
+                current.copy(
+                    legCarouselOptions = current.legCarouselOptions + (legIndex to merged),
+                )
+            }
         }
     }
 
@@ -444,8 +625,13 @@ class ConnectionResultsViewModel(
             )
 
             _uiState.update { current ->
+                val merged = mergeCarouselLegs(
+                    existing = current.legCarouselOptions[legIndex].orEmpty(),
+                    additions = listOf(replacement),
+                )
                 current.copy(
                     selectedItinerary = shiftedBase,
+                    legCarouselOptions = current.legCarouselOptions + (legIndex to merged),
                     shiftingLegIndex = null,
                     legShiftNotice = null,
                 )
@@ -646,6 +832,33 @@ class ConnectionResultsViewModel(
 
     companion object {
         private const val SECONDS_PER_DAY = 86_400
+        private const val CAROUSEL_WINDOW_SIDE = 5
+
+        fun legIdentityKey(leg: ItineraryLeg.TransitLeg): String =
+            "${leg.tripId}_${leg.scheduledStartTimeSec}"
+
+        private fun mergeCarouselLegs(
+            existing: List<ItineraryLeg.TransitLeg>,
+            additions: List<ItineraryLeg.TransitLeg>,
+        ): List<ItineraryLeg.TransitLeg> {
+            val byKey = LinkedHashMap<String, ItineraryLeg.TransitLeg>(existing.size + additions.size)
+            for (item in existing) {
+                byKey[legIdentityKey(item)] = item
+            }
+            for (item in additions) {
+                val key = legIdentityKey(item)
+                val prev = byKey[key]
+                // Prefer the version that already carries live delay info if present
+                if (prev == null || (prev.delaySeconds == null && item.delaySeconds != null)) {
+                    byKey[key] = item
+                }
+            }
+            return byKey.values.sortedWith(
+                compareBy<ItineraryLeg.TransitLeg> { it.scheduledStartTimeSec }
+                    .thenBy { it.scheduledEndTimeSec }
+                    .thenBy { it.tripId }
+            )
+        }
 
         fun itineraryStableKey(itinerary: Itinerary): String {
             val transitLegs = itinerary.transitLegs

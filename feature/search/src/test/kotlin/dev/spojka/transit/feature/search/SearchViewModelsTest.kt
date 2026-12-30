@@ -202,6 +202,18 @@ class SearchViewModelsTest {
         override suspend fun loadRealtimeVehicles(regionId: String, routeShortNames: Set<String>?) =
             Result.success(liveVehicles)
 
+        var adjacentLegsProvider: ((ItineraryLeg.TransitLeg, Int, Int) -> List<ItineraryLeg.TransitLeg>)? = null
+
+        override suspend fun findAdjacentTransitLegs(
+            regionId: String,
+            serviceDate: LocalDate,
+            leg: ItineraryLeg.TransitLeg,
+            direction: Int,
+            limit: Int,
+        ): List<ItineraryLeg.TransitLeg> =
+            adjacentLegsProvider?.invoke(leg, direction, limit)
+                ?: super.findAdjacentTransitLegs(regionId, serviceDate, leg, direction, limit)
+
         override suspend fun loadServiceAlerts(regionId: String) = Result.success(alerts)
         override suspend fun loadElevatorOutages(regionId: String): List<ElevatorOutage> = elevatorOutages
         override fun observeCommuteWatches(regionId: String): Flow<List<CommuteWatchEntity>> =
@@ -874,5 +886,95 @@ class SearchViewModelsTest {
         )
         advanceUntilIdle()
         assertEquals(listOf(true, false), syncSignals)
+    }
+
+    @Test
+    fun `ConnectionResultsViewModel preloads leg carousel and switches departures immediately`() = runTest {
+        val repo = FakeSearchRepository()
+        val legEarlier = ItineraryLeg.TransitLeg(
+            tripId = "T2_PREV",
+            routeId = "R67",
+            routeShortName = "67",
+            routeType = RouteType.BUS,
+            headsign = "Avion",
+            fromStopId = "S2",
+            fromStopName = "Česká",
+            toStopId = "S3",
+            toStopName = "Avion",
+            startTimeSec = 36_240,
+            endTimeSec = 36_900,
+            scheduledStartTimeSec = 36_240,
+            scheduledEndTimeSec = 36_900,
+        )
+        val legCurrent = legEarlier.copy(
+            tripId = "T2_CUR",
+            startTimeSec = 36_600,
+            endTimeSec = 37_260,
+            scheduledStartTimeSec = 36_600,
+            scheduledEndTimeSec = 37_260,
+        )
+        val legLater = legEarlier.copy(
+            tripId = "T2_NEXT",
+            startTimeSec = 37_200,
+            endTimeSec = 37_860,
+            scheduledStartTimeSec = 37_200,
+            scheduledEndTimeSec = 37_860,
+        )
+        val leg1 = ItineraryLeg.TransitLeg(
+            tripId = "T1",
+            routeId = "R1",
+            routeShortName = "1",
+            routeType = RouteType.TRAM,
+            headsign = "Česká",
+            fromStopId = "S1",
+            fromStopName = "Hlavní nádraží",
+            toStopId = "S2",
+            toStopName = "Česká",
+            startTimeSec = 36_000,
+            endTimeSec = 36_300,
+            scheduledStartTimeSec = 36_000,
+            scheduledEndTimeSec = 36_300,
+        )
+        val itinerary = Itinerary(
+            legs = listOf(leg1, legCurrent),
+            departureTimeSec = 36_000,
+            arrivalTimeSec = 37_260,
+            totalWalkMeters = 0,
+            transferCount = 1,
+            source = RoutingSource.LOCAL_RAPTOR,
+        )
+        repo.routeResult = RoutingResult.Success(listOf(itinerary), RoutingSource.LOCAL_RAPTOR, 5L)
+        repo.adjacentLegsProvider = { anchor, direction, _ ->
+            if (anchor.routeId != "R67") {
+                emptyList()
+            } else if (direction < 0) {
+                listOf(legEarlier).filter { it.scheduledStartTimeSec < anchor.scheduledStartTimeSec }
+            } else {
+                listOf(legLater).filter { it.scheduledStartTimeSec > anchor.scheduledStartTimeSec }
+            }
+        }
+
+        val vm = ConnectionResultsViewModel(repo)
+        val query = RouteQuery(
+            regionId = "cz_brno_jmk",
+            origin = RoutePlace.StopPlace("S1", "Hlavní nádraží", 49.19, 16.61),
+            destination = RoutePlace.StopPlace("S3", "Avion", 49.15, 16.63),
+            serviceDate = LocalDate.of(2026, 12, 30),
+            departureTimeSec = 36_000,
+        )
+        vm.search(query)
+        advanceUntilIdle()
+
+        vm.selectItinerary(itinerary)
+        advanceUntilIdle()
+
+        val carousel = vm.uiState.value.legCarouselOptions[1].orEmpty()
+        assertEquals(listOf("T2_PREV", "T2_CUR", "T2_NEXT"), carousel.map { it.tripId })
+
+        vm.selectTransitLegFromCarousel(legIndex = 1, replacementLeg = legLater)
+        val updated = vm.uiState.value.selectedItinerary!!
+        assertEquals("T2_NEXT", (updated.legs[1] as ItineraryLeg.TransitLeg).tripId)
+        assertEquals(37_860, updated.arrivalTimeSec)
+        assertEquals(TransferRisk.SAFE, (updated.legs[1] as ItineraryLeg.TransitLeg).transferRisk)
     }
 }

@@ -599,8 +599,35 @@ class RegionDao(
         currentScheduledDepartureSec: Int,
         currentTripId: String,
         direction: Int,
-    ): AdjacentLegTripMatch? {
-        if (direction == 0 || routeId.isBlank() || fromStopId.isBlank() || toStopId.isBlank()) return null
+    ): AdjacentLegTripMatch? = findAdjacentTripsForLeg(
+        routeId = routeId,
+        fromStopId = fromStopId,
+        toStopId = toStopId,
+        serviceDate = serviceDate,
+        currentScheduledDepartureSec = currentScheduledDepartureSec,
+        currentTripId = currentTripId,
+        direction = direction,
+        limit = 1,
+    ).firstOrNull()
+
+    /**
+     * Finds up to [limit] previous (`direction < 0`) or next (`direction > 0`) trips on [routeId]
+     * connecting [fromStopId] to [toStopId], always returned in ascending chronological order
+     * so a leg carousel can render earlier and later departures seamlessly.
+     */
+    fun findAdjacentTripsForLeg(
+        routeId: String,
+        fromStopId: String,
+        toStopId: String,
+        serviceDate: LocalDate,
+        currentScheduledDepartureSec: Int,
+        currentTripId: String,
+        direction: Int,
+        limit: Int = 5,
+    ): List<AdjacentLegTripMatch> {
+        if (direction == 0 || limit <= 0 || routeId.isBlank() || fromStopId.isBlank() || toStopId.isBlank()) {
+            return emptyList()
+        }
 
         val fromStopIds = expandSiblingPlatformIds(fromStopId)
         val toStopIds = expandSiblingPlatformIds(toStopId)
@@ -625,8 +652,8 @@ class RegionDao(
             val timeOffsetSec: Int,
         )
 
-        fun queryServiceSet(services: Set<String>, timeOffsetSec: Int): RawCandidate? {
-            if (services.isEmpty()) return null
+        fun queryServiceSet(services: Set<String>, timeOffsetSec: Int): List<RawCandidate> {
+            if (services.isEmpty()) return emptyList()
             val shiftedCurrentSec = currentScheduledDepartureSec - timeOffsetSec
             val svcList = services.toList()
             val fromPh = fromStopIds.joinToString(",") { "?" }
@@ -654,10 +681,10 @@ class RegionDao(
                   $extraNightFilter
                   AND (st1.departure_sec $cmpOp ? OR (st1.departure_sec = ? AND t.trip_id $cmpOp ?))
                 ORDER BY st1.departure_sec $orderDir, st2.arrival_sec $orderDir, t.trip_id $orderDir
-                LIMIT 1
+                LIMIT ?
             """.trimIndent()
 
-            val args = buildList<String>(fromStopIds.size + toStopIds.size + svcList.size + 4) {
+            val args = buildList<String>(fromStopIds.size + toStopIds.size + svcList.size + 5) {
                 addAll(fromStopIds)
                 addAll(toStopIds)
                 add(routeId)
@@ -665,65 +692,79 @@ class RegionDao(
                 add(shiftedCurrentSec.toString())
                 add(shiftedCurrentSec.toString())
                 add(currentTripId)
+                add((limit * 2).coerceAtLeast(limit).toString())
             }.toTypedArray()
 
-            return db.rawQuery(sql, args).use { c ->
-                if (c.moveToNext()) {
-                    RawCandidate(
-                        tripId = c.getString(0).orEmpty(),
-                        boardSeq = c.getInt(1),
-                        alightSeq = c.getInt(2),
-                        depSec = c.getInt(3) + timeOffsetSec,
-                        arrSec = c.getInt(4) + timeOffsetSec,
-                        headsign = c.getString(5).orEmpty(),
-                        shapeId = c.getString(6),
-                        wheelchair = c.getInt(7) == 1,
-                        bikes = c.getInt(8) == 1,
-                        timeOffsetSec = timeOffsetSec,
+            val list = ArrayList<RawCandidate>(limit)
+            db.rawQuery(sql, args).use { c ->
+                while (c.moveToNext()) {
+                    list.add(
+                        RawCandidate(
+                            tripId = c.getString(0).orEmpty(),
+                            boardSeq = c.getInt(1),
+                            alightSeq = c.getInt(2),
+                            depSec = c.getInt(3) + timeOffsetSec,
+                            arrSec = c.getInt(4) + timeOffsetSec,
+                            headsign = c.getString(5).orEmpty(),
+                            shapeId = c.getString(6),
+                            wheelchair = c.getInt(7) == 1,
+                            bikes = c.getInt(8) == 1,
+                            timeOffsetSec = timeOffsetSec,
+                        )
                     )
-                } else {
-                    null
                 }
             }
+            return list
         }
 
-        val candidates = listOfNotNull(
-            queryServiceSet(todayServices, 0),
-            queryServiceSet(yesterdayServices, -GtfsTime.SECONDS_PER_DAY),
-        )
-        val best = if (direction > 0) {
-            candidates.minWithOrNull(compareBy<RawCandidate> { it.depSec }.thenBy { it.arrSec })
-        } else {
-            candidates.maxWithOrNull(compareBy<RawCandidate> { it.depSec }.thenBy { it.arrSec })
-        } ?: return null
+        val combined = queryServiceSet(todayServices, 0) +
+            queryServiceSet(yesterdayServices, -GtfsTime.SECONDS_PER_DAY)
+        if (combined.isEmpty()) return emptyList()
 
-        val fullTimeline = getTripTimeline(best.tripId)
-        val slice = fullTimeline
-            .filter { it.stopSequence in best.boardSeq..best.alightSeq }
-            .map { stop ->
-                if (best.timeOffsetSec == 0) {
-                    stop
+        // Deduplicate by (tripId, depSec) keeping best candidate per trip, pick closest `limit`,
+        // then normalize to ascending chronological order.
+        val deduped = combined
+            .distinctBy { "${it.tripId}_${it.depSec}" }
+            .let { list ->
+                if (direction > 0) {
+                    list.sortedWith(compareBy<RawCandidate> { it.depSec }.thenBy { it.arrSec }.thenBy { it.tripId })
+                        .take(limit)
                 } else {
-                    stop.copy(
-                        arrivalSec = stop.arrivalSec + best.timeOffsetSec,
-                        departureSec = stop.departureSec + best.timeOffsetSec,
-                    )
+                    list.sortedWith(compareByDescending<RawCandidate> { it.depSec }.thenByDescending { it.arrSec }.thenByDescending { it.tripId })
+                        .take(limit)
+                        .asReversed()
                 }
             }
-        if (slice.size < 2) return null
 
-        return AdjacentLegTripMatch(
-            tripId = best.tripId,
-            boardStopSequence = best.boardSeq,
-            alightStopSequence = best.alightSeq,
-            departureSec = best.depSec,
-            arrivalSec = best.arrSec,
-            headsign = best.headsign.ifBlank { slice.last().stopName },
-            shapeId = best.shapeId,
-            wheelchairAccessible = best.wheelchair,
-            bikesAllowed = best.bikes,
-            timelineSlice = slice,
-        )
+        return deduped.mapNotNull { candidate ->
+            val fullTimeline = getTripTimeline(candidate.tripId)
+            val slice = fullTimeline
+                .filter { it.stopSequence in candidate.boardSeq..candidate.alightSeq }
+                .map { stop ->
+                    if (candidate.timeOffsetSec == 0) {
+                        stop
+                    } else {
+                        stop.copy(
+                            arrivalSec = stop.arrivalSec + candidate.timeOffsetSec,
+                            departureSec = stop.departureSec + candidate.timeOffsetSec,
+                        )
+                    }
+                }
+            if (slice.size < 2) return@mapNotNull null
+
+            AdjacentLegTripMatch(
+                tripId = candidate.tripId,
+                boardStopSequence = candidate.boardSeq,
+                alightStopSequence = candidate.alightSeq,
+                departureSec = candidate.depSec,
+                arrivalSec = candidate.arrSec,
+                headsign = candidate.headsign.ifBlank { slice.last().stopName },
+                shapeId = candidate.shapeId,
+                wheelchairAccessible = candidate.wheelchair,
+                bikesAllowed = candidate.bikes,
+                timelineSlice = slice,
+            )
+        }
     }
 
     private fun expandSiblingPlatformIds(stopId: String): List<String> {

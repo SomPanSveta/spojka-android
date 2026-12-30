@@ -140,6 +140,15 @@ interface SearchRepository {
         direction: Int,
     ): ItineraryLeg.TransitLeg? = null
 
+    suspend fun findAdjacentTransitLegs(
+        regionId: String,
+        serviceDate: LocalDate,
+        leg: ItineraryLeg.TransitLeg,
+        direction: Int,
+        limit: Int = 5,
+    ): List<ItineraryLeg.TransitLeg> =
+        listOfNotNull(findAdjacentTransitLeg(regionId, serviceDate, leg, direction))
+
     fun observeCommuteWatches(regionId: String): Flow<List<CommuteWatchEntity>> = emptyFlow()
     fun observeAllCommuteWatches(): Flow<List<CommuteWatchEntity>> = emptyFlow()
     suspend fun getAllEnabledCommuteWatches(): List<CommuteWatchEntity> = emptyList()
@@ -339,8 +348,22 @@ class DefaultSearchRepository(
         serviceDate: LocalDate,
         leg: ItineraryLeg.TransitLeg,
         direction: Int,
-    ): ItineraryLeg.TransitLeg? = regionDatabaseManager.withRegionDao(regionId) { dao ->
-        val match = dao.findAdjacentTripForLeg(
+    ): ItineraryLeg.TransitLeg? = findAdjacentTransitLegs(
+        regionId = regionId,
+        serviceDate = serviceDate,
+        leg = leg,
+        direction = direction,
+        limit = 1,
+    ).firstOrNull()
+
+    override suspend fun findAdjacentTransitLegs(
+        regionId: String,
+        serviceDate: LocalDate,
+        leg: ItineraryLeg.TransitLeg,
+        direction: Int,
+        limit: Int,
+    ): List<ItineraryLeg.TransitLeg> = regionDatabaseManager.withRegionDao(regionId) { dao ->
+        val matches = dao.findAdjacentTripsForLeg(
             routeId = leg.routeId,
             fromStopId = leg.fromStopId,
             toStopId = leg.toStopId,
@@ -348,61 +371,63 @@ class DefaultSearchRepository(
             currentScheduledDepartureSec = leg.scheduledStartTimeSec,
             currentTripId = leg.tripId,
             direction = direction,
-        ) ?: return@withRegionDao null
-
-        val boardStop = match.timelineSlice.first()
-        val alightStop = match.timelineSlice.last()
-        val intermediates = if (match.timelineSlice.size > 2) {
-            match.timelineSlice.subList(1, match.timelineSlice.lastIndex).map { mid ->
-                IntermediateStop(
-                    stopId = mid.stopId,
-                    stopName = mid.stopName,
-                    lat = mid.lat,
-                    lon = mid.lon,
-                    arrivalSec = mid.arrivalSec,
-                    departureSec = mid.departureSec,
-                    platformCode = mid.platformCode,
-                    zoneId = mid.zoneId,
-                )
-            }
-        } else {
-            emptyList()
-        }
-        val polyline = match.timelineSlice
-            .filter { it.lat > 1.0 && it.lon > 1.0 }
-            .map { GeoPoint(it.lat, it.lon) }
-
-        leg.copy(
-            tripId = match.tripId,
-            headsign = match.headsign,
-            fromStopId = boardStop.stopId,
-            fromStopName = boardStop.stopName,
-            fromPlatformCode = boardStop.platformCode,
-            toStopId = alightStop.stopId,
-            toStopName = alightStop.stopName,
-            toPlatformCode = alightStop.platformCode,
-            intermediateStopCount = intermediates.size,
-            shapeId = match.shapeId,
-            startTimeSec = match.departureSec,
-            endTimeSec = match.arrivalSec,
-            fromLat = boardStop.lat,
-            fromLon = boardStop.lon,
-            toLat = alightStop.lat,
-            toLon = alightStop.lon,
-            fromZoneId = boardStop.zoneId ?: leg.fromZoneId,
-            toZoneId = alightStop.zoneId ?: leg.toZoneId,
-            intermediateStops = intermediates,
-            wheelchairAccessible = match.wheelchairAccessible,
-            bikesAllowed = match.bikesAllowed,
-            scheduledStartTimeSec = match.departureSec,
-            scheduledEndTimeSec = match.arrivalSec,
-            delaySeconds = null,
-            realtimeStatus = RealtimeTripStatus.SCHEDULED,
-            transferRisk = TransferRisk.SAFE,
-            transferMarginSec = null,
-            polylineCoordinates = polyline,
+            limit = limit,
         )
-    }
+        matches.map { match ->
+            val boardStop = match.timelineSlice.first()
+            val alightStop = match.timelineSlice.last()
+            val intermediates = if (match.timelineSlice.size > 2) {
+                match.timelineSlice.subList(1, match.timelineSlice.lastIndex).map { mid ->
+                    IntermediateStop(
+                        stopId = mid.stopId,
+                        stopName = mid.stopName,
+                        lat = mid.lat,
+                        lon = mid.lon,
+                        arrivalSec = mid.arrivalSec,
+                        departureSec = mid.departureSec,
+                        platformCode = mid.platformCode,
+                        zoneId = mid.zoneId,
+                    )
+                }
+            } else {
+                emptyList()
+            }
+            val polyline = match.timelineSlice
+                .filter { it.lat > 1.0 && it.lon > 1.0 }
+                .map { GeoPoint(it.lat, it.lon) }
+
+            leg.copy(
+                tripId = match.tripId,
+                headsign = match.headsign,
+                fromStopId = boardStop.stopId,
+                fromStopName = boardStop.stopName,
+                fromPlatformCode = boardStop.platformCode,
+                toStopId = alightStop.stopId,
+                toStopName = alightStop.stopName,
+                toPlatformCode = alightStop.platformCode,
+                intermediateStopCount = intermediates.size,
+                shapeId = match.shapeId,
+                startTimeSec = match.departureSec,
+                endTimeSec = match.arrivalSec,
+                fromLat = boardStop.lat,
+                fromLon = boardStop.lon,
+                toLat = alightStop.lat,
+                toLon = alightStop.lon,
+                fromZoneId = boardStop.zoneId ?: leg.fromZoneId,
+                toZoneId = alightStop.zoneId ?: leg.toZoneId,
+                intermediateStops = intermediates,
+                wheelchairAccessible = match.wheelchairAccessible,
+                bikesAllowed = match.bikesAllowed,
+                scheduledStartTimeSec = match.departureSec,
+                scheduledEndTimeSec = match.arrivalSec,
+                delaySeconds = null,
+                realtimeStatus = RealtimeTripStatus.SCHEDULED,
+                transferRisk = TransferRisk.SAFE,
+                transferMarginSec = null,
+                polylineCoordinates = polyline,
+            )
+        }
+    }.orEmpty()
 
     override fun observeCommuteWatches(regionId: String): Flow<List<CommuteWatchEntity>> =
         commuteWatchDao?.observeByRegion(regionId) ?: emptyFlow()

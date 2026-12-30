@@ -5,6 +5,13 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0] - 2026-12-30
+
+### Improved
+- **True 1:1 Horizontal Carousel for Switching Earlier / Later Leg Departures (`ConnectionDetailScreen`, `ConnectionResultsViewModel`, `SearchRepository`, `RegionDao`):**
+  - Replaced the single-card fake drag & post-release swap animation on transit legs with a genuine Jetpack Compose **`HorizontalPager` carousel** (`TransitLegCarousel`) preloaded with up to 5 earlier + current + 5 later departures of each line via the new `RegionDao.findAdjacentTripsForLeg(...)` batch query.
+  - Adjacent earlier/later bus and tram cards physically peek from the left and right screen edges (`contentPadding = 22.dp`, `pageSpacing = 10.dp`), smoothly scaling (`0.93 → 1.0`) and brightening (`0.56 → 1.0`) 1:1 with finger drag, with animated pill pager dots, tap-to-focus on peeking cards, haptic feedback on snap, instant transfer-time recalculation, and automatic edge prefetching when reaching either end.
+
 ## [0.9.1] - 2026-12-30
 
 ### Fixed

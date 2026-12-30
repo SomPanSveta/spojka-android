@@ -43,8 +43,11 @@ object MapGeoJsonBuilder {
     const val PROP_BIKESHARE_LABEL = "bikes_label"
     const val PROP_BIKESHARE_IS_FREE_FLOATING = "is_free_floating"
 
+    const val PROP_ROUTE_STOP_STATE = "route_stop_state"
+
     const val ARROW_ICON_LIVE = "spoj_vehicle_arrow_live"
     const val ARROW_ICON_ESTIMATED = "spoj_vehicle_arrow_est"
+    const val ROUTE_CHEVRON_ICON = "spoj_route_chevron"
 
     /**
      * Rejects non-finite coordinates, out-of-range WGS84 values, and GTFS sentinel placeholders
@@ -124,6 +127,27 @@ object MapGeoJsonBuilder {
         val lngLats = validPoints.map { Point.fromLngLat(it.lon, it.lat) }
         val feature = Feature.fromGeometry(LineString.fromLngLats(lngLats))
         return FeatureCollection.fromFeature(feature)
+    }
+
+    fun buildRouteStopsFeatureCollection(stops: List<VehicleStopEta>): FeatureCollection {
+        if (stops.isEmpty()) return FeatureCollection.fromFeatures(emptyList())
+        val lastIdx = stops.lastIndex
+        val features = ArrayList<Feature>(stops.size)
+        stops.forEachIndexed { idx, stop ->
+            if (!isValidCoordinate(stop.lat, stop.lon)) return@forEachIndexed
+            val state = when {
+                stop.isNextStop -> "next"
+                idx == lastIdx -> "terminus"
+                stop.isPassed -> "passed"
+                else -> "upcoming"
+            }
+            val feature = Feature.fromGeometry(Point.fromLngLat(stop.lon, stop.lat))
+            feature.addStringProperty(PROP_STOP_ID, stop.stopId)
+            feature.addStringProperty(PROP_STOP_NAME, stop.stopName)
+            feature.addStringProperty(PROP_ROUTE_STOP_STATE, state)
+            features.add(feature)
+        }
+        return FeatureCollection.fromFeatures(features)
     }
 
     fun buildBikeshareFeatureCollection(

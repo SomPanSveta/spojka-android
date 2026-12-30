@@ -24,6 +24,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.spojka.transit.core.model.BikeshareStation
 import dev.spojka.transit.core.model.BoundingBox
+import dev.spojka.transit.core.model.RouteType
 import dev.spojka.transit.core.model.Stop
 import dev.spojka.transit.core.model.VehiclePosition
 import dev.spojka.transit.core.model.VehiclePositionSource
@@ -55,9 +56,18 @@ object OpenFreeMapStyles {
 }
 
 private object MapLayerIds {
+    const val ROUTE_PASSED_SOURCE = "spoj-route-passed-source"
+    const val ROUTE_PASSED_CASING_LAYER = "spoj-route-passed-casing"
+    const val ROUTE_PASSED_LAYER = "spoj-route-passed-layer"
+
     const val ROUTE_POLYLINE_SOURCE = "spoj-route-polyline-source"
+    const val ROUTE_POLYLINE_SHADOW_LAYER = "spoj-route-polyline-shadow"
     const val ROUTE_POLYLINE_CASING_LAYER = "spoj-route-polyline-casing"
     const val ROUTE_POLYLINE_LAYER = "spoj-route-polyline-layer"
+    const val ROUTE_CHEVRON_LAYER = "spoj-route-chevron-layer"
+
+    const val ROUTE_STOPS_SOURCE = "spoj-route-stops-source"
+    const val ROUTE_STOPS_CIRCLE_LAYER = "spoj-route-stops-circle-layer"
 
     const val STOPS_SOURCE = "spoj-stops-source"
     const val STOPS_CLUSTER_CIRCLE_LAYER = "spoj-stops-cluster-circle"
@@ -100,6 +110,9 @@ fun MapLibreTransitHost(
     selectedVehicleId: String?,
     highlightedPolyline: List<GeoPoint>,
     highlightedPolylineColorHex: String?,
+    selectedVehicleStops: List<VehicleStopEta> = emptyList(),
+    selectedVehicleRouteType: RouteType? = null,
+    selectedVehicleRouteShortName: String? = null,
     cameraTarget: MapCameraTarget?,
     userLocation: GeoPoint?,
     showBikeshareLayer: Boolean = false,
@@ -266,16 +279,67 @@ fun MapLibreTransitHost(
         source.setGeoJson(fc)
     }
 
-    // Update selected route polyline GeoJsonSource + route color
-    LaunchedEffect(loadedStyle, highlightedPolyline, highlightedPolylineColorHex) {
+    // Update selected route polyline (split into passed vs upcoming around live vehicle position)
+    // + vivid transport mode color + highlighted route stop markers
+    val selectedVehicleLivePos = remember(vehicles, selectedVehicleId) {
+        if (selectedVehicleId == null) null
+        else vehicles.firstOrNull { it.vehicleId == selectedVehicleId }
+            ?.takeIf { MapGeoJsonBuilder.isValidCoordinate(it.lat, it.lon) }
+            ?.let { GeoPoint(it.lat, it.lon) }
+    }
+    LaunchedEffect(
+        loadedStyle,
+        highlightedPolyline,
+        highlightedPolylineColorHex,
+        selectedVehicleLivePos,
+        selectedVehicleStops,
+        selectedVehicleRouteType,
+        selectedVehicleRouteShortName,
+    ) {
         val style = loadedStyle ?: return@LaunchedEffect
-        val source = style.getSourceAs<GeoJsonSource>(MapLayerIds.ROUTE_POLYLINE_SOURCE) ?: return@LaunchedEffect
-        source.setGeoJson(MapGeoJsonBuilder.buildPolylineFeatureCollection(highlightedPolyline))
+        val passedSource = style.getSourceAs<GeoJsonSource>(MapLayerIds.ROUTE_PASSED_SOURCE)
+        val upcomingSource = style.getSourceAs<GeoJsonSource>(MapLayerIds.ROUTE_POLYLINE_SOURCE)
+        val stopsSource = style.getSourceAs<GeoJsonSource>(MapLayerIds.ROUTE_STOPS_SOURCE)
 
-        val parsedColor = TransportModeStyles.parseHexColorOrNull(highlightedPolylineColorHex)?.toArgb()
-            ?: AndroidColor.parseColor("#0B57D0")
+        val split = if (selectedVehicleLivePos != null && highlightedPolyline.size >= 2) {
+            RoutePathSplitter.splitAtPoint(
+                polyline = highlightedPolyline,
+                vehicleLat = selectedVehicleLivePos.lat,
+                vehicleLon = selectedVehicleLivePos.lon,
+            )
+        } else {
+            SplitRoutePath(passed = emptyList(), upcoming = highlightedPolyline)
+        }
+
+        passedSource?.setGeoJson(MapGeoJsonBuilder.buildPolylineFeatureCollection(split.passed))
+        upcomingSource?.setGeoJson(MapGeoJsonBuilder.buildPolylineFeatureCollection(split.upcoming))
+        stopsSource?.setGeoJson(MapGeoJsonBuilder.buildRouteStopsFeatureCollection(selectedVehicleStops))
+
+        val resolvedColor = if (selectedVehicleRouteType != null) {
+            TransportModeStyles.resolve(
+                routeType = selectedVehicleRouteType,
+                routeShortName = selectedVehicleRouteShortName.orEmpty(),
+                routeColorHex = highlightedPolylineColorHex,
+            ).badgeColor.toArgb()
+        } else {
+            TransportModeStyles.parseHexColorOrNull(highlightedPolylineColorHex)?.toArgb()
+                ?: AndroidColor.parseColor("#0B57D0")
+        }
+
         (style.getLayer(MapLayerIds.ROUTE_POLYLINE_LAYER) as? LineLayer)?.setProperties(
-            PropertyFactory.lineColor(parsedColor),
+            PropertyFactory.lineColor(resolvedColor),
+        )
+        (style.getLayer(MapLayerIds.ROUTE_STOPS_CIRCLE_LAYER) as? CircleLayer)?.setProperties(
+            PropertyFactory.circleStrokeColor(
+                Expression.match(
+                    Expression.get(MapGeoJsonBuilder.PROP_ROUTE_STOP_STATE),
+                    Expression.literal("#64748B"),
+                    Expression.stop("passed", Expression.literal("#94A3B8")),
+                    Expression.stop("upcoming", Expression.literal(String.format("#%06X", 0xFFFFFF and resolvedColor))),
+                    Expression.stop("next", Expression.literal(String.format("#%06X", 0xFFFFFF and resolvedColor))),
+                    Expression.stop("terminus", Expression.literal(String.format("#%06X", 0xFFFFFF and resolvedColor))),
+                )
+            ),
         )
     }
 
@@ -523,7 +587,7 @@ private fun installTransitLayers(
     markerRenderer: VehicleMarkerRenderer,
     isDarkTheme: Boolean,
 ) {
-    // Register directional bearing arrows once per style load
+    // Register directional bearing arrows & route chevron once per style load
     style.addImage(
         MapGeoJsonBuilder.ARROW_ICON_LIVE,
         markerRenderer.getOrRenderBearingArrow(VehiclePositionSource.LIVE_GPS),
@@ -532,14 +596,49 @@ private fun installTransitLayers(
         MapGeoJsonBuilder.ARROW_ICON_ESTIMATED,
         markerRenderer.getOrRenderBearingArrow(VehiclePositionSource.SCHEDULE_ESTIMATED),
     )
+    style.addImage(
+        MapGeoJsonBuilder.ROUTE_CHEVRON_ICON,
+        markerRenderer.getOrRenderRouteChevron(),
+    )
 
-    // 1. Route Polyline source & casing + foreground line layers
+    // 1a. Passed portion of the active route (subtle dashed trail behind the vehicle)
+    style.addSource(GeoJsonSource(MapLayerIds.ROUTE_PASSED_SOURCE))
+    style.addLayer(
+        LineLayer(MapLayerIds.ROUTE_PASSED_CASING_LAYER, MapLayerIds.ROUTE_PASSED_SOURCE).withProperties(
+            PropertyFactory.lineColor(AndroidColor.WHITE),
+            PropertyFactory.lineWidth(6.5f),
+            PropertyFactory.lineOpacity(0.65f),
+            PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+            PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+        )
+    )
+    style.addLayer(
+        LineLayer(MapLayerIds.ROUTE_PASSED_LAYER, MapLayerIds.ROUTE_PASSED_SOURCE).withProperties(
+            PropertyFactory.lineColor(AndroidColor.parseColor("#64748B")),
+            PropertyFactory.lineWidth(4.0f),
+            PropertyFactory.lineOpacity(0.65f),
+            PropertyFactory.lineDasharray(arrayOf(2.0f, 1.8f)),
+            PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+            PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+        )
+    )
+
+    // 1b. Upcoming active route ahead of vehicle (shadow + crisp white casing + vivid mode core + chevrons)
     style.addSource(GeoJsonSource(MapLayerIds.ROUTE_POLYLINE_SOURCE))
+    style.addLayer(
+        LineLayer(MapLayerIds.ROUTE_POLYLINE_SHADOW_LAYER, MapLayerIds.ROUTE_POLYLINE_SOURCE).withProperties(
+            PropertyFactory.lineColor(AndroidColor.parseColor("#0F172A")),
+            PropertyFactory.lineWidth(13.0f),
+            PropertyFactory.lineOpacity(0.24f),
+            PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+            PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+        )
+    )
     style.addLayer(
         LineLayer(MapLayerIds.ROUTE_POLYLINE_CASING_LAYER, MapLayerIds.ROUTE_POLYLINE_SOURCE).withProperties(
             PropertyFactory.lineColor(if (isDarkTheme) AndroidColor.parseColor("#111318") else AndroidColor.WHITE),
-            PropertyFactory.lineWidth(8.5f),
-            PropertyFactory.lineOpacity(0.9f),
+            PropertyFactory.lineWidth(10.0f),
+            PropertyFactory.lineOpacity(0.98f),
             PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
             PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
         )
@@ -547,10 +646,60 @@ private fun installTransitLayers(
     style.addLayer(
         LineLayer(MapLayerIds.ROUTE_POLYLINE_LAYER, MapLayerIds.ROUTE_POLYLINE_SOURCE).withProperties(
             PropertyFactory.lineColor(AndroidColor.parseColor("#0B57D0")),
-            PropertyFactory.lineWidth(5.0f),
-            PropertyFactory.lineOpacity(0.95f),
+            PropertyFactory.lineWidth(6.2f),
+            PropertyFactory.lineOpacity(1.0f),
             PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
             PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+        )
+    )
+    style.addLayer(
+        SymbolLayer(MapLayerIds.ROUTE_CHEVRON_LAYER, MapLayerIds.ROUTE_POLYLINE_SOURCE).withProperties(
+            PropertyFactory.symbolPlacement(Property.SYMBOL_PLACEMENT_LINE),
+            PropertyFactory.symbolSpacing(68f),
+            PropertyFactory.iconImage(MapGeoJsonBuilder.ROUTE_CHEVRON_ICON),
+            PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
+            PropertyFactory.iconAllowOverlap(true),
+            PropertyFactory.iconIgnorePlacement(true),
+            PropertyFactory.iconKeepUpright(false),
+        )
+    )
+
+    // 1c. Highlighted stop rings directly along the selected vehicle's route
+    style.addSource(GeoJsonSource(MapLayerIds.ROUTE_STOPS_SOURCE))
+    style.addLayer(
+        CircleLayer(MapLayerIds.ROUTE_STOPS_CIRCLE_LAYER, MapLayerIds.ROUTE_STOPS_SOURCE).withProperties(
+            PropertyFactory.circleColor(AndroidColor.WHITE),
+            PropertyFactory.circleRadius(
+                Expression.match(
+                    Expression.get(MapGeoJsonBuilder.PROP_ROUTE_STOP_STATE),
+                    Expression.literal(5.2f),
+                    Expression.stop("passed", Expression.literal(3.8f)),
+                    Expression.stop("upcoming", Expression.literal(5.2f)),
+                    Expression.stop("next", Expression.literal(7.2f)),
+                    Expression.stop("terminus", Expression.literal(6.8f)),
+                )
+            ),
+            PropertyFactory.circleStrokeWidth(
+                Expression.match(
+                    Expression.get(MapGeoJsonBuilder.PROP_ROUTE_STOP_STATE),
+                    Expression.literal(2.6f),
+                    Expression.stop("passed", Expression.literal(1.8f)),
+                    Expression.stop("upcoming", Expression.literal(2.6f)),
+                    Expression.stop("next", Expression.literal(3.4f)),
+                    Expression.stop("terminus", Expression.literal(3.2f)),
+                )
+            ),
+            PropertyFactory.circleStrokeColor(AndroidColor.parseColor("#0B57D0")),
+            PropertyFactory.circleOpacity(
+                Expression.match(
+                    Expression.get(MapGeoJsonBuilder.PROP_ROUTE_STOP_STATE),
+                    Expression.literal(1.0f),
+                    Expression.stop("passed", Expression.literal(0.68f)),
+                    Expression.stop("upcoming", Expression.literal(1.0f)),
+                    Expression.stop("next", Expression.literal(1.0f)),
+                    Expression.stop("terminus", Expression.literal(1.0f)),
+                )
+            ),
         )
     )
 

@@ -1,5 +1,6 @@
 package dev.spojka.transit.feature.map
 
+import io.ktor.client.HttpClient
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
@@ -17,6 +18,7 @@ val featureMapModule = module {
             regionRegistry = get(),
             gbfsBikeshareProvider = get(),
             elevatorOutageProvider = get(),
+            routeGeometrySnapper = getOrNull<HttpClient>()?.let { RouteGeometrySnapper(it) },
         )
     }
     viewModel {

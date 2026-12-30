@@ -89,6 +89,7 @@ class VehicleMarkerRenderer(
     private val cache = LinkedHashMap<VehicleMarkerKey, Bitmap>()
     private var liveArrowBitmap: Bitmap? = null
     private var estimatedArrowBitmap: Bitmap? = null
+    private var routeChevronBitmap: Bitmap? = null
 
     fun getOrRender(key: VehicleMarkerKey): Bitmap {
         cache[key]?.takeIf { !it.isRecycled }?.let { return it }
@@ -115,6 +116,12 @@ class VehicleMarkerRenderer(
         }
     }
 
+    fun getOrRenderRouteChevron(): Bitmap {
+        return routeChevronBitmap?.takeIf { !it.isRecycled } ?: renderRouteChevron().also {
+            routeChevronBitmap = it
+        }
+    }
+
     fun clear() {
         cache.values.forEach { if (!it.isRecycled) it.recycle() }
         cache.clear()
@@ -122,6 +129,8 @@ class VehicleMarkerRenderer(
         liveArrowBitmap = null
         estimatedArrowBitmap?.takeIf { !it.isRecycled }?.recycle()
         estimatedArrowBitmap = null
+        routeChevronBitmap?.takeIf { !it.isRecycled }?.recycle()
+        routeChevronBitmap = null
     }
 
     private fun renderVehicleBadge(key: VehicleMarkerKey): Bitmap {
@@ -333,6 +342,40 @@ class VehicleMarkerRenderer(
         }
         canvas.drawPath(innerChevron, accentPaint)
 
+        return bitmap
+    }
+
+    /**
+     * Renders a crisp right-pointing directional chevron (`›`) placed along MapLibre's
+     * `SYMBOL_PLACEMENT_LINE` route layer so travel direction is clear along every turn.
+     */
+    private fun renderRouteChevron(): Bitmap {
+        val w = (16f * density).roundToInt().coerceAtLeast(1)
+        val h = (16f * density).roundToInt().coerceAtLeast(1)
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+
+        val chevron = Path().apply {
+            moveTo(5.0f * density, 3.2f * density)
+            lineTo(11.5f * density, 8.0f * density)
+            lineTo(5.0f * density, 12.8f * density)
+        }
+        val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 3.8f * density
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            color = 0x660F172A
+        }
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2.2f * density
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            color = 0xFFFFFFFF.toInt()
+        }
+        canvas.drawPath(chevron, outlinePaint)
+        canvas.drawPath(chevron, fillPaint)
         return bitmap
     }
 

@@ -475,6 +475,25 @@ class MapViewModel(
                     highlightedPolylineColorHex = context.routeColorHex,
                 )
             }
+
+            // When GTFS shapes.txt is missing (e.g. Brno IDS JMK), upgrade stop-to-stop straight lines
+            // to real street-following road geometry in the background without blocking initial display.
+            if (!context.isFromShape && context.polyline.size >= 2) {
+                val snapped = repository.snapRouteToRoad(context.polyline, vehicle.routeType)
+                if (snapped != null && snapped.size >= 2) {
+                    _uiState.update { state ->
+                        val activeSel = state.selectedVehicle
+                        if (activeSel?.vehicle?.vehicleId == vehicle.vehicleId) {
+                            state.copy(
+                                selectedVehicle = activeSel.copy(routePolyline = snapped),
+                                highlightedPolyline = snapped,
+                            )
+                        } else {
+                            state
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -993,6 +1012,8 @@ class MapViewModel(
                     isPassed = idx < nextStopIdx,
                     isNextStop = idx == nextStopIdx,
                     wheelchairAccessible = stop.wheelchairBoarding == 1,
+                    lat = stop.lat,
+                    lon = stop.lon,
                 )
             }
         }

@@ -63,6 +63,8 @@ data class VehicleStopEta(
     val isPassed: Boolean,
     val isNextStop: Boolean,
     val wheelchairAccessible: Boolean,
+    val lat: Double = 0.0,
+    val lon: Double = 0.0,
 )
 
 data class SelectedStopDetail(

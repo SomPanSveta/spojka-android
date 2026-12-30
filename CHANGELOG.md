@@ -5,6 +5,13 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.5] - 2026-12-30
+
+### Improved
+- **Street-Following Route Path & Pro Multi-Layer Transit Rendering (`RoutePathGeometry`, `MapLibreHost`, `MapViewModel`, `VehicleMarkerRenderer`):**
+  - **Real Street-Following Geometry for Feeds Without `shapes.txt` (e.g. Brno IDS JMK):** Added `RouteGeometrySnapper` (cached public OSRM road-snapping with automatic chunking, 2.8s timeout, rail/subway exclusion, and instant offline stop-to-stop fallback) so bus/trolleybus/tram paths follow real streets and turns instead of cutting diagonally across buildings.
+  - **Passed vs. Upcoming Route Split (`RoutePathSplitter`):** Splits the selected vehicle's path live at its GPS position — drawing the already-passed segment behind the bus as a subtle dashed grey trail and the upcoming path ahead as a bold mode-colored line (`6.2dp`) with outer drop shadow, crisp white casing, **white directional chevrons (`› › ›`) along every street**, and **highlighted white/colored stop dots** along the route (with larger rings for the next stop and terminus).
+
 ## [0.8.4] - 2026-12-30
 
 ### Fixed & Improved

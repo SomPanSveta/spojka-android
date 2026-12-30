@@ -10,6 +10,7 @@ import dev.spojka.transit.core.model.BikeshareStation
 import dev.spojka.transit.core.model.BoundingBox
 import dev.spojka.transit.core.model.Departure
 import dev.spojka.transit.core.model.ElevatorOutage
+import dev.spojka.transit.core.model.RouteType
 import dev.spojka.transit.core.model.ServiceAlert
 import dev.spojka.transit.core.model.Stop
 import dev.spojka.transit.core.model.VehiclePosition
@@ -25,6 +26,7 @@ data class VehicleRouteContext(
     val polyline: List<GeoPoint>,
     val timelineStops: List<TripTimelineStop>,
     val routeColorHex: String? = null,
+    val isFromShape: Boolean = false,
 )
 
 /**
@@ -99,6 +101,15 @@ interface MapDataRepository {
         nowSec: Int,
     ): VehicleRouteContext
 
+    /**
+     * Optionally snaps stop-to-stop coordinates onto real street geometry when GTFS `shapes.txt`
+     * is absent. Returns `null` if unavailable or offline so the local polyline stays intact.
+     */
+    suspend fun snapRouteToRoad(
+        stopPoints: List<GeoPoint>,
+        routeType: RouteType,
+    ): List<GeoPoint>? = null
+
     suspend fun toggleFavoriteStop(
         regionId: String,
         stop: Stop,
@@ -115,6 +126,7 @@ class DefaultMapDataRepository(
     private val regionRegistry: RegionRegistry,
     private val gbfsBikeshareProvider: GbfsBikeshareProvider,
     private val elevatorOutageProvider: ElevatorOutageProvider,
+    private val routeGeometrySnapper: RouteGeometrySnapper? = null,
 ) : MapDataRepository {
 
     override fun observeActiveRegionId(): Flow<String?> =
@@ -339,9 +351,15 @@ class DefaultMapDataRepository(
                 polyline = polyline,
                 timelineStops = fallbackTimeline,
                 routeColorHex = matchedRoute?.color,
+                isFromShape = polylineFromShape.size >= 2,
             )
         } ?: VehicleRouteContext(polyline = emptyList(), timelineStops = emptyList())
     }
+
+    override suspend fun snapRouteToRoad(
+        stopPoints: List<GeoPoint>,
+        routeType: RouteType,
+    ): List<GeoPoint>? = routeGeometrySnapper?.snapToRoad(stopPoints, routeType)
 
     override suspend fun toggleFavoriteStop(
         regionId: String,

@@ -5,6 +5,13 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.1] - 2026-12-30
+
+### Improved
+- **Optional Map Stops Layer (OFF by Default) (`MapModels`, `MapViewModel`, `TransitMapScreen`):**
+  - Added a **Zastávky** toggle chip to the top map filter strip with `showStopsLayer = false` by default, removing blue stop cluster circles so live vehicles stand out cleanly on the map.
+  - Tapping OpenFreeMap's built-in stop icons continues to open live stop departures even when the stop overlay layer is off.
+
 ## [0.13.0] - 2026-12-30
 
 ### Improved (Premium UX/UI Polish)

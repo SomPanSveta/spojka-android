@@ -547,6 +547,12 @@ class MapViewModel(
         }
     }
 
+    fun onToggleStopsLayer() {
+        _uiState.update { state ->
+            state.copy(showStopsLayer = !state.showStopsLayer)
+        }
+    }
+
     fun onToggleBikeshareLayer() {
         val nextEnabled = !_uiState.value.showBikeshareLayer
         bikeshareJob?.cancel()

@@ -7,6 +7,7 @@
     <string name="map_filter_trolleybus">Trolejbusy</string>
     <string name="map_filter_rail">Vlaky</string>
     <string name="map_filter_favorites">Oblíbené</string>
+    <string name="map_filter_stops">Zastávky</string>
     <string name="map_filter_bikeshare">Kola</string>
     <string name="map_filter_line_chip">Linka %1$s</string>
 

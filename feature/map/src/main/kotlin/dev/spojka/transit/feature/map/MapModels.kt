@@ -124,6 +124,7 @@ data class MapUiState(
     val highlightedPolyline: List<GeoPoint> = emptyList(),
     val highlightedPolylineColorHex: String? = null,
     val activeAlerts: List<ServiceAlert> = emptyList(),
+    val showStopsLayer: Boolean = false,
     val showBikeshareLayer: Boolean = false,
     val bikeshareStations: List<BikeshareStation> = emptyList(),
     val selectedBikeshareStation: BikeshareStation? = null,

@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.ElectricCar
 import androidx.compose.material.icons.rounded.LayersClear
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.PedalBike
+import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Train
@@ -288,7 +289,7 @@ fun TransitMapScreen(
         // 1. Fullscreen MapLibre Native Canvas
         MapLibreTransitHost(
             isDarkTheme = isDarkTheme,
-            stops = filteredStops,
+            stops = if (uiState.showStopsLayer) filteredStops else emptyList(),
             favoriteStopIds = uiState.favoriteStopIds,
             selectedStop = uiState.selectedStop?.stop,
             vehicles = uiState.filteredVehicles,
@@ -337,11 +338,19 @@ fun TransitMapScreen(
         ) {
             MapFilterChipStrip(
                 filter = uiState.filter,
+                showStopsLayer = uiState.showStopsLayer,
                 hasBikeshareInRegion = uiState.hasBikeshareInRegion,
                 showBikeshareLayer = uiState.showBikeshareLayer,
                 onSelectCategory = viewModel::onSelectFilterCategory,
                 onClearRouteFilter = viewModel::onClearRouteFilter,
-                onToggleBikeshareLayer = viewModel::onToggleBikeshareLayer,
+                onToggleStopsLayer = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    viewModel.onToggleStopsLayer()
+                },
+                onToggleBikeshareLayer = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    viewModel.onToggleBikeshareLayer()
+                },
             )
 
             MapLiveStatusPill(
@@ -584,10 +593,12 @@ fun TransitMapScreen(
 @Composable
 private fun MapFilterChipStrip(
     filter: MapFilterState,
+    showStopsLayer: Boolean,
     hasBikeshareInRegion: Boolean,
     showBikeshareLayer: Boolean,
     onSelectCategory: (MapFilterCategory) -> Unit,
     onClearRouteFilter: () -> Unit,
+    onToggleStopsLayer: () -> Unit,
     onToggleBikeshareLayer: () -> Unit,
 ) {
     LazyRow(
@@ -683,6 +694,48 @@ private fun MapFilterChipStrip(
                     ),
                 )
             }
+        }
+
+        item(key = "stops_layer_toggle") {
+            FilterChip(
+                selected = showStopsLayer,
+                onClick = onToggleStopsLayer,
+                label = {
+                    Text(
+                        text = stringResource(R.string.map_filter_stops),
+                        fontWeight = if (showStopsLayer) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Place,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                },
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                    labelColor = MaterialTheme.colorScheme.onSurface,
+                    iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+                border = FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = showStopsLayer,
+                    borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
+                    borderWidth = 1.dp,
+                    selectedBorderColor = MaterialTheme.colorScheme.primary,
+                    selectedBorderWidth = 1.dp,
+                ),
+                elevation = FilterChipDefaults.filterChipElevation(
+                    elevation = 3.dp,
+                    pressedElevation = 4.dp,
+                ),
+            )
         }
 
         if (hasBikeshareInRegion) {

@@ -40,4 +40,15 @@
     <string name="timetable_minutes_header">Minúty</string>
     <string name="timetable_empty">Pre tento typ dňa linka zo zastávky nejazdí.</string>
     <string name="action_back">Späť</string>
+
+    <!-- Vehicle Occupancy -->
+    <string name="dep_occupancy_many_seats">Veľa voľných miest</string>
+    <string name="dep_occupancy_few_seats">Málo voľných miest</string>
+    <string name="dep_occupancy_standing">Len na státie</string>
+    <string name="dep_occupancy_full">Plné</string>
+
+    <!-- Metro Elevator Outages -->
+    <string name="dep_elevator_outage_title_one">Výpadok výťahu v stanici</string>
+    <string name="dep_elevator_outage_title_many">Výpadky výťahov v stanici (%1$d)</string>
+    <string name="dep_elevator_outage_valid_until">Do: %1$s</string>
 </resources>

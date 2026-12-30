@@ -14,6 +14,9 @@ val featureMapModule = module {
             favoriteStopDao = get(),
             installedRegionDao = get(),
             userPreferencesDao = get(),
+            regionRegistry = get(),
+            gbfsBikeshareProvider = get(),
+            elevatorOutageProvider = get(),
         )
     }
     viewModel {

@@ -153,6 +153,7 @@ data class Departure(
     val isRealtime: Boolean = false,
     val wheelchairAccessible: Boolean = false,
     val bikesAllowed: Boolean = false,
+    val occupancyStatus: OccupancyStatus = OccupancyStatus.UNKNOWN,
 )
 
 @Serializable

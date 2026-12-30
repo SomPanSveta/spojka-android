@@ -1,5 +1,6 @@
 package dev.spojka.transit.feature.map
 
+import dev.spojka.transit.core.model.BikeshareStation
 import dev.spojka.transit.core.model.RouteType
 import dev.spojka.transit.core.model.Stop
 import dev.spojka.transit.core.model.VehiclePosition
@@ -123,5 +124,69 @@ class MapGeoJsonBuilderTest {
         assertEquals(DelayBucket.EARLY, DelayBucket.from(-120, VehiclePositionSource.LIVE_GPS))
         assertEquals(DelayBucket.SCHEDULED, DelayBucket.from(null, VehiclePositionSource.LIVE_GPS))
         assertEquals(DelayBucket.SCHEDULED, DelayBucket.from(180, VehiclePositionSource.SCHEDULE_ESTIMATED))
+    }
+
+    @Test
+    fun `buildBikeshareFeatureCollection encodes station properties and skips sentinel coords`() {
+        val stations = listOf(
+            BikeshareStation(
+                stationId = "nb_101",
+                providerName = "nextbike Brno",
+                name = "Hlavní nádraží",
+                lat = 49.1905,
+                lon = 16.6130,
+                bikesAvailable = 7,
+                docksAvailable = 5,
+                isFreeFloating = false,
+            ),
+            BikeshareStation(
+                stationId = "wb_free_1",
+                providerName = "WhiteBikes",
+                name = "Šafárikovo námestie",
+                lat = 48.1415,
+                lon = 17.1155,
+                bikesAvailable = 1,
+                docksAvailable = null,
+                isFreeFloating = true,
+            ),
+            BikeshareStation(
+                stationId = "bad_sentinel",
+                providerName = "Broken",
+                name = "Invalid",
+                lat = -1.0,
+                lon = -1.0,
+                bikesAvailable = 3,
+            ),
+            BikeshareStation(
+                stationId = "bad_zero",
+                providerName = "Broken",
+                name = "Zero Island",
+                lat = 0.0,
+                lon = 0.0,
+                bikesAvailable = 2,
+            ),
+        )
+
+        val fc = MapGeoJsonBuilder.buildBikeshareFeatureCollection(stations)
+        val features = fc.features().orEmpty()
+        assertEquals(2, features.size)
+
+        val docked = features[0]
+        assertEquals("nb_101", docked.getStringProperty(MapGeoJsonBuilder.PROP_BIKESHARE_STATION_ID))
+        assertEquals("Hlavní nádraží", docked.getStringProperty(MapGeoJsonBuilder.PROP_BIKESHARE_NAME))
+        assertEquals("nextbike Brno", docked.getStringProperty(MapGeoJsonBuilder.PROP_BIKESHARE_PROVIDER))
+        assertEquals(7, docked.getNumberProperty(MapGeoJsonBuilder.PROP_BIKESHARE_BIKES_AVAILABLE).toInt())
+        assertEquals("7", docked.getStringProperty(MapGeoJsonBuilder.PROP_BIKESHARE_LABEL))
+        assertEquals(5, docked.getNumberProperty(MapGeoJsonBuilder.PROP_BIKESHARE_DOCKS_AVAILABLE).toInt())
+        assertFalse(docked.getBooleanProperty(MapGeoJsonBuilder.PROP_BIKESHARE_IS_FREE_FLOATING))
+        val pt1 = docked.geometry() as Point
+        assertEquals(16.6130, pt1.longitude(), 1e-6)
+        assertEquals(49.1905, pt1.latitude(), 1e-6)
+
+        val free = features[1]
+        assertEquals("wb_free_1", free.getStringProperty(MapGeoJsonBuilder.PROP_BIKESHARE_STATION_ID))
+        assertEquals("1", free.getStringProperty(MapGeoJsonBuilder.PROP_BIKESHARE_LABEL))
+        assertFalse(free.hasProperty(MapGeoJsonBuilder.PROP_BIKESHARE_DOCKS_AVAILABLE))
+        assertTrue(free.getBooleanProperty(MapGeoJsonBuilder.PROP_BIKESHARE_IS_FREE_FLOATING))
     }
 }

@@ -3,6 +3,7 @@ package dev.spojka.transit.data.realtime
 import dev.spojka.transit.core.model.AlertEffect
 import dev.spojka.transit.core.model.AlertSeverity
 import dev.spojka.transit.core.model.BoundingBox
+import dev.spojka.transit.core.model.OccupancyStatus
 import dev.spojka.transit.core.model.RouteType
 import dev.spojka.transit.core.model.VehiclePosition
 import dev.spojka.transit.core.model.VehiclePositionSource
@@ -390,6 +391,92 @@ class GtfsRtProtoDecoderTest {
         val tsTerminusEarly = java.time.ZonedDateTime.of(2026, 12, 30, 14, 55, 0, 0, tz).toEpochSecond()
         val vpTerminus = vpMidway.copy(stopId = "U01256Z02", lat = 49.176, timestampEpochSec = tsTerminusEarly)
         assertEquals(0, GtfsRtRealtimeProvider.estimateDelayFromGps(vpTerminus, stops, tz))
+    }
+
+    @Test
+    fun `decodes GTFS-RT VehiclePosition occupancy_status field 9 and propagates through GtfsRtRealtimeProvider`() = runTest {
+        val expectedByCode = listOf(
+            0L to OccupancyStatus.EMPTY,
+            1L to OccupancyStatus.MANY_SEATS_AVAILABLE,
+            2L to OccupancyStatus.FEW_SEATS_AVAILABLE,
+            3L to OccupancyStatus.STANDING_ROOM_ONLY,
+            4L to OccupancyStatus.CRUSHED_STANDING_ROOM_ONLY,
+            5L to OccupancyStatus.FULL,
+            6L to OccupancyStatus.NOT_ACCEPTING_PASSENGERS,
+            7L to OccupancyStatus.UNKNOWN,
+        )
+
+        val feedBytes = protoMessage {
+            writeMessage(1) {
+                writeString(1, "2.0")
+                writeVarint(3, 1_767_100_200L)
+            }
+            for ((code, _) in expectedByCode) {
+                writeRawField(
+                    2,
+                    protoMessage {
+                        writeString(1, "veh_occ_$code")
+                        writeMessage(4) {
+                            writeMessage(1) {
+                                writeString(1, "TRIP_$code")
+                                writeString(5, "R_1")
+                            }
+                            writeMessage(2) {
+                                writeFloat(1, 50.08f + code * 0.001f)
+                                writeFloat(2, 14.43f)
+                            }
+                            writeMessage(8) { writeString(1, "V_$code") }
+                            writeVarint(9, code) // VehiclePosition.occupancy_status
+                        }
+                    },
+                )
+            }
+            // Entity without field 9 defaults to UNKNOWN
+            writeRawField(
+                2,
+                protoMessage {
+                    writeString(1, "veh_occ_omitted")
+                    writeMessage(4) {
+                        writeMessage(1) {
+                            writeString(1, "TRIP_NONE")
+                            writeString(5, "R_1")
+                        }
+                        writeMessage(2) {
+                            writeFloat(1, 50.09f)
+                            writeFloat(2, 14.44f)
+                        }
+                        writeMessage(8) { writeString(1, "V_NONE") }
+                    }
+                },
+            )
+        }
+
+        val decoded = GtfsRtProtoDecoder.decodeFeed(feedBytes)
+        assertEquals(expectedByCode.size + 1, decoded.vehiclePositions.size)
+        expectedByCode.forEachIndexed { idx, (_, expectedStatus) ->
+            assertEquals(expectedStatus, decoded.vehiclePositions[idx].occupancyStatus)
+        }
+        assertEquals(OccupancyStatus.UNKNOWN, decoded.vehiclePositions.last().occupancyStatus)
+
+        val engine = MockEngine {
+            respond(
+                content = feedBytes,
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, "application/x-protobuf"),
+            )
+        }
+        val provider = GtfsRtRealtimeProvider(
+            httpClient = SpojHttpClientFactory.create(engine),
+            regionId = "cz_praha_pid",
+            vehiclePositionsUrl = "https://example.com/vp_occ.pb",
+        )
+        val vehicles = provider.fetchVehicles().getOrThrow()
+        assertEquals(expectedByCode.size + 1, vehicles.size)
+        assertEquals(OccupancyStatus.EMPTY, vehicles[0].occupancyStatus)
+        assertEquals(OccupancyStatus.FEW_SEATS_AVAILABLE, vehicles[2].occupancyStatus)
+        assertEquals(OccupancyStatus.FULL, vehicles[5].occupancyStatus)
+        assertEquals(OccupancyStatus.NOT_ACCEPTING_PASSENGERS, vehicles[6].occupancyStatus)
+        assertEquals(OccupancyStatus.UNKNOWN, vehicles.last().occupancyStatus)
     }
 
     private fun protoMessage(block: ProtoBuilder.() -> Unit): ByteArray =

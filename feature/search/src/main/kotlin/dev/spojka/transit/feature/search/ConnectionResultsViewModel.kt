@@ -2,6 +2,7 @@ package dev.spojka.transit.feature.search
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.spojka.transit.core.model.ElevatorOutage
 import dev.spojka.transit.core.model.ServiceAlert
 import dev.spojka.transit.core.model.VehiclePosition
 import dev.spojka.transit.core.model.VehiclePositionSource
@@ -18,7 +19,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.Clock
 import java.time.LocalDate
+import java.time.ZoneId
+import kotlin.math.max
 
 enum class LegShiftDirection {
     EARLIER,
@@ -47,10 +51,12 @@ data class ConnectionResultsUiState(
     val legShiftNotice: LegShiftNotice? = null,
     val isRoutePinned: Boolean = false,
     val liveVehicleStopsByTripId: Map<String, LiveVehicleStopInfo> = emptyMap(),
+    val relevantElevatorOutages: List<ElevatorOutage> = emptyList(),
 )
 
 class ConnectionResultsViewModel(
     private val repository: SearchRepository,
+    private val clock: Clock = Clock.systemDefaultZone(),
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ConnectionResultsUiState())
@@ -61,6 +67,7 @@ class ConnectionResultsViewModel(
     private var laterJob: Job? = null
     private var pinnedObserveJob: Job? = null
     private var liveStopsJob: Job? = null
+    private var elevatorOutagesJob: Job? = null
     private var shiftLegJob: Job? = null
 
     private var earliestAnchorDate: LocalDate? = null
@@ -69,10 +76,47 @@ class ConnectionResultsViewModel(
     private var latestAnchorSec: Int = 0
 
     fun search(query: RouteQuery) {
+        searchInternal(query = query, excludeItineraryKey = null)
+    }
+
+    /**
+     * 1-tap "Nájsť alternatívu" action triggered from an at-risk or canceled connection banner.
+     * Runs a fresh forward search starting at `max(nowSec, itinerary.departureTimeSec + 60)`
+     * and returns to the updated results list while excluding the disrupted departure.
+     */
+    fun findAlternativeFor(itinerary: Itinerary) {
+        val baseQuery = _uiState.value.query ?: return
+        val zone = runCatching { ZoneId.of(baseQuery.timezone) }.getOrElse { ZoneId.of("Europe/Prague") }
+        val nowZdt = clock.instant().atZone(zone)
+        val nowDate = nowZdt.toLocalDate()
+        val nowSec = nowZdt.toLocalTime().toSecondOfDay()
+
+        val itineraryDate = parseServiceDate(itinerary.serviceDateIso) ?: baseQuery.serviceDate
+        val (depPlus60Date, depPlus60Sec) = normalizeDateAndSec(itineraryDate, itinerary.departureTimeSec + 60)
+
+        val (targetDate, targetSec) = when {
+            depPlus60Date.isAfter(nowDate) -> depPlus60Date to depPlus60Sec
+            depPlus60Date.isBefore(nowDate) -> nowDate to nowSec
+            else -> nowDate to max(nowSec, depPlus60Sec)
+        }
+
+        val altQuery = baseQuery.copy(
+            serviceDate = targetDate,
+            departureTimeSec = targetSec,
+            isArriveBy = false,
+        )
+        searchInternal(query = altQuery, excludeItineraryKey = itineraryStableKey(itinerary))
+    }
+
+    private fun searchInternal(
+        query: RouteQuery,
+        excludeItineraryKey: String?,
+    ) {
         searchJob?.cancel()
         earlierJob?.cancel()
         laterJob?.cancel()
         liveStopsJob?.cancel()
+        elevatorOutagesJob?.cancel()
         observePinnedState(query)
 
         earliestAnchorDate = query.serviceDate
@@ -98,7 +142,12 @@ class ConnectionResultsViewModel(
 
             when (val result = repository.planRoute(query)) {
                 is RoutingResult.Success -> {
-                    val sorted = sortChronologically(deduplicateItineraries(result.itineraries))
+                    val filtered = if (excludeItineraryKey != null) {
+                        result.itineraries.filterNot { itineraryStableKey(it) == excludeItineraryKey }
+                    } else {
+                        result.itineraries
+                    }
+                    val sorted = sortChronologically(deduplicateItineraries(filtered))
                     updateAnchorsFromList(sorted, query)
 
                     _uiState.update {
@@ -320,13 +369,16 @@ class ConnectionResultsViewModel(
                 shiftingLegIndex = null,
                 legShiftNotice = null,
                 liveVehicleStopsByTripId = emptyMap(),
+                relevantElevatorOutages = emptyList(),
             )
         }
         refreshLiveVehicleStops()
+        refreshElevatorOutages()
     }
 
     fun clearSelectedItinerary() {
         liveStopsJob?.cancel()
+        elevatorOutagesJob?.cancel()
         shiftLegJob?.cancel()
         _uiState.update {
             it.copy(
@@ -334,6 +386,7 @@ class ConnectionResultsViewModel(
                 shiftingLegIndex = null,
                 legShiftNotice = null,
                 liveVehicleStopsByTripId = emptyMap(),
+                relevantElevatorOutages = emptyList(),
             )
         }
     }
@@ -410,6 +463,25 @@ class ConnectionResultsViewModel(
                 }
             }
             refreshLiveVehicleStops()
+            refreshElevatorOutages()
+        }
+    }
+
+    fun refreshElevatorOutages() {
+        val query = _uiState.value.query ?: return
+        val itinerary = _uiState.value.selectedItinerary ?: return
+        elevatorOutagesJob?.cancel()
+        elevatorOutagesJob = viewModelScope.launch {
+            val allOutages = runCatching { repository.loadElevatorOutages(query.regionId) }
+                .getOrDefault(emptyList())
+            val relevant = ItineraryElevatorOutageMatcher.matchForItinerary(itinerary, allOutages)
+            _uiState.update { current ->
+                if (current.selectedItinerary == itinerary) {
+                    current.copy(relevantElevatorOutages = relevant)
+                } else {
+                    current
+                }
+            }
         }
     }
 

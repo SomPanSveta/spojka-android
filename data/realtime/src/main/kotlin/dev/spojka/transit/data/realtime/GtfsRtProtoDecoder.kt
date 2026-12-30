@@ -2,6 +2,7 @@ package dev.spojka.transit.data.realtime
 
 import dev.spojka.transit.core.model.AlertEffect
 import dev.spojka.transit.core.model.AlertSeverity
+import dev.spojka.transit.core.model.OccupancyStatus
 
 enum class GtfsRtScheduleRelationship {
     SCHEDULED,
@@ -34,6 +35,7 @@ data class GtfsRtVehiclePosition(
     val stopId: String? = null,
     val isAtStop: Boolean = false,
     val timestampEpochSec: Long? = null,
+    val occupancyStatus: OccupancyStatus = OccupancyStatus.UNKNOWN,
 )
 
 data class GtfsRtStopTimeUpdate(
@@ -265,6 +267,7 @@ object GtfsRtProtoDecoder {
         var stopId: String? = null
         var isAtStop = false
         var timestamp: Long? = null
+        var occupancyStatus = OccupancyStatus.UNKNOWN
 
         while (reader.hasRemaining()) {
             val tag = reader.readTag() ?: break
@@ -294,6 +297,9 @@ object GtfsRtProtoDecoder {
                 fieldNumber == 5 && wireType == WIRE_VARINT -> timestamp = reader.readVarint64()
                 fieldNumber == 7 && wireType == WIRE_LENGTH_DELIMITED -> stopId = reader.readString().takeIf { it.isNotEmpty() }
                 fieldNumber == 8 && wireType == WIRE_LENGTH_DELIMITED -> vehicle = decodeVehicleDescriptor(reader.readSubMessage())
+                fieldNumber == 9 && wireType == WIRE_VARINT -> {
+                    occupancyStatus = OccupancyStatus.fromGtfsRtCode(reader.readVarint64().toInt())
+                }
                 else -> reader.skipField(wireType)
             }
         }
@@ -313,6 +319,7 @@ object GtfsRtProtoDecoder {
             stopId = stopId,
             isAtStop = isAtStop,
             timestampEpochSec = timestamp ?: fallbackTimestamp,
+            occupancyStatus = occupancyStatus,
         )
     }
 

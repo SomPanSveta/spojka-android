@@ -6,11 +6,16 @@ import dev.spojka.transit.core.database.meta.InstalledRegionDao
 import dev.spojka.transit.core.database.meta.UserPreferencesDao
 import dev.spojka.transit.core.database.region.RegionDatabaseManager
 import dev.spojka.transit.core.database.region.TripTimelineStop
+import dev.spojka.transit.core.model.BikeshareStation
 import dev.spojka.transit.core.model.BoundingBox
 import dev.spojka.transit.core.model.Departure
+import dev.spojka.transit.core.model.ElevatorOutage
 import dev.spojka.transit.core.model.ServiceAlert
 import dev.spojka.transit.core.model.Stop
 import dev.spojka.transit.core.model.VehiclePosition
+import dev.spojka.transit.data.gtfs.RegionRegistry
+import dev.spojka.transit.data.realtime.ElevatorOutageProvider
+import dev.spojka.transit.data.realtime.GbfsBikeshareProvider
 import dev.spojka.transit.data.realtime.RealtimeRegistry
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -73,6 +78,14 @@ interface MapDataRepository {
 
     suspend fun getAlerts(regionId: String): List<ServiceAlert>
 
+    suspend fun getBikeshareStations(
+        regionId: String,
+        bbox: BoundingBox? = null,
+    ): Result<List<BikeshareStation>> = Result.success(emptyList())
+
+    suspend fun getElevatorOutages(regionId: String): Result<List<ElevatorOutage>> =
+        Result.success(emptyList())
+
     /**
      * Resolves a clicked vehicle's full route polyline and stop timeline:
      * 1. Attempts `RegionDao.getShapePoints(shapeId)` when `shapes.txt` has geometry (e.g. Trenčín).
@@ -99,6 +112,9 @@ class DefaultMapDataRepository(
     private val favoriteStopDao: FavoriteStopDao,
     private val installedRegionDao: InstalledRegionDao,
     private val userPreferencesDao: UserPreferencesDao,
+    private val regionRegistry: RegionRegistry,
+    private val gbfsBikeshareProvider: GbfsBikeshareProvider,
+    private val elevatorOutageProvider: ElevatorOutageProvider,
 ) : MapDataRepository {
 
     override fun observeActiveRegionId(): Flow<String?> =
@@ -209,6 +225,33 @@ class DefaultMapDataRepository(
 
     override suspend fun getAlerts(regionId: String): List<ServiceAlert> =
         realtimeRegistry.getAlerts(regionId).getOrDefault(emptyList())
+
+    override suspend fun getBikeshareStations(
+        regionId: String,
+        bbox: BoundingBox?,
+    ): Result<List<BikeshareStation>> {
+        val discoveryUrls = regionRegistry.getById(regionId)
+            ?.definition
+            ?.realtimeSource
+            ?.gbfsDiscoveryUrls
+            .orEmpty()
+        if (discoveryUrls.isEmpty()) return Result.success(emptyList())
+        return gbfsBikeshareProvider.fetchStations(
+            regionId = regionId,
+            discoveryUrls = discoveryUrls,
+            bbox = bbox,
+        )
+    }
+
+    override suspend fun getElevatorOutages(regionId: String): Result<List<ElevatorOutage>> {
+        val url = regionRegistry.getById(regionId)
+            ?.definition
+            ?.realtimeSource
+            ?.elevatorOutagesUrl
+            ?.takeIf { it.isNotBlank() }
+            ?: return Result.success(emptyList())
+        return elevatorOutageProvider.fetchOutages(url)
+    }
 
     override suspend fun getVehicleRouteContext(
         regionId: String,

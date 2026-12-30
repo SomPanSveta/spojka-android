@@ -135,4 +135,56 @@
     <string name="detail_leg_no_later">Žiadny neskorší spoj linky %1$s</string>
     <string name="detail_same_stop_transfer">Prestup na zastávke: %1$d min</string>
     <string name="detail_same_stop_transfer_missed">Prestup nestíhate (%1$d min)</string>
+
+    <!-- 1-Tap Alternative Connection -->
+    <string name="action_find_alternative">Nájsť alternatívu</string>
+
+    <!-- Quick Wheelchair Chip & Elevator Outages -->
+    <string name="search_chip_wheelchair">Bezbariérové</string>
+    <string name="detail_elevator_outage_title">Výpadok výťahu na trase</string>
+    <string name="detail_elevator_outage_item">%1$s: %2$s</string>
+
+    <!-- Smart Leave-Now Banner -->
+    <string name="leave_now_in_with_walk">Vyraz o %1$d min (pešo %2$d min)</string>
+    <string name="leave_now_in_no_walk">Vyraz o %1$d min</string>
+    <string name="leave_now_in_delayed_suffix"> • meškanie +%1$d min</string>
+    <string name="leave_now_immediately">Vyraz ihneď!</string>
+    <string name="leave_now_immediately_with_walk">Vyraz ihneď! (pešo %1$d min)</string>
+    <string name="leave_now_missed">Spoj už odišiel</string>
+    <string name="leave_now_boarded">Spoj je na ceste</string>
+
+    <!-- Commute Watch (Dochádzkový strážca) -->
+    <string name="commute_watch_cd">Nastaviť dochádzkového strážcu</string>
+    <string name="commute_watch_dialog_title">Dochádzkový strážca</string>
+    <string name="commute_watch_enable_label">Strážiť meškania a výluky</string>
+    <string name="commute_watch_departure_label">Čas odchodu</string>
+    <string name="commute_watch_days_label">Dni v týždni</string>
+    <string name="commute_watch_days_weekdays">Po–Pi</string>
+    <string name="commute_watch_days_daily">Každý deň</string>
+    <string name="commute_watch_threshold_label">Upozorniť pri meškaní</string>
+    <string name="commute_watch_threshold_min">&gt; %1$d min</string>
+    <string name="commute_watch_save">Uložiť</string>
+    <string name="commute_watch_badge_active">Strážca %1$s • %2$s</string>
+    <string name="commute_watch_channel_name">Dochádzkový strážca (Spojka)</string>
+    <string name="commute_watch_notif_title">Dochádzka: %1$s</string>
+    <string name="commute_watch_notif_canceled">Spoj na vašej trase bol zrušený.</string>
+    <string name="commute_watch_notif_at_risk">Ohrozený prestup na vašej trase.</string>
+    <string name="commute_watch_notif_delay">Meškanie +%1$d min na vašej trase.</string>
+    <string name="commute_watch_notif_alert">Výluka na trase: %1$s</string>
+
+    <!-- Smart Tariff Recommender & Carrier Apps -->
+    <string name="detail_tickets_and_apps">Lístky a dopravca</string>
+    <string name="sms_ticket_recommended_badge">Odporúčané pre túto cestu</string>
+    <string name="carrier_apps_section_title">Oficiálna aplikácia dopravcu</string>
+    <string name="carrier_apps_open_installed">Otvoriť aplikáciu</string>
+    <string name="carrier_apps_open_store">Google Play</string>
+
+    <!-- Platform Orientation Compass -->
+    <string name="compass_toggle_label">Smer k nástupišťu</string>
+    <string name="compass_distance_meters">%1$d m</string>
+    <string name="compass_static_fallback">Statický smer: %1$s</string>
+    <string name="compass_waiting_gps">Čakám na polohu GPS…</string>
+
+    <!-- Wear OS Concise Action -->
+    <string name="companion_wear_stop_short">Ukončiť</string>
 </resources>

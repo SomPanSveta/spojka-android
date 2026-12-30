@@ -89,6 +89,30 @@ interface PinnedRouteDao {
 }
 
 @Dao
+interface CommuteWatchDao {
+    @Query("SELECT * FROM commute_watches ORDER BY departure_minutes_of_day ASC, pinned_route_id ASC")
+    fun observeAll(): Flow<List<CommuteWatchEntity>>
+
+    @Query("SELECT * FROM commute_watches WHERE region_id = :regionId ORDER BY departure_minutes_of_day ASC, pinned_route_id ASC")
+    fun observeByRegion(regionId: String): Flow<List<CommuteWatchEntity>>
+
+    @Query("SELECT * FROM commute_watches WHERE enabled = 1 ORDER BY departure_minutes_of_day ASC, pinned_route_id ASC")
+    suspend fun getAllEnabled(): List<CommuteWatchEntity>
+
+    @Query("SELECT * FROM commute_watches WHERE pinned_route_id = :pinnedRouteId LIMIT 1")
+    suspend fun getByRouteId(pinnedRouteId: Long): CommuteWatchEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: CommuteWatchEntity)
+
+    @Query("UPDATE commute_watches SET last_notified_date_iso = :dateIso WHERE pinned_route_id = :pinnedRouteId")
+    suspend fun updateLastNotified(pinnedRouteId: Long, dateIso: String)
+
+    @Query("DELETE FROM commute_watches WHERE pinned_route_id = :pinnedRouteId")
+    suspend fun deleteByRouteId(pinnedRouteId: Long)
+}
+
+@Dao
 interface SearchHistoryDao {
     @Query(
         "SELECT * FROM search_history WHERE region_id = :regionId " +

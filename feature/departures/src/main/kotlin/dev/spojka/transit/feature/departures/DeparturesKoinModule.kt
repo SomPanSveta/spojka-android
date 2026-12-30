@@ -11,6 +11,8 @@ val featureDeparturesModule = module {
             favoriteStopDao = get(),
             userPreferencesDao = get(),
             realtimeRegistry = get(),
+            regionRegistry = getOrNull(),
+            elevatorOutageProvider = getOrNull(),
         )
     }
     viewModel { DeparturesViewModel(repository = get()) }

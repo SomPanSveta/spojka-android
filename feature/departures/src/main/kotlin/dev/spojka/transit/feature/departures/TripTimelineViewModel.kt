@@ -3,6 +3,7 @@ package dev.spojka.transit.feature.departures
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.spojka.transit.core.model.Departure
+import dev.spojka.transit.core.model.OccupancyStatus
 import dev.spojka.transit.core.model.VehiclePosition
 import dev.spojka.transit.core.model.VehiclePositionSource
 import kotlinx.coroutines.Job
@@ -21,6 +22,7 @@ data class TripTimelineUiState(
     val rows: List<TripTimelineRowUiModel> = emptyList(),
     val matchedVehicle: VehiclePosition? = null,
     val vehicleSource: VehiclePositionSource = VehiclePositionSource.SCHEDULE_ESTIMATED,
+    val occupancyStatus: OccupancyStatus = OccupancyStatus.UNKNOWN,
 )
 
 class TripTimelineViewModel(
@@ -41,6 +43,7 @@ class TripTimelineViewModel(
                 regionId = regionId,
                 departure = departure,
                 isLoading = true,
+                occupancyStatus = departure.occupancyStatus,
             )
 
             val stops = repository.loadTripTimeline(regionId, departure.tripId)
@@ -62,12 +65,17 @@ class TripTimelineViewModel(
                 matchedVehicle = matched,
             )
 
+            val resolvedOccupancy = matched?.occupancyStatus
+                ?.takeIf { it != OccupancyStatus.UNKNOWN }
+                ?: departure.occupancyStatus
+
             _uiState.update {
                 it.copy(
                     isLoading = false,
                     rows = timelineRows,
                     matchedVehicle = matched,
                     vehicleSource = matched?.source ?: VehiclePositionSource.SCHEDULE_ESTIMATED,
+                    occupancyStatus = resolvedOccupancy,
                 )
             }
         }

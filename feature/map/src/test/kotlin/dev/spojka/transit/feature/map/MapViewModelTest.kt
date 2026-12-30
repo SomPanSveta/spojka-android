@@ -2,8 +2,11 @@ package dev.spojka.transit.feature.map
 
 import dev.spojka.transit.core.database.region.TripTimelineStop
 import dev.spojka.transit.core.model.AlertSeverity
+import dev.spojka.transit.core.model.BikeshareStation
 import dev.spojka.transit.core.model.BoundingBox
 import dev.spojka.transit.core.model.Departure
+import dev.spojka.transit.core.model.ElevatorOutage
+import dev.spojka.transit.core.model.OccupancyStatus
 import dev.spojka.transit.core.model.RouteType
 import dev.spojka.transit.core.model.ServiceAlert
 import dev.spojka.transit.core.model.Stop
@@ -56,6 +59,9 @@ class MapViewModelTest {
         var departuresByStop: List<Departure> = emptyList()
         var vehicles: List<VehiclePosition> = emptyList()
         var alerts: List<ServiceAlert> = emptyList()
+        var bikeshareStationsByRegion: MutableMap<String, List<BikeshareStation>> = mutableMapOf()
+        var elevatorOutagesByRegion: MutableMap<String, List<ElevatorOutage>> = mutableMapOf()
+        var bikeshareFetchCount: Int = 0
         var routeContext: VehicleRouteContext = VehicleRouteContext(emptyList(), emptyList())
         var favoriteRoutes: Set<String> = emptySet()
 
@@ -105,6 +111,17 @@ class MapViewModelTest {
         ): Result<List<VehiclePosition>> = Result.success(vehicles)
 
         override suspend fun getAlerts(regionId: String): List<ServiceAlert> = alerts
+
+        override suspend fun getBikeshareStations(
+            regionId: String,
+            bbox: BoundingBox?,
+        ): Result<List<BikeshareStation>> {
+            bikeshareFetchCount++
+            return Result.success(bikeshareStationsByRegion[regionId].orEmpty())
+        }
+
+        override suspend fun getElevatorOutages(regionId: String): Result<List<ElevatorOutage>> =
+            Result.success(elevatorOutagesByRegion[regionId].orEmpty())
 
         override suspend fun getVehicleRouteContext(
             regionId: String,
@@ -473,5 +490,191 @@ class MapViewModelTest {
         vm.onUserLocationUpdated(49.1982, 16.6061, moveCamera = false)
         assertEquals(GeoPoint(49.1982, 16.6061), vm.uiState.value.userLocation)
         assertEquals(afterCenterCameraId, vm.uiState.value.cameraTarget?.requestId)
+    }
+
+    @Test
+    fun `bikeshare layer toggle fetches stations, selects station dismissing stop sheet, and updates on region switch`() = runTest {
+        val repo = FakeMapDataRepository()
+        val brnoStation = BikeshareStation(
+            stationId = "nb_brno_1",
+            providerName = "nextbike Brno",
+            name = "Česká",
+            lat = 49.1976,
+            lon = 16.6056,
+            bikesAvailable = 9,
+            docksAvailable = 4,
+        )
+        val prahaStation = BikeshareStation(
+            stationId = "nb_praha_1",
+            providerName = "nextbike Praha",
+            name = "Muzeum",
+            lat = 50.0797,
+            lon = 14.4302,
+            bikesAvailable = 5,
+            docksAvailable = 8,
+        )
+        repo.bikeshareStationsByRegion[RegionRegistry.REGION_BRNO_JMK] = listOf(brnoStation)
+        repo.bikeshareStationsByRegion[RegionRegistry.REGION_CZ_PRAHA_PID] = listOf(prahaStation)
+        repo.stopsInBounds = listOf(Stop("s1", "Česká", "ceska", 49.1976, 16.6056))
+
+        val vm = createViewModel(repo)
+        advanceUntilIdle()
+
+        // Brno has GBFS configured; layer starts off
+        assertTrue(vm.uiState.value.hasBikeshareInRegion)
+        assertFalse(vm.uiState.value.showBikeshareLayer)
+        assertTrue(vm.uiState.value.bikeshareStations.isEmpty())
+
+        // Open a stop sheet first, then toggle bikeshare ON and select a station
+        vm.onStopClicked("s1")
+        advanceUntilIdle()
+        assertNotNull(vm.uiState.value.selectedStop)
+
+        vm.onToggleBikeshareLayer()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.showBikeshareLayer)
+        assertEquals(listOf("nb_brno_1"), vm.uiState.value.bikeshareStations.map { it.stationId })
+
+        vm.onBikeshareStationClicked("nb_brno_1")
+        assertEquals("nb_brno_1", vm.uiState.value.selectedBikeshareStation?.stationId)
+        assertNull(vm.uiState.value.selectedStop)
+        assertNull(vm.uiState.value.selectedVehicle)
+
+        // Switching to Praha keeps layer enabled and reloads Prague stations
+        vm.onSwitchRegion(RegionRegistry.REGION_CZ_PRAHA_PID)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.hasBikeshareInRegion)
+        assertNull(vm.uiState.value.selectedBikeshareStation)
+        assertEquals(listOf("nb_praha_1"), vm.uiState.value.bikeshareStations.map { it.stationId })
+
+        // Switching to Trenčín (no GBFS) hides the bikeshare filter chip and clears stations
+        vm.onSwitchRegion(RegionRegistry.REGION_TRENCIN_TSK)
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.hasBikeshareInRegion)
+        assertTrue(vm.uiState.value.bikeshareStations.isEmpty())
+
+        // Toggling OFF clears selection cleanly
+        vm.onToggleBikeshareLayer()
+        assertFalse(vm.uiState.value.showBikeshareLayer)
+        assertNull(vm.uiState.value.selectedBikeshareStation)
+    }
+
+    @Test
+    fun `occupancyStatus propagates from live vehicle to stop departures and maps to badge levels`() = runTest {
+        val repo = FakeMapDataRepository()
+        val stop = Stop("stop_occ", "Hlavní nádraží", "hlavni nadrazi", 49.1905, 16.6130)
+        repo.stopsInBounds = listOf(stop)
+        repo.departuresByStop = listOf(
+            Departure(
+                tripId = "trip_occ_1",
+                routeId = "r1",
+                routeShortName = "1",
+                routeType = RouteType.TRAM,
+                headsign = "Bystrc",
+                stopId = "stop_occ",
+                scheduledDepartureSec = 8 * 3600 + 35 * 60,
+                serviceDate = 20260415,
+                effectiveTimeSec = 8 * 3600 + 35 * 60,
+            ),
+            Departure(
+                tripId = "trip_occ_2",
+                routeId = "r2",
+                routeShortName = "2",
+                routeType = RouteType.TRAM,
+                headsign = "Stará osada",
+                stopId = "stop_occ",
+                scheduledDepartureSec = 8 * 3600 + 40 * 60,
+                serviceDate = 20260415,
+                effectiveTimeSec = 8 * 3600 + 40 * 60,
+            ),
+        )
+        repo.vehicles = listOf(
+            VehiclePosition(
+                vehicleId = "v1",
+                regionId = RegionRegistry.REGION_BRNO_JMK,
+                routeShortName = "1",
+                routeType = RouteType.TRAM,
+                tripId = "trip_occ_1",
+                headsign = "Bystrc",
+                lat = 49.19,
+                lon = 16.61,
+                delaySeconds = 60,
+                source = VehiclePositionSource.LIVE_GPS,
+                timestampEpochMs = 10_000L,
+                occupancyStatus = OccupancyStatus.STANDING_ROOM_ONLY,
+            ),
+            // Live vehicle with occupancy even when delaySeconds is null
+            VehiclePosition(
+                vehicleId = "v2",
+                regionId = RegionRegistry.REGION_BRNO_JMK,
+                routeShortName = "2",
+                routeType = RouteType.TRAM,
+                tripId = "trip_occ_2",
+                headsign = "Stará osada",
+                lat = 49.191,
+                lon = 16.612,
+                delaySeconds = null,
+                source = VehiclePositionSource.LIVE_GPS,
+                timestampEpochMs = 10_000L,
+                occupancyStatus = OccupancyStatus.FULL,
+            ),
+        )
+
+        val vm = createViewModel(repo)
+        vm.refreshVehiclesOnce()
+        advanceUntilIdle()
+
+        vm.onStopClicked("stop_occ")
+        advanceUntilIdle()
+
+        val deps = vm.uiState.value.selectedStop!!.departures
+        assertEquals(OccupancyStatus.STANDING_ROOM_ONLY, deps.first { it.tripId == "trip_occ_1" }.occupancyStatus)
+        assertEquals(OccupancyStatus.FULL, deps.first { it.tripId == "trip_occ_2" }.occupancyStatus)
+
+        // Verify complete OccupancyStatus -> OccupancyBadgeLevel mapping
+        assertEquals(OccupancyBadgeLevel.NONE, OccupancyStatus.UNKNOWN.toBadgeLevel())
+        assertEquals(OccupancyBadgeLevel.MANY_SEATS, OccupancyStatus.EMPTY.toBadgeLevel())
+        assertEquals(OccupancyBadgeLevel.MANY_SEATS, OccupancyStatus.MANY_SEATS_AVAILABLE.toBadgeLevel())
+        assertEquals(OccupancyBadgeLevel.FEW_SEATS, OccupancyStatus.FEW_SEATS_AVAILABLE.toBadgeLevel())
+        assertEquals(OccupancyBadgeLevel.STANDING, OccupancyStatus.STANDING_ROOM_ONLY.toBadgeLevel())
+        assertEquals(OccupancyBadgeLevel.FULL, OccupancyStatus.CRUSHED_STANDING_ROOM_ONLY.toBadgeLevel())
+        assertEquals(OccupancyBadgeLevel.FULL, OccupancyStatus.FULL.toBadgeLevel())
+        assertEquals(OccupancyBadgeLevel.FULL, OccupancyStatus.NOT_ACCEPTING_PASSENGERS.toBadgeLevel())
+    }
+
+    @Test
+    fun `stop selection matches PID metro elevator outages diacritic-insensitively`() = runTest {
+        val repo = FakeMapDataRepository()
+        val muzeumStop = Stop("pid_muzeum_a", "Muzeum - A", "muzeum a", 50.0797, 14.4302)
+        val florencStop = Stop("pid_florenc", "Florenc", "florenc", 50.0903, 14.4394)
+        repo.stopsInBounds = listOf(muzeumStop, florencStop)
+        repo.elevatorOutagesByRegion[RegionRegistry.REGION_CZ_PRAHA_PID] = listOf(
+            ElevatorOutage(
+                id = "dpp_muzeum_0",
+                stationName = "Muzeum",
+                description = "Výtah z nástupiště A do vestibulu mimo provoz",
+                validToIso = "2026-12-31",
+            ),
+            ElevatorOutage(
+                id = "dpp_mustek_0",
+                stationName = "Můstek",
+                description = "Výtah směr Václavské náměstí mimo provoz",
+            ),
+        )
+
+        val vm = createViewModel(repo)
+        vm.onSwitchRegion(RegionRegistry.REGION_CZ_PRAHA_PID)
+        advanceUntilIdle()
+
+        assertEquals(2, vm.uiState.value.elevatorOutages.size)
+
+        vm.onStopClicked("pid_muzeum_a")
+        advanceUntilIdle()
+        val muzeumOutages = vm.uiState.value.selectedStop!!.elevatorOutages
+        assertEquals(listOf("dpp_muzeum_0"), muzeumOutages.map { it.id })
+
+        vm.onStopClicked("pid_florenc")
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.selectedStop!!.elevatorOutages.isEmpty())
     }
 }

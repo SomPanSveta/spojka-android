@@ -2,6 +2,8 @@ package dev.spojka.transit.feature.search
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.spojka.transit.core.database.meta.CommuteWatchEntity
+import dev.spojka.transit.core.model.CarrierAppLink
 import dev.spojka.transit.core.model.Departure
 import dev.spojka.transit.core.model.FavoriteStop
 import dev.spojka.transit.core.model.InstalledRegionInfo
@@ -10,6 +12,7 @@ import dev.spojka.transit.core.model.PinnedShortcut
 import dev.spojka.transit.core.model.RouteType
 import dev.spojka.transit.core.model.SearchHistoryEntry
 import dev.spojka.transit.core.model.ShortcutType
+import dev.spojka.transit.core.model.SmsTicketOption
 import dev.spojka.transit.core.model.Stop
 import dev.spojka.transit.core.model.VehiclePositionSource
 import dev.spojka.transit.core.routing.RoutePlace
@@ -72,6 +75,7 @@ data class HomeSearchUiState(
     val homeShortcut: PinnedShortcut? = null,
     val workShortcut: PinnedShortcut? = null,
     val pinnedRoutes: List<PinnedRoute> = emptyList(),
+    val commuteWatchesByRouteId: Map<Long, CommuteWatchEntity> = emptyMap(),
     val favoriteCards: List<FavoriteStopCardUiModel> = emptyList(),
     val nearbyStops: List<NearbyStopCardUiModel> = emptyList(),
     val isLoadingNearby: Boolean = false,
@@ -87,6 +91,7 @@ class HomeSearchViewModel(
     private val locationProvider: UserLocationProvider,
     private val clock: Clock = Clock.systemDefaultZone(),
     private val defaultZoneId: ZoneId = ZoneId.of("Europe/Prague"),
+    private val onSyncCommuteWatchSchedule: ((Boolean) -> Unit)? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -99,6 +104,7 @@ class HomeSearchViewModel(
     private var favoritesJob: Job? = null
     private var historyJob: Job? = null
     private var pinnedRoutesJob: Job? = null
+    private var commuteWatchesJob: Job? = null
     private var preloadGraphJob: Job? = null
     private var userClearedOrigin: Boolean = false
 
@@ -155,10 +161,12 @@ class HomeSearchViewModel(
                     favoritesJob?.cancel()
                     historyJob?.cancel()
                     pinnedRoutesJob?.cancel()
+                    commuteWatchesJob?.cancel()
                     preloadGraphJob?.cancel()
                     _uiState.update {
                         it.copy(
                             pinnedRoutes = emptyList(),
+                            commuteWatchesByRouteId = emptyMap(),
                             favoriteCards = emptyList(),
                             nearbyStops = emptyList(),
                             searchHistory = emptyList(),
@@ -363,6 +371,16 @@ class HomeSearchViewModel(
         updatePreferences { it.copy(maxTransfers = if (directOnly) 0 else 3) }
     }
 
+    fun toggleWheelchairOnly() {
+        updatePreferences { it.copy(wheelchairOnly = !it.wheelchairOnly) }
+    }
+
+    fun getCarrierApps(regionId: String): List<CarrierAppLink> =
+        repository.getCarrierApps(regionId)
+
+    fun getSmsTickets(regionId: String): List<SmsTicketOption> =
+        repository.getSmsTickets(regionId)
+
     fun toggleRouteType(routeType: RouteType) {
         updatePreferences { prefs ->
             val effective = if (prefs.allowedRouteTypes.isEmpty()) {
@@ -439,10 +457,59 @@ class HomeSearchViewModel(
         viewModelScope.launch {
             if (route.id > 0L) {
                 repository.unpinRouteById(route.id)
+                syncCommuteWatchSchedule()
             } else {
                 repository.unpinRoute(route.regionId, route.originId, route.destId)
             }
         }
+    }
+
+    fun saveCommuteWatch(
+        route: PinnedRoute,
+        enabled: Boolean,
+        departureMinutesOfDay: Int,
+        daysOfWeekMask: Int,
+        delayThresholdMinutes: Int,
+        leadMinutes: Int = 20,
+    ) {
+        if (route.id <= 0L) return
+        viewModelScope.launch {
+            val existing = _uiState.value.commuteWatchesByRouteId[route.id]
+            val keepLastNotified = existing != null &&
+                existing.enabled == enabled &&
+                existing.departureMinutesOfDay == departureMinutesOfDay &&
+                existing.daysOfWeekMask == daysOfWeekMask
+            val entity = CommuteWatchEntity(
+                pinnedRouteId = route.id,
+                regionId = route.regionId,
+                label = "${route.originLabel} → ${route.destLabel}",
+                departureMinutesOfDay = departureMinutesOfDay.coerceIn(0, 1439),
+                daysOfWeekMask = daysOfWeekMask,
+                leadMinutes = leadMinutes.coerceAtLeast(5),
+                delayThresholdMinutes = delayThresholdMinutes.coerceAtLeast(1),
+                enabled = enabled,
+                lastNotifiedDateIso = if (keepLastNotified) existing?.lastNotifiedDateIso else null,
+            )
+            repository.upsertCommuteWatch(entity)
+            syncCommuteWatchSchedule()
+        }
+    }
+
+    fun deleteCommuteWatch(pinnedRouteId: Long) {
+        viewModelScope.launch {
+            repository.deleteCommuteWatch(pinnedRouteId)
+            syncCommuteWatchSchedule()
+        }
+    }
+
+    fun launchPinnedRouteById(pinnedRouteId: Long): RouteQuery? {
+        val route = _uiState.value.pinnedRoutes.firstOrNull { it.id == pinnedRouteId } ?: return null
+        return launchPinnedRoute(route)
+    }
+
+    private suspend fun syncCommuteWatchSchedule() {
+        val hasEnabled = repository.getAllEnabledCommuteWatches().isNotEmpty()
+        onSyncCommuteWatchSchedule?.invoke(hasEnabled)
     }
 
     fun launchSearch(): RouteQuery? {
@@ -544,6 +611,15 @@ class HomeSearchViewModel(
         pinnedRoutesJob = viewModelScope.launch {
             repository.observePinnedRoutes(regionId).collectLatest { routes ->
                 _uiState.update { it.copy(pinnedRoutes = routes) }
+            }
+        }
+
+        commuteWatchesJob?.cancel()
+        commuteWatchesJob = viewModelScope.launch {
+            repository.observeCommuteWatches(regionId).collectLatest { watches ->
+                _uiState.update { current ->
+                    current.copy(commuteWatchesByRouteId = watches.associateBy { it.pinnedRouteId })
+                }
             }
         }
     }

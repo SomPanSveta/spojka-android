@@ -11,12 +11,15 @@ import dev.spojka.transit.core.database.region.StopGroup
 import dev.spojka.transit.core.database.region.StopTimetableGrid
 import dev.spojka.transit.core.database.region.TripTimelineStop
 import dev.spojka.transit.core.model.Departure
+import dev.spojka.transit.core.model.ElevatorOutage
 import dev.spojka.transit.core.model.FavoriteStop
 import dev.spojka.transit.core.model.GtfsDate
 import dev.spojka.transit.core.model.Route
 import dev.spojka.transit.core.model.ServiceAlert
 import dev.spojka.transit.core.model.Stop
 import dev.spojka.transit.core.model.VehiclePosition
+import dev.spojka.transit.data.gtfs.RegionRegistry
+import dev.spojka.transit.data.realtime.ElevatorOutageProvider
 import dev.spojka.transit.data.realtime.RealtimeRegistry
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -50,6 +53,9 @@ interface DeparturesRepository {
 
     suspend fun loadServiceAlerts(regionId: String): Result<List<ServiceAlert>>
 
+    suspend fun loadElevatorOutages(regionId: String): Result<List<ElevatorOutage>> =
+        Result.success(emptyList())
+
     suspend fun loadTripTimeline(regionId: String, tripId: String): List<TripTimelineStop>
     suspend fun loadAllRoutes(regionId: String): List<Route>
     suspend fun loadRouteDirections(regionId: String, routeId: String): List<RouteDirectionInfo>
@@ -69,6 +75,8 @@ class DefaultDeparturesRepository(
     private val favoriteStopDao: FavoriteStopDao,
     private val userPreferencesDao: UserPreferencesDao,
     private val realtimeRegistry: RealtimeRegistry,
+    private val regionRegistry: RegionRegistry? = null,
+    private val elevatorOutageProvider: ElevatorOutageProvider? = null,
 ) : DeparturesRepository {
 
     override fun observeActiveRegionId(): Flow<String?> = combine(
@@ -177,6 +185,17 @@ class DefaultDeparturesRepository(
 
     override suspend fun loadServiceAlerts(regionId: String): Result<List<ServiceAlert>> =
         realtimeRegistry.getAlerts(regionId)
+
+    override suspend fun loadElevatorOutages(regionId: String): Result<List<ElevatorOutage>> {
+        val provider = elevatorOutageProvider ?: return Result.success(emptyList())
+        val url = regionRegistry?.getById(regionId)
+            ?.definition
+            ?.realtimeSource
+            ?.elevatorOutagesUrl
+            ?.takeIf { it.isNotBlank() }
+            ?: return Result.success(emptyList())
+        return provider.fetchOutages(url)
+    }
 
     override suspend fun loadTripTimeline(regionId: String, tripId: String): List<TripTimelineStop> =
         regionDatabaseManager.withRegionDao(regionId) { dao ->

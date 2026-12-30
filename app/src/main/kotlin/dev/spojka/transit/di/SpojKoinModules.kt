@@ -14,6 +14,8 @@ import dev.spojka.transit.data.gtfs.RegionUpdater
 import dev.spojka.transit.data.realtime.ActiveTripDataSource
 import dev.spojka.transit.data.realtime.BrnoRealtimeVehicleProvider
 import dev.spojka.transit.data.realtime.BrnoServiceAlertProvider
+import dev.spojka.transit.data.realtime.ElevatorOutageProvider
+import dev.spojka.transit.data.realtime.GbfsBikeshareProvider
 import dev.spojka.transit.data.realtime.GtfsRtRealtimeProvider
 import dev.spojka.transit.data.realtime.GtfsRtTripMeta
 import dev.spojka.transit.data.realtime.GtfsRtTripStop
@@ -83,6 +85,7 @@ val coreDatabaseModule = module {
     single { get<AppMetaDatabase>().favoriteStopDao() }
     single { get<AppMetaDatabase>().pinnedShortcutDao() }
     single { get<AppMetaDatabase>().pinnedRouteDao() }
+    single { get<AppMetaDatabase>().commuteWatchDao() }
     single { get<AppMetaDatabase>().searchHistoryDao() }
     single { get<AppMetaDatabase>().userPreferencesDao() }
     single {
@@ -116,6 +119,8 @@ val dataGtfsModule = module {
 
 val dataRealtimeModule = module {
     single<ActiveTripDataSource> { RegionDbActiveTripDataSource(get()) }
+    single { GbfsBikeshareProvider(httpClient = get()) }
+    single { ElevatorOutageProvider(httpClient = get()) }
     single {
         val registry: RegionRegistry = get()
         val dataSource: ActiveTripDataSource = get()

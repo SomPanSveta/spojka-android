@@ -13,9 +13,12 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import dev.spojka.transit.core.model.WearDepartureItem
+import dev.spojka.transit.core.model.WearNotificationFormatter
 import dev.spojka.transit.core.routing.Itinerary
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Locale
 
 data class DepartureReminderSpec(
     val triggerAtEpochMillis: Long,
@@ -201,6 +204,7 @@ class DepartureReminderReceiver : BroadcastReceiver() {
         val leadMinutes = intent.getIntExtra(DepartureReminderScheduler.EXTRA_LEAD_MINUTES, 5)
         val routeShortName = intent.getStringExtra(DepartureReminderScheduler.EXTRA_ROUTE_SHORT_NAME).orEmpty()
         val stopName = intent.getStringExtra(DepartureReminderScheduler.EXTRA_STOP_NAME).orEmpty()
+        val headsign = intent.getStringExtra(DepartureReminderScheduler.EXTRA_HEADSIGN).orEmpty()
         val notificationId = intent.getIntExtra(
             DepartureReminderScheduler.EXTRA_NOTIFICATION_ID,
             DEFAULT_NOTIFICATION_ID,
@@ -226,14 +230,26 @@ class DepartureReminderReceiver : BroadcastReceiver() {
             nm.createNotificationChannel(channel)
         }
 
-        val title = context.getString(R.string.reminder_notif_title, routeShortName)
+        val wearCopy = WearNotificationFormatter.formatDeparture(
+            item = WearDepartureItem(
+                lineShortName = routeShortName,
+                headsign = headsign.ifBlank { stopName },
+                countdownMinutes = leadMinutes,
+            ),
+            languageTag = Locale.getDefault().language,
+        )
+        val title = wearCopy.title
         val body = context.getString(R.string.reminder_notif_body, leadMinutes, routeShortName, stopName)
+
+        val wearableExtender = NotificationCompat.WearableExtender()
+            .setBridgeTag("spojka_departure_reminder")
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .extend(wearableExtender)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)

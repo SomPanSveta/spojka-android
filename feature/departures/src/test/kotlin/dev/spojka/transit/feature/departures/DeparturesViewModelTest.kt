@@ -6,7 +6,9 @@ import dev.spojka.transit.core.database.region.StopGroup
 import dev.spojka.transit.core.database.region.StopTimetableGrid
 import dev.spojka.transit.core.database.region.TripTimelineStop
 import dev.spojka.transit.core.model.Departure
+import dev.spojka.transit.core.model.ElevatorOutage
 import dev.spojka.transit.core.model.FavoriteStop
+import dev.spojka.transit.core.model.OccupancyStatus
 import dev.spojka.transit.core.model.Route
 import dev.spojka.transit.core.model.RouteType
 import dev.spojka.transit.core.model.ServiceAlert
@@ -73,6 +75,8 @@ class DeparturesViewModelTest {
             )
         )
 
+        var elevatorOutages: List<ElevatorOutage> = emptyList()
+
         override fun observeActiveRegionId(): Flow<String?> = activeRegionFlow
         override fun observeFavoriteStops(regionId: String): Flow<List<FavoriteStop>> = favoritesFlow
         override fun observeIsFavorite(regionId: String, stopId: String): Flow<Boolean> =
@@ -115,6 +119,9 @@ class DeparturesViewModelTest {
                 ServiceAlert("A2", regionId, "Nesouvisející", "Info", affectedRouteShortNames = listOf("78")),
             )
         )
+
+        override suspend fun loadElevatorOutages(regionId: String): Result<List<ElevatorOutage>> =
+            Result.success(elevatorOutages)
 
         override suspend fun loadTripTimeline(regionId: String, tripId: String): List<TripTimelineStop> = listOf(
             TripTimelineStop(1, "S0", "Řečkovice", "1", 35_700, 35_700, 49.23, 16.59, 1),
@@ -333,5 +340,52 @@ class DeparturesViewModelTest {
         advanceUntilIdle()
         assertFalse(vm.uiState.value.isRefreshing)
         assertEquals(60, vm.uiState.value.filteredDepartures.first { it.departure.tripId == "T1" }.delaySeconds)
+    }
+
+    @Test
+    fun `DeparturesViewModel and TripTimelineViewModel surface live occupancy and matching elevator outages`() = runTest {
+        val repo = FakeDeparturesRepository()
+        repo.realtimeVehicles = listOf(
+            VehiclePosition(
+                vehicleId = "V1",
+                regionId = "cz_brno_jmk",
+                routeShortName = "1",
+                tripId = "T1",
+                headsign = "Bystrc",
+                lat = 49.19,
+                lon = 16.61,
+                delaySeconds = 120,
+                nextStopId = "HL_1",
+                source = VehiclePositionSource.LIVE_GPS,
+                timestampEpochMs = 1_000L,
+                occupancyStatus = OccupancyStatus.MANY_SEATS_AVAILABLE,
+            )
+        )
+        repo.elevatorOutages = listOf(
+            ElevatorOutage(
+                id = "elev_hlavni",
+                stationName = "Hlavni nadrazi",
+                description = "Výtah k nástupišti 1 mimo provoz",
+            ),
+            ElevatorOutage(
+                id = "elev_other",
+                stationName = "Česká",
+                description = "Plošina mimo provoz",
+            ),
+        )
+
+        val vm = DeparturesViewModel(repo, fixedClock, pragueZone)
+        advanceUntilIdle()
+
+        val state = vm.uiState.value
+        val t1Row = state.filteredDepartures.first { it.departure.tripId == "T1" }
+        assertEquals(OccupancyStatus.MANY_SEATS_AVAILABLE, t1Row.occupancyStatus)
+        assertEquals(OccupancyStatus.MANY_SEATS_AVAILABLE, t1Row.departure.occupancyStatus)
+        assertEquals(listOf("elev_hlavni"), state.elevatorOutages.map { it.id })
+
+        val timelineVm = TripTimelineViewModel(repo, fixedClock, pragueZone)
+        timelineVm.loadTrip("cz_brno_jmk", t1Row.departure)
+        advanceUntilIdle()
+        assertEquals(OccupancyStatus.MANY_SEATS_AVAILABLE, timelineVm.uiState.value.occupancyStatus)
     }
 }

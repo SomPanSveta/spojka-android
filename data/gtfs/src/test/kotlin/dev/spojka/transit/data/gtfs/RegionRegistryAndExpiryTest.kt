@@ -3,6 +3,7 @@ package dev.spojka.transit.data.gtfs
 import dev.spojka.transit.core.model.InstalledRegionInfo
 import dev.spojka.transit.core.model.RegionCapability
 import dev.spojka.transit.core.model.RegionDataStatus
+import dev.spojka.transit.core.model.SmartTariffRecommender
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -118,6 +119,54 @@ class RegionRegistryAndExpiryTest {
         assertEquals(RegionRegistry.REGION_SK_KOSICE_KSK, registry.findByCoordinates(48.7164, 21.2611).first().id)
         assertEquals(RegionRegistry.REGION_SK_ZILINA_ZSK, registry.findByCoordinates(49.2231, 18.7394).first().id)
         assertEquals(RegionRegistry.REGION_SK_PRESOV_PSK, registry.findByCoordinates(48.9984, 21.2393).first().id)
+
+        // All SMS tickets carry numeric validity + price metadata for SmartTariffRecommender
+        for (region in registry.enabledRegions()) {
+            assertTrue(
+                "Region ${region.id} should define at least one carrier app link",
+                region.definition.carrierApps.isNotEmpty(),
+            )
+            for (ticket in region.definition.smsTickets) {
+                assertNotNull("validityMinutes missing on ${ticket.id}", ticket.validityMinutes)
+                assertTrue("validityMinutes <= 0 on ${ticket.id}", (ticket.validityMinutes ?: 0) > 0)
+                assertNotNull("priceNumeric missing on ${ticket.id}", ticket.priceNumeric)
+                assertTrue("priceNumeric <= 0 on ${ticket.id}", (ticket.priceNumeric ?: 0.0) > 0.0)
+            }
+        }
+
+        assertEquals(listOf("cz.kordis.poseidon"), brno.definition.carrierApps.map { it.packageName })
+        assertEquals(listOf("cz.dpp.pidlitacka"), praha.definition.carrierApps.map { it.packageName })
+        assertEquals(listOf("sk.idsbk.mobileapp"), bratislava.definition.carrierApps.map { it.packageName })
+        assertEquals(listOf("cz.cd.mujvlak.an"), czRail.definition.carrierApps.map { it.packageName })
+        assertEquals(listOf("sk.zssk.idemevlakom"), skRail.definition.carrierApps.map { it.packageName })
+        assertEquals(listOf("sk.emtest.ubian"), trencin.definition.carrierApps.map { it.packageName })
+
+        // Verified GBFS bikeshare discovery URLs and PID elevator outage feed
+        assertEquals(
+            listOf("https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_te/gbfs.json"),
+            brno.definition.realtimeSource?.gbfsDiscoveryUrls,
+        )
+        assertEquals(
+            listOf("https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_tg/gbfs.json"),
+            praha.definition.realtimeSource?.gbfsDiscoveryUrls,
+        )
+        assertEquals(
+            listOf(
+                "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_bi/gbfs.json",
+                "https://whitebikes.info/gbfs.json",
+            ),
+            bratislava.definition.realtimeSource?.gbfsDiscoveryUrls,
+        )
+        assertEquals(
+            "https://www.dpp.cz/cestovani/bezbarierove-cestovani/stav-vytahu-a-plosin",
+            praha.definition.realtimeSource?.elevatorOutagesUrl,
+        )
+
+        // End-to-end check with SmartTariffRecommender on Brno & PID tickets
+        assertEquals("brno_20", SmartTariffRecommender.recommend(12 * 60, brno.definition.smsTickets)?.id)
+        assertEquals("brno_75", SmartTariffRecommender.recommend(35 * 60, brno.definition.smsTickets)?.id)
+        assertEquals("pid_30", SmartTariffRecommender.recommend(20 * 60, praha.definition.smsTickets)?.id)
+        assertEquals("pid_90", SmartTariffRecommender.recommend(40 * 60, praha.definition.smsTickets)?.id)
     }
 
     @Test

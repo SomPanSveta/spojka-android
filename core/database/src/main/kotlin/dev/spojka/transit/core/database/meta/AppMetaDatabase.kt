@@ -21,8 +21,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PinnedRouteEntity::class,
         SearchHistoryEntity::class,
         UserPreferencesEntity::class,
+        CommuteWatchEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class AppMetaDatabase : RoomDatabase() {
@@ -32,6 +33,7 @@ abstract class AppMetaDatabase : RoomDatabase() {
     abstract fun pinnedRouteDao(): PinnedRouteDao
     abstract fun searchHistoryDao(): SearchHistoryDao
     abstract fun userPreferencesDao(): UserPreferencesDao
+    abstract fun commuteWatchDao(): CommuteWatchDao
 
     companion object {
         const val DATABASE_NAME = "app_meta.db"
@@ -56,10 +58,34 @@ abstract class AppMetaDatabase : RoomDatabase() {
             "CREATE UNIQUE INDEX IF NOT EXISTS `index_pinned_routes_region_origin_dest` " +
                 "ON `pinned_routes` (`region_id`, `origin_id`, `dest_id`)"
 
+        internal const val CREATE_COMMUTE_WATCHES_TABLE_SQL =
+            "CREATE TABLE IF NOT EXISTS `commute_watches` (" +
+                "`pinned_route_id` INTEGER NOT NULL, " +
+                "`region_id` TEXT NOT NULL, " +
+                "`label` TEXT NOT NULL, " +
+                "`departure_minutes_of_day` INTEGER NOT NULL, " +
+                "`days_of_week_mask` INTEGER NOT NULL, " +
+                "`lead_minutes` INTEGER NOT NULL, " +
+                "`delay_threshold_minutes` INTEGER NOT NULL, " +
+                "`enabled` INTEGER NOT NULL, " +
+                "`last_notified_date_iso` TEXT, " +
+                "PRIMARY KEY(`pinned_route_id`))"
+
+        internal const val CREATE_COMMUTE_WATCHES_INDEX_SQL =
+            "CREATE INDEX IF NOT EXISTS `index_commute_watches_region_id` " +
+                "ON `commute_watches` (`region_id`)"
+
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(CREATE_PINNED_ROUTES_TABLE_SQL)
                 db.execSQL(CREATE_PINNED_ROUTES_INDEX_SQL)
+            }
+        }
+
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(CREATE_COMMUTE_WATCHES_TABLE_SQL)
+                db.execSQL(CREATE_COMMUTE_WATCHES_INDEX_SQL)
             }
         }
 
@@ -69,7 +95,7 @@ abstract class AppMetaDatabase : RoomDatabase() {
                 AppMetaDatabase::class.java,
                 DATABASE_NAME,
             )
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }

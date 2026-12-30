@@ -1,5 +1,7 @@
 package dev.spojka.transit.feature.map
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -7,6 +9,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,12 +30,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Directions
+import androidx.compose.material.icons.rounded.Elevator
 import androidx.compose.material.icons.rounded.FilterAlt
+import androidx.compose.material.icons.rounded.LocalParking
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.PedalBike
+import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -51,15 +62,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.spojka.transit.core.model.BikeshareStation
 import dev.spojka.transit.core.model.Departure
+import dev.spojka.transit.core.model.ElevatorOutage
 import dev.spojka.transit.core.model.GtfsTime
+import dev.spojka.transit.core.model.OccupancyStatus
 import dev.spojka.transit.core.model.Stop
 import dev.spojka.transit.core.model.VehiclePositionSource
 import dev.spojka.transit.core.ui.components.DelayBadge
@@ -68,6 +85,7 @@ import dev.spojka.transit.core.ui.components.ServiceAlertBanner
 import dev.spojka.transit.core.ui.components.SkeletonList
 import dev.spojka.transit.core.ui.components.VehicleAttributeRow
 import dev.spojka.transit.core.ui.components.VehicleSourceBadge
+import dev.spojka.transit.core.ui.theme.ContrastUtils
 import dev.spojka.transit.core.ui.theme.TransportModeStyles
 import kotlin.math.max
 
@@ -155,6 +173,11 @@ fun StopDetailBottomSheet(
             // Contextual service alerts
             if (detail.alerts.isNotEmpty()) {
                 ServiceAlertBanner(alerts = detail.alerts)
+            }
+
+            // Contextual metro/station elevator outages warning card
+            if (detail.elevatorOutages.isNotEmpty()) {
+                MapElevatorOutageCard(outages = detail.elevatorOutages)
             }
 
             // Optional platform filter chips when the stop has multiple numbered platforms
@@ -357,6 +380,10 @@ private fun StopDepartureRow(
                     bikesAllowed = departure.bikesAllowed,
                 )
             }
+            if (departure.occupancyStatus != OccupancyStatus.UNKNOWN) {
+                Spacer(Modifier.height(3.dp))
+                MapOccupancyStatusBadge(status = departure.occupancyStatus)
+            }
         }
         Column(horizontalAlignment = Alignment.End) {
             Row(
@@ -390,9 +417,10 @@ private fun StopDepartureRow(
 
 /**
  * Material 3 bottom sheet displaying details for a clicked vehicle:
- * [LineBadge], headsign, [VehicleSourceBadge], [DelayBadge], next stop, vehicle number &
- * accessibility attributes, and full scrollable stop timeline with live ETAs.
+ * [LineBadge], headsign, [VehicleSourceBadge], [DelayBadge], [MapOccupancyStatusBadge],
+ * next stop, vehicle number & accessibility attributes, and full scrollable stop timeline with live ETAs.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VehicleDetailBottomSheet(
     detail: SelectedVehicleDetail,
@@ -481,17 +509,20 @@ fun VehicleDetailBottomSheet(
             }
 
             // Status badges + Vehicle number + Attributes row
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 VehicleSourceBadge(source = vehicle.source)
                 DelayBadge(
                     delaySeconds = vehicle.delaySeconds,
                     isRealtime = vehicle.source == VehiclePositionSource.LIVE_GPS,
                 )
-                Spacer(Modifier.weight(1f))
+                if (vehicle.occupancyStatus != OccupancyStatus.UNKNOWN) {
+                    MapOccupancyStatusBadge(status = vehicle.occupancyStatus)
+                }
                 Text(
                     text = stringResource(R.string.map_vehicle_number, vehicle.vehicleId.removePrefix("est_").take(10)),
                     style = MaterialTheme.typography.labelMedium,
@@ -613,6 +644,372 @@ private fun VehicleTimelineRow(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Material 3 bottom sheet displaying details for a clicked live GBFS bikeshare station:
+ * station name, provider badge, available bikes & docks counts, and 1-tap `geo:` navigation.
+ */
+@Composable
+fun BikeshareStationBottomSheet(
+    station: BikeshareStation,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val isDark = ContrastUtils.isDarkSurface(MaterialTheme.colorScheme.surface)
+    val tealAccent = if (isDark) Color(0xFF80CBC4) else Color(0xFF00695C)
+    val tealContainer = if (isDark) Color(0xFF003830) else Color(0xFFE0F2F1)
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        tonalElevation = 6.dp,
+        shadowElevation = 12.dp,
+        color = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .width(36.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.outlineVariant)
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = tealContainer,
+                    border = BorderStroke(1.dp, tealAccent.copy(alpha = 0.4f)),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PedalBike,
+                        contentDescription = null,
+                        tint = tealAccent,
+                        modifier = Modifier
+                            .padding(10.dp)
+                            .size(22.dp),
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = station.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = tealContainer,
+                        border = BorderStroke(1.dp, tealAccent.copy(alpha = 0.35f)),
+                    ) {
+                        Text(
+                            text = if (station.isFreeFloating) {
+                                "${station.providerName} • ${stringResource(R.string.map_bikeshare_free_floating)}"
+                            } else {
+                                station.providerName
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = tealAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.map_close),
+                    )
+                }
+            }
+
+            // Availability counts
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics(mergeDescendants = true) {},
+                    shape = RoundedCornerShape(14.dp),
+                    color = tealContainer,
+                    border = BorderStroke(1.dp, tealAccent.copy(alpha = 0.35f)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PedalBike,
+                            contentDescription = null,
+                            tint = tealAccent,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Column {
+                            Text(
+                                text = station.bikesAvailable.toString(),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = tealAccent,
+                            )
+                            Text(
+                                text = stringResource(R.string.map_bikeshare_bikes_available),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = tealAccent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+
+                if (station.docksAvailable != null) {
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics(mergeDescendants = true) {},
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.LocalParking,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Column {
+                                Text(
+                                    text = station.docksAvailable.toString(),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = stringResource(R.string.map_bikeshare_docks_available),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Action row: 1-tap geo: Navigation + Close
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = {
+                        val encodedLabel = Uri.encode(station.name)
+                        val geoUri = Uri.parse("geo:${station.lat},${station.lon}?q=${station.lat},${station.lon}($encodedLabel)")
+                        val intent = Intent(Intent.ACTION_VIEW, geoUri).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        runCatching { context.startActivity(intent) }
+                    },
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Directions,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.map_bikeshare_navigate),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onDismiss,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.map_close),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * WCAG 2.1 AA high-contrast pill showing live vehicle passenger occupancy.
+ * Renders nothing for [OccupancyStatus.UNKNOWN].
+ */
+@Composable
+fun MapOccupancyStatusBadge(
+    status: OccupancyStatus,
+    modifier: Modifier = Modifier,
+) {
+    val level = status.toBadgeLevel()
+    if (level == OccupancyBadgeLevel.NONE) return
+
+    val isDark = ContrastUtils.isDarkSurface(MaterialTheme.colorScheme.surface)
+    val (bg, fg, labelRes) = when (level) {
+        OccupancyBadgeLevel.MANY_SEATS -> Triple(
+            if (isDark) Color(0xFF1B3A22) else Color(0xFFE6F4EA),
+            if (isDark) Color(0xFFA5D6A7) else Color(0xFF1B5E20),
+            R.string.map_occupancy_many_seats,
+        )
+        OccupancyBadgeLevel.FEW_SEATS -> Triple(
+            if (isDark) Color(0xFF451A03) else Color(0xFFFEF3C7),
+            if (isDark) Color(0xFFFDE68A) else Color(0xFF92400E),
+            R.string.map_occupancy_few_seats,
+        )
+        OccupancyBadgeLevel.STANDING -> Triple(
+            if (isDark) Color(0xFF431407) else Color(0xFFFFEDD5),
+            if (isDark) Color(0xFFFDBA74) else Color(0xFF9A3412),
+            R.string.map_occupancy_standing,
+        )
+        OccupancyBadgeLevel.FULL -> Triple(
+            if (isDark) Color(0xFF450A0A) else Color(0xFFFEE2E2),
+            if (isDark) Color(0xFFFCA5A5) else Color(0xFF991B1B),
+            R.string.map_occupancy_full,
+        )
+        OccupancyBadgeLevel.NONE -> return
+    }
+
+    Surface(
+        modifier = modifier.semantics(mergeDescendants = true) {},
+        shape = RoundedCornerShape(6.dp),
+        color = bg,
+        contentColor = fg,
+        border = BorderStroke(1.dp, fg.copy(alpha = 0.4f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.People,
+                contentDescription = null,
+                modifier = Modifier.size(13.dp),
+            )
+            Text(
+                text = stringResource(labelRes),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * High-contrast accessible warning card alerting riders about out-of-service station elevators.
+ */
+@Composable
+fun MapElevatorOutageCard(
+    outages: List<ElevatorOutage>,
+    modifier: Modifier = Modifier,
+) {
+    if (outages.isEmpty()) return
+    val isDark = ContrastUtils.isDarkSurface(MaterialTheme.colorScheme.surface)
+    val containerColor = if (isDark) Color(0xFF3E2723) else Color(0xFFFFF3E0)
+    val contentColor = if (isDark) Color(0xFFFFCC80) else Color(0xFF8D2E00)
+
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = containerColor,
+            contentColor = contentColor,
+        ),
+        border = BorderStroke(1.dp, contentColor.copy(alpha = 0.45f)),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Elevator,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Icon(
+                    imageVector = Icons.Rounded.WarningAmber,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = if (outages.size == 1) {
+                        stringResource(R.string.map_elevator_outage_title_one)
+                    } else {
+                        stringResource(R.string.map_elevator_outage_title_many, outages.size)
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            outages.forEachIndexed { index, outage ->
+                if (index > 0) {
+                    HorizontalDivider(color = contentColor.copy(alpha = 0.2f))
+                }
+                Text(
+                    text = outage.description,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                )
+                outage.validToIso?.takeIf { it.isNotBlank() }?.let { validTo ->
+                    Text(
+                        text = stringResource(R.string.map_elevator_outage_valid_until, validTo),
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
             }
         }
     }

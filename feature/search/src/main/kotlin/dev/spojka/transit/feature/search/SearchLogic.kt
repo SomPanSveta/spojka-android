@@ -1,11 +1,13 @@
 package dev.spojka.transit.feature.search
 
+import dev.spojka.transit.core.model.ElevatorOutage
 import dev.spojka.transit.core.model.PinnedRoute
 import dev.spojka.transit.core.model.TextNormalizer
 import dev.spojka.transit.core.routing.Itinerary
 import dev.spojka.transit.core.routing.ItineraryLeg
 import dev.spojka.transit.core.routing.RoutePlace
 import dev.spojka.transit.core.routing.TransferRisk
+import dev.spojka.transit.data.realtime.ElevatorOutageProvider
 import dev.spojka.transit.data.realtime.GeoMath
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -540,5 +542,126 @@ object QuickSuggestionsBuilder {
         }
 
         return result
+    }
+}
+
+/**
+ * Pure-Kotlin status produced by [LeaveNowCalculator] for the "Kedy vyraziť" banner
+ * on [ConnectionDetailScreen].
+ */
+sealed interface LeaveNowStatus {
+    data class LeaveIn(
+        val minutes: Int,
+        val walkMinutes: Int,
+        val delayMinutes: Int = 0,
+    ) : LeaveNowStatus
+
+    data class LeaveNow(
+        val walkMinutes: Int,
+        val delayMinutes: Int = 0,
+    ) : LeaveNowStatus
+
+    data object MissedDeparture : LeaveNowStatus
+    data object AlreadyBoarded : LeaveNowStatus
+}
+
+/**
+ * Computes when a commuter should leave for the first transit leg of an [Itinerary],
+ * accounting for live delay (already shifted into `TransitLeg.startTimeSec`), leading walking
+ * legs, and a configurable safety buffer (default 120s).
+ */
+object LeaveNowCalculator {
+
+    const val DEFAULT_SAFETY_BUFFER_SEC = 120
+
+    fun evaluate(
+        itinerary: Itinerary,
+        nowSec: Int,
+        safetyBufferSec: Int = DEFAULT_SAFETY_BUFFER_SEC,
+        isBoarded: Boolean = false,
+    ): LeaveNowStatus? {
+        val firstTransitIdx = itinerary.legs.indexOfFirst { it is ItineraryLeg.TransitLeg }
+        if (firstTransitIdx < 0) return null
+
+        val firstTransit = itinerary.legs[firstTransitIdx] as ItineraryLeg.TransitLeg
+        val effectiveDepartureSec = firstTransit.startTimeSec
+        val leadingWalkSec = itinerary.legs
+            .subList(0, firstTransitIdx)
+            .filterIsInstance<ItineraryLeg.WalkLeg>()
+            .sumOf { it.durationSec }
+            .coerceAtLeast(0)
+
+        val walkMinutes = if (leadingWalkSec > 0) {
+            ((leadingWalkSec + 30) / 60).coerceAtLeast(1)
+        } else {
+            0
+        }
+        val delayMinutes = firstTransit.delaySeconds?.let { (it / 60.0).roundToInt() } ?: 0
+        val safeBuffer = safetyBufferSec.coerceAtLeast(0)
+
+        if (nowSec > itinerary.arrivalTimeSec) {
+            return LeaveNowStatus.MissedDeparture
+        }
+
+        if (nowSec >= effectiveDepartureSec) {
+            return if (isBoarded) {
+                LeaveNowStatus.AlreadyBoarded
+            } else {
+                LeaveNowStatus.MissedDeparture
+            }
+        }
+
+        val leaveAtSec = effectiveDepartureSec - leadingWalkSec - safeBuffer
+        val secondsUntilLeave = leaveAtSec - nowSec
+
+        return if (secondsUntilLeave >= 60) {
+            LeaveNowStatus.LeaveIn(
+                minutes = ((secondsUntilLeave + 30) / 60).coerceAtLeast(1),
+                walkMinutes = walkMinutes,
+                delayMinutes = delayMinutes,
+            )
+        } else {
+            LeaveNowStatus.LeaveNow(
+                walkMinutes = walkMinutes,
+                delayMinutes = delayMinutes,
+            )
+        }
+    }
+}
+
+/**
+ * Matches region-level [ElevatorOutage]s against all boarding, transfer, and alighting stops
+ * referenced by an [Itinerary], deduplicated by outage ID.
+ */
+object ItineraryElevatorOutageMatcher {
+
+    fun matchForItinerary(
+        itinerary: Itinerary,
+        outages: List<ElevatorOutage>,
+    ): List<ElevatorOutage> {
+        if (outages.isEmpty() || itinerary.legs.isEmpty()) return emptyList()
+
+        val stopNames = linkedSetOf<String>()
+        for (leg in itinerary.legs) {
+            when (leg) {
+                is ItineraryLeg.TransitLeg -> {
+                    if (leg.fromStopName.isNotBlank()) stopNames.add(leg.fromStopName)
+                    if (leg.toStopName.isNotBlank()) stopNames.add(leg.toStopName)
+                }
+                is ItineraryLeg.TransferLeg -> {
+                    if (leg.fromStopName.isNotBlank()) stopNames.add(leg.fromStopName)
+                    if (leg.toStopName.isNotBlank()) stopNames.add(leg.toStopName)
+                }
+                is ItineraryLeg.WalkLeg -> Unit
+            }
+        }
+
+        val matched = LinkedHashMap<String, ElevatorOutage>()
+        for (stopName in stopNames) {
+            for (outage in ElevatorOutageProvider.forStationName(outages, stopName)) {
+                matched.putIfAbsent(outage.id, outage)
+            }
+        }
+        return matched.values.toList()
     }
 }

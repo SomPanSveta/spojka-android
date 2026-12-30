@@ -26,6 +26,7 @@ dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:database"))
     implementation(project(":core:ui"))
+    implementation(project(":data:gtfs"))
     implementation(project(":data:realtime"))
 
     implementation(libs.kotlinx.coroutines.core)

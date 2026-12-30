@@ -1,6 +1,7 @@
 package dev.spojka.transit.data.gtfs
 
 import dev.spojka.transit.core.model.BoundingBox
+import dev.spojka.transit.core.model.CarrierAppLink
 import dev.spojka.transit.core.model.CountryCode
 import dev.spojka.transit.core.model.GtfsSourceConfig
 import dev.spojka.transit.core.model.LocalizedName
@@ -112,6 +113,9 @@ class RegionRegistry(
                         serviceAlertsUrl = "https://gis.brno.cz/ags1/rest/services/Hosted/IDS_JMK_v%C3%BDluky_a_odklony_zdroj_GeoJSON/FeatureServer/0/query?where=isvalid%3D%27-1%27&outFields=*&f=pjson",
                         gtfsRtVehiclePositionsUrl = "https://kordis-jmk.cz/gtfs/gtfsReal.dat",
                         gtfsRtAlertsUrl = "https://kordis-jmk.cz/gtfs/gtfsReal.dat",
+                        gbfsDiscoveryUrls = listOf(
+                            "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_te/gbfs.json",
+                        ),
                         pollIntervalSeconds = 15,
                         attribution = "OpenDataBrno / KORDIS JMK / DPMB (CC BY 4.0)",
                     ),
@@ -125,6 +129,8 @@ class RegionRegistry(
                             titleCs = "DPMB 20 min",
                             durationMinutes = 20,
                             priceLabel = "20 Kč",
+                            validityMinutes = 20,
+                            priceNumeric = 20.0,
                         ),
                         SmsTicketOption(
                             id = "brno_75",
@@ -134,6 +140,8 @@ class RegionRegistry(
                             titleCs = "DPMB 75 min",
                             durationMinutes = 75,
                             priceLabel = "29 Kč",
+                            validityMinutes = 75,
+                            priceNumeric = 29.0,
                         ),
                         SmsTicketOption(
                             id = "brno_24",
@@ -143,6 +151,15 @@ class RegionRegistry(
                             titleCs = "DPMB 24 hod",
                             durationMinutes = 1440,
                             priceLabel = "99 Kč",
+                            validityMinutes = 1440,
+                            priceNumeric = 99.0,
+                        ),
+                    ),
+                    carrierApps = listOf(
+                        CarrierAppLink(
+                            name = "IDS JMK Poseidon",
+                            packageName = "cz.kordis.poseidon",
+                            playStoreUrl = "https://play.google.com/store/apps/details?id=cz.kordis.poseidon",
                         ),
                     ),
                 )
@@ -192,6 +209,15 @@ class RegionRegistry(
                             titleCs = "MHD Trenčín 60 min",
                             durationMinutes = 60,
                             priceLabel = "1,20 €",
+                            validityMinutes = 60,
+                            priceNumeric = 1.20,
+                        ),
+                    ),
+                    carrierApps = listOf(
+                        CarrierAppLink(
+                            name = "UBIAN",
+                            packageName = "sk.emtest.ubian",
+                            playStoreUrl = "https://play.google.com/store/apps/details?id=sk.emtest.ubian",
                         ),
                     ),
                 )
@@ -230,6 +256,13 @@ class RegionRegistry(
                         attribution = "CIS JŘ / JDF via obehy.cz (CC0 1.0)",
                     ),
                     smokeTestStop = "Praha",
+                    carrierApps = listOf(
+                        CarrierAppLink(
+                            name = "IDOS",
+                            packageName = "cz.mafra.jizdnirady",
+                            playStoreUrl = "https://play.google.com/store/apps/details?id=cz.mafra.jizdnirady",
+                        ),
+                    ),
                 )
             ),
             DeclarativeTransitRegionProvider(
@@ -266,6 +299,13 @@ class RegionRegistry(
                         attribution = "Správa železnic / CZPTT via obehy.cz (CC0 1.0)",
                     ),
                     smokeTestStop = "Praha",
+                    carrierApps = listOf(
+                        CarrierAppLink(
+                            name = "Můj vlak",
+                            packageName = "cz.cd.mujvlak.an",
+                            playStoreUrl = "https://play.google.com/store/apps/details?id=cz.cd.mujvlak.an",
+                        ),
+                    ),
                 )
             ),
             DeclarativeTransitRegionProvider(
@@ -300,6 +340,10 @@ class RegionRegistry(
                         gtfsRtVehiclePositionsUrl = "https://api.golemio.cz/v2/vehiclepositions/gtfsrt/vehicle_positions.pb",
                         gtfsRtTripUpdatesUrl = "https://api.golemio.cz/v2/vehiclepositions/gtfsrt/trip_updates.pb",
                         gtfsRtAlertsUrl = "https://api.golemio.cz/v2/vehiclepositions/gtfsrt/alerts.pb",
+                        gbfsDiscoveryUrls = listOf(
+                            "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_tg/gbfs.json",
+                        ),
+                        elevatorOutagesUrl = "https://www.dpp.cz/cestovani/bezbarierove-cestovani/stav-vytahu-a-plosin",
                         pollIntervalSeconds = 15,
                         attribution = "PID / Golemio Open Data (CC BY 4.0)",
                     ),
@@ -313,6 +357,8 @@ class RegionRegistry(
                             titleCs = "PID 30 min",
                             durationMinutes = 30,
                             priceLabel = "31 Kč",
+                            validityMinutes = 30,
+                            priceNumeric = 31.0,
                         ),
                         SmsTicketOption(
                             id = "pid_90",
@@ -322,6 +368,8 @@ class RegionRegistry(
                             titleCs = "PID 90 min",
                             durationMinutes = 90,
                             priceLabel = "42 Kč",
+                            validityMinutes = 90,
+                            priceNumeric = 42.0,
                         ),
                         SmsTicketOption(
                             id = "pid_24",
@@ -331,6 +379,15 @@ class RegionRegistry(
                             titleCs = "PID 24 hod",
                             durationMinutes = 1440,
                             priceLabel = "120 Kč",
+                            validityMinutes = 1440,
+                            priceNumeric = 120.0,
+                        ),
+                    ),
+                    carrierApps = listOf(
+                        CarrierAppLink(
+                            name = "PID Lítačka",
+                            packageName = "cz.dpp.pidlitacka",
+                            playStoreUrl = "https://play.google.com/store/apps/details?id=cz.dpp.pidlitacka",
                         ),
                     ),
                 )
@@ -371,6 +428,13 @@ class RegionRegistry(
                         attribution = "ŽSR / ZSSK GTFS-RT",
                     ),
                     smokeTestStop = "Bratislava",
+                    carrierApps = listOf(
+                        CarrierAppLink(
+                            name = "Ideme vlakom",
+                            packageName = "sk.zssk.idemevlakom",
+                            playStoreUrl = "https://play.google.com/store/apps/details?id=sk.zssk.idemevlakom",
+                        ),
+                    ),
                 )
             ),
             DeclarativeTransitRegionProvider(
@@ -399,7 +463,13 @@ class RegionRegistry(
                         directZipUrl = "https://transiq.xhyrom.dev/gtfs/sk/dpb.zip",
                         prebuiltRegionKey = REGION_SK_BRATISLAVA_IDSBK,
                     ),
-                    realtimeSource = null,
+                    realtimeSource = RealtimeSourceConfig(
+                        gbfsDiscoveryUrls = listOf(
+                            "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_bi/gbfs.json",
+                            "https://whitebikes.info/gbfs.json",
+                        ),
+                        attribution = "nextbike Slovakia / WhiteBikes GBFS",
+                    ),
                     smokeTestStop = "Hlavna stanica",
                     smsTickets = listOf(
                         SmsTicketOption(
@@ -410,6 +480,8 @@ class RegionRegistry(
                             titleCs = "IDS BK 40 min",
                             durationMinutes = 40,
                             priceLabel = "1,50 €",
+                            validityMinutes = 40,
+                            priceNumeric = 1.50,
                         ),
                         SmsTicketOption(
                             id = "ba_70",
@@ -419,6 +491,8 @@ class RegionRegistry(
                             titleCs = "IDS BK 70 min",
                             durationMinutes = 70,
                             priceLabel = "2,20 €",
+                            validityMinutes = 70,
+                            priceNumeric = 2.20,
                         ),
                         SmsTicketOption(
                             id = "ba_24",
@@ -428,6 +502,15 @@ class RegionRegistry(
                             titleCs = "IDS BK 24 hod",
                             durationMinutes = 1440,
                             priceLabel = "6,90 €",
+                            validityMinutes = 1440,
+                            priceNumeric = 6.90,
+                        ),
+                    ),
+                    carrierApps = listOf(
+                        CarrierAppLink(
+                            name = "IDS BK",
+                            packageName = "sk.idsbk.mobileapp",
+                            playStoreUrl = "https://play.google.com/store/apps/details?id=sk.idsbk.mobileapp",
                         ),
                     ),
                 )
@@ -469,6 +552,15 @@ class RegionRegistry(
                             titleCs = "MHD Košice 60 min",
                             durationMinutes = 60,
                             priceLabel = "1,50 €",
+                            validityMinutes = 60,
+                            priceNumeric = 1.50,
+                        ),
+                    ),
+                    carrierApps = listOf(
+                        CarrierAppLink(
+                            name = "UBIAN",
+                            packageName = "sk.emtest.ubian",
+                            playStoreUrl = "https://play.google.com/store/apps/details?id=sk.emtest.ubian",
                         ),
                     ),
                 )
@@ -501,6 +593,13 @@ class RegionRegistry(
                     ),
                     realtimeSource = null,
                     smokeTestStop = "Zilina",
+                    carrierApps = listOf(
+                        CarrierAppLink(
+                            name = "UBIAN",
+                            packageName = "sk.emtest.ubian",
+                            playStoreUrl = "https://play.google.com/store/apps/details?id=sk.emtest.ubian",
+                        ),
+                    ),
                 )
             ),
             DeclarativeTransitRegionProvider(
@@ -540,6 +639,15 @@ class RegionRegistry(
                             titleCs = "MHD Prešov 60 min",
                             durationMinutes = 60,
                             priceLabel = "1,50 €",
+                            validityMinutes = 60,
+                            priceNumeric = 1.50,
+                        ),
+                    ),
+                    carrierApps = listOf(
+                        CarrierAppLink(
+                            name = "UBIAN",
+                            packageName = "sk.emtest.ubian",
+                            playStoreUrl = "https://play.google.com/store/apps/details?id=sk.emtest.ubian",
                         ),
                     ),
                 )

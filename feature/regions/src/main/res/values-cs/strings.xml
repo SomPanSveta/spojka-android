@@ -21,4 +21,17 @@
     <string name="settings_app_update_retry">Zkusit znovu</string>
     <string name="settings_app_update_open_browser">Otevřít v prohlížeči</string>
     <string name="settings_app_update_error">Nepodařilo se zkontrolovat: %1$s</string>
+
+    <string name="schemas_screen_title">Offline schémata MHD</string>
+    <string name="schemas_offline_badge">100 % offline vektorové mapy</string>
+    <string name="schemas_back">Zpět</string>
+    <string name="schemas_canvas_description">Interaktivní vektorové schéma: %1$s</string>
+    <string name="schemas_gesture_hint">Přiblížení prsty · dvojklik reset</string>
+    <string name="schemas_zoom_percent">Přiblížení %1$d %%</string>
+    <string name="schemas_zoom_in">Přiblížit schéma</string>
+    <string name="schemas_zoom_out">Oddálit schéma</string>
+    <string name="schemas_zoom_reset">Obnovit zobrazení schématu</string>
+    <string name="schemas_legend_title">Legenda linek</string>
+    <string name="schemas_line_interval">Interval: %1$s</string>
+    <string name="schemas_key_hubs_title">Klíčové uzly a návaznosti</string>
 </resources>

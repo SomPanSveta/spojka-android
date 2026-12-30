@@ -3,11 +3,14 @@ package dev.spojka.transit.feature.departures
 import dev.spojka.transit.core.database.region.StopTimetableGrid
 import dev.spojka.transit.core.database.region.TripTimelineStop
 import dev.spojka.transit.core.model.Departure
+import dev.spojka.transit.core.model.ElevatorOutage
 import dev.spojka.transit.core.model.GtfsTime
+import dev.spojka.transit.core.model.OccupancyStatus
 import dev.spojka.transit.core.model.ServiceAlert
 import dev.spojka.transit.core.model.TextNormalizer
 import dev.spojka.transit.core.model.VehiclePosition
 import dev.spojka.transit.core.model.VehiclePositionSource
+import dev.spojka.transit.data.realtime.ElevatorOutageProvider
 import kotlin.math.max
 
 data class DepartureFilterState(
@@ -32,7 +35,16 @@ data class DepartureRowUiModel(
     val hasAirConditioning: Boolean = false,
     val bikesAllowed: Boolean = departure.bikesAllowed,
     val hasWifi: Boolean = false,
+    val occupancyStatus: OccupancyStatus = departure.occupancyStatus,
 )
+
+enum class DepartureOccupancyLevel {
+    NONE,
+    MANY_SEATS,
+    FEW_SEATS,
+    STANDING,
+    FULL,
+}
 
 enum class TripStopStatus {
     PASSED,
@@ -100,11 +112,27 @@ object DeparturesLogic {
             val liveEffectiveSec = dep.effectiveTimeSec + (delaySec ?: 0)
             val remainingSec = liveEffectiveSec - nowSec
             val countdownMin = if (remainingSec <= 0) 0 else remainingSec / 60
+            val resolvedOccupancy = if (isLiveGps) {
+                matchedVehicle?.occupancyStatus
+                    ?.takeIf { it != OccupancyStatus.UNKNOWN }
+                    ?: dep.occupancyStatus
+            } else {
+                dep.occupancyStatus
+            }
+            val enrichedDeparture = if (resolvedOccupancy != dep.occupancyStatus || delaySec != dep.delaySeconds || isRealtime != dep.isRealtime) {
+                dep.copy(
+                    delaySeconds = delaySec,
+                    isRealtime = isRealtime,
+                    occupancyStatus = resolvedOccupancy,
+                )
+            } else {
+                dep
+            }
 
             IndexedValue(
                 index = index,
                 value = DepartureRowUiModel(
-                    departure = dep,
+                    departure = enrichedDeparture,
                     liveEffectiveTimeSec = liveEffectiveSec,
                     delaySeconds = delaySec,
                     isRealtime = isRealtime,
@@ -114,6 +142,7 @@ object DeparturesLogic {
                     vehicleSource = matchedVehicle?.source,
                     isLowFloor = matchedVehicle?.isLowFloor ?: dep.wheelchairAccessible,
                     bikesAllowed = dep.bikesAllowed,
+                    occupancyStatus = resolvedOccupancy,
                 ),
             )
         }
@@ -150,6 +179,22 @@ object DeparturesLogic {
             val affectsLine = alert.affectedRouteShortNames.any { it in departingLines }
             affectsStop || affectsLine
         }
+    }
+
+    fun filterElevatorOutagesForStop(
+        outages: List<ElevatorOutage>,
+        stopName: String,
+    ): List<ElevatorOutage> = ElevatorOutageProvider.forStationName(outages, stopName)
+
+    fun classifyOccupancy(status: OccupancyStatus): DepartureOccupancyLevel = when (status) {
+        OccupancyStatus.UNKNOWN -> DepartureOccupancyLevel.NONE
+        OccupancyStatus.EMPTY,
+        OccupancyStatus.MANY_SEATS_AVAILABLE -> DepartureOccupancyLevel.MANY_SEATS
+        OccupancyStatus.FEW_SEATS_AVAILABLE -> DepartureOccupancyLevel.FEW_SEATS
+        OccupancyStatus.STANDING_ROOM_ONLY -> DepartureOccupancyLevel.STANDING
+        OccupancyStatus.CRUSHED_STANDING_ROOM_ONLY,
+        OccupancyStatus.FULL,
+        OccupancyStatus.NOT_ACCEPTING_PASSENGERS -> DepartureOccupancyLevel.FULL
     }
 
     /**

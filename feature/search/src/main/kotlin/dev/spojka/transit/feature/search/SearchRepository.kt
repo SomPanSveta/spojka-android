@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.location.LocationManager
 import androidx.core.content.ContextCompat
 import dev.spojka.transit.core.database.meta.AppSettings
+import dev.spojka.transit.core.database.meta.CommuteWatchDao
+import dev.spojka.transit.core.database.meta.CommuteWatchEntity
 import dev.spojka.transit.core.database.meta.FavoriteStopDao
 import dev.spojka.transit.core.database.meta.InstalledRegionDao
 import dev.spojka.transit.core.database.meta.PinnedRouteDao
@@ -18,7 +20,9 @@ import dev.spojka.transit.core.database.meta.UserPreferencesDao
 import dev.spojka.transit.core.database.region.RegionDatabaseManager
 import dev.spojka.transit.core.database.region.StopGroup
 import dev.spojka.transit.core.model.BoundingBox
+import dev.spojka.transit.core.model.CarrierAppLink
 import dev.spojka.transit.core.model.Departure
+import dev.spojka.transit.core.model.ElevatorOutage
 import dev.spojka.transit.core.model.FavoriteStop
 import dev.spojka.transit.core.model.GtfsDate
 import dev.spojka.transit.core.model.InstalledRegionInfo
@@ -29,6 +33,7 @@ import dev.spojka.transit.core.model.Route
 import dev.spojka.transit.core.model.SearchHistoryEntry
 import dev.spojka.transit.core.model.ServiceAlert
 import dev.spojka.transit.core.model.ShortcutType
+import dev.spojka.transit.core.model.SmsTicketOption
 import dev.spojka.transit.core.model.VehiclePosition
 import dev.spojka.transit.core.network.AddressGeocoder
 import dev.spojka.transit.core.network.GeocoderResult
@@ -41,9 +46,12 @@ import dev.spojka.transit.core.routing.RoutingEngine
 import dev.spojka.transit.core.routing.RoutingResult
 import dev.spojka.transit.core.routing.TransferRisk
 import dev.spojka.transit.data.gtfs.RegionRegistry
+import dev.spojka.transit.data.realtime.ElevatorOutageProvider
 import dev.spojka.transit.data.realtime.RealtimeRegistry
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.time.LocalDate
 
@@ -131,6 +139,18 @@ interface SearchRepository {
         leg: ItineraryLeg.TransitLeg,
         direction: Int,
     ): ItineraryLeg.TransitLeg? = null
+
+    fun observeCommuteWatches(regionId: String): Flow<List<CommuteWatchEntity>> = emptyFlow()
+    fun observeAllCommuteWatches(): Flow<List<CommuteWatchEntity>> = emptyFlow()
+    suspend fun getAllEnabledCommuteWatches(): List<CommuteWatchEntity> = emptyList()
+    suspend fun upsertCommuteWatch(watch: CommuteWatchEntity) {}
+    suspend fun deleteCommuteWatch(pinnedRouteId: Long) {}
+    suspend fun markCommuteWatchNotified(pinnedRouteId: Long, dateIso: String) {}
+    suspend fun getPinnedRouteById(regionId: String, pinnedRouteId: Long): PinnedRoute? = null
+
+    suspend fun loadElevatorOutages(regionId: String): List<ElevatorOutage> = emptyList()
+    fun getCarrierApps(regionId: String): List<CarrierAppLink> = emptyList()
+    fun getSmsTickets(regionId: String): List<SmsTicketOption> = emptyList()
 }
 
 class DefaultSearchRepository(
@@ -145,6 +165,8 @@ class DefaultSearchRepository(
     private val addressGeocoder: AddressGeocoder,
     private val realtimeRegistry: RealtimeRegistry,
     private val routingEngine: RoutingEngine,
+    private val commuteWatchDao: CommuteWatchDao? = null,
+    private val elevatorOutageProvider: ElevatorOutageProvider? = null,
 ) : SearchRepository {
 
     override fun observeActiveRegion(): Flow<InstalledRegionInfo?> = combine(
@@ -217,6 +239,7 @@ class DefaultSearchRepository(
 
     override suspend fun unpinRouteById(id: Long) {
         pinnedRouteDao.deleteById(id)
+        commuteWatchDao?.deleteByRouteId(id)
     }
 
     override suspend fun recordSearchHistory(
@@ -380,4 +403,40 @@ class DefaultSearchRepository(
             polylineCoordinates = polyline,
         )
     }
+
+    override fun observeCommuteWatches(regionId: String): Flow<List<CommuteWatchEntity>> =
+        commuteWatchDao?.observeByRegion(regionId) ?: emptyFlow()
+
+    override fun observeAllCommuteWatches(): Flow<List<CommuteWatchEntity>> =
+        commuteWatchDao?.observeAll() ?: emptyFlow()
+
+    override suspend fun getAllEnabledCommuteWatches(): List<CommuteWatchEntity> =
+        commuteWatchDao?.getAllEnabled().orEmpty()
+
+    override suspend fun upsertCommuteWatch(watch: CommuteWatchEntity) {
+        commuteWatchDao?.upsert(watch)
+    }
+
+    override suspend fun deleteCommuteWatch(pinnedRouteId: Long) {
+        commuteWatchDao?.deleteByRouteId(pinnedRouteId)
+    }
+
+    override suspend fun markCommuteWatchNotified(pinnedRouteId: Long, dateIso: String) {
+        commuteWatchDao?.updateLastNotified(pinnedRouteId, dateIso)
+    }
+
+    override suspend fun getPinnedRouteById(regionId: String, pinnedRouteId: Long): PinnedRoute? =
+        pinnedRouteDao.observeByRegion(regionId).first().firstOrNull { it.id == pinnedRouteId }?.toModel()
+
+    override suspend fun loadElevatorOutages(regionId: String): List<ElevatorOutage> {
+        val url = regionRegistry.getById(regionId)?.definition?.realtimeSource?.elevatorOutagesUrl
+            ?: return emptyList()
+        return elevatorOutageProvider?.fetchOutages(url)?.getOrDefault(emptyList()).orEmpty()
+    }
+
+    override fun getCarrierApps(regionId: String): List<CarrierAppLink> =
+        regionRegistry.getById(regionId)?.definition?.carrierApps.orEmpty()
+
+    override fun getSmsTickets(regionId: String): List<SmsTicketOption> =
+        regionRegistry.getById(regionId)?.definition?.smsTickets.orEmpty()
 }

@@ -83,10 +83,17 @@ class MainActivity : ComponentActivity() {
                 }
             }
             "route" -> {
-                val target = uri.pathSegments.firstOrNull()?.lowercase()
+                val segments = uri.pathSegments
+                val target = segments.firstOrNull()?.lowercase()
                 when (target) {
                     "home" -> deepLinkFlow.value = SpojDeepLink.QuickRoute(ShortcutType.HOME)
                     "work" -> deepLinkFlow.value = SpojDeepLink.QuickRoute(ShortcutType.WORK)
+                    "pinned" -> {
+                        val pinnedRouteId = segments.getOrNull(1)?.toLongOrNull()
+                        if (pinnedRouteId != null && pinnedRouteId > 0L) {
+                            deepLinkFlow.value = SpojDeepLink.PinnedRoute(pinnedRouteId = pinnedRouteId)
+                        }
+                    }
                 }
             }
         }

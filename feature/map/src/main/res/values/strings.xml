@@ -7,6 +7,7 @@
     <string name="map_filter_trolleybus">Trolejbusy</string>
     <string name="map_filter_rail">Vlaky</string>
     <string name="map_filter_favorites">Obľúbené</string>
+    <string name="map_filter_bikeshare">Bicykle</string>
     <string name="map_filter_line_chip">Linka %1$s</string>
 
     <!-- Map Status Pill & Controls -->
@@ -41,4 +42,21 @@
     <string name="map_vehicle_no_stops">Zoznam zastávok nie je k dispozícii</string>
     <string name="map_vehicle_filter_this_line">Filtrovať linku</string>
     <string name="map_close">Zavrieť</string>
+
+    <!-- Bikeshare Bottom Sheet -->
+    <string name="map_bikeshare_bikes_available">Dostupné bicykle</string>
+    <string name="map_bikeshare_docks_available">Voľné stojany</string>
+    <string name="map_bikeshare_free_floating">Voľne stojaci bicykel</string>
+    <string name="map_bikeshare_navigate">Navigovať</string>
+
+    <!-- Vehicle Occupancy -->
+    <string name="map_occupancy_many_seats">Veľa voľných miest</string>
+    <string name="map_occupancy_few_seats">Málo voľných miest</string>
+    <string name="map_occupancy_standing">Len na státie</string>
+    <string name="map_occupancy_full">Plné</string>
+
+    <!-- Metro Elevator Outages -->
+    <string name="map_elevator_outage_title_one">Výpadok výťahu v stanici</string>
+    <string name="map_elevator_outage_title_many">Výpadky výťahov v stanici (%1$d)</string>
+    <string name="map_elevator_outage_valid_until">Do: %1$s</string>
 </resources>

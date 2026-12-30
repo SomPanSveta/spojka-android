@@ -4,6 +4,8 @@ import dev.spojka.transit.core.database.region.ServiceDayKind
 import dev.spojka.transit.core.database.region.StopTimetableGrid
 import dev.spojka.transit.core.database.region.TripTimelineStop
 import dev.spojka.transit.core.model.Departure
+import dev.spojka.transit.core.model.ElevatorOutage
+import dev.spojka.transit.core.model.OccupancyStatus
 import dev.spojka.transit.core.model.RouteType
 import dev.spojka.transit.core.model.ServiceAlert
 import dev.spojka.transit.core.model.VehiclePosition
@@ -220,5 +222,68 @@ class DeparturesLogicTest {
         assertTrue(rows[1].minutes[0].isNextDeparture)
         assertFalse(rows[1].minutes[1].isNextDeparture)
         assertFalse(rows[1].minutes[2].isNextDeparture)
+    }
+
+    @Test
+    fun `mergeLiveDelays propagates occupancyStatus from live GPS vehicles and classifyOccupancy maps all tiers`() {
+        val dep1 = sampleDeparture("T1", "1", "Bystrc", "1", 36_000)
+        val dep2 = sampleDeparture("T2", "12", "Komárov", "2", 36_120)
+        val vehicles = listOf(
+            VehiclePosition(
+                vehicleId = "V1",
+                regionId = "cz_brno_jmk",
+                routeShortName = "1",
+                tripId = "T1",
+                headsign = "Bystrc",
+                lat = 49.19,
+                lon = 16.61,
+                delaySeconds = 60,
+                source = VehiclePositionSource.LIVE_GPS,
+                timestampEpochMs = 1_000L,
+                occupancyStatus = OccupancyStatus.FEW_SEATS_AVAILABLE,
+            ),
+            VehiclePosition(
+                vehicleId = "est_T2",
+                regionId = "cz_brno_jmk",
+                routeShortName = "12",
+                tripId = "T2",
+                headsign = "Komárov",
+                lat = 49.19,
+                lon = 16.61,
+                source = VehiclePositionSource.SCHEDULE_ESTIMATED,
+                timestampEpochMs = 1_000L,
+                occupancyStatus = OccupancyStatus.FULL,
+            ),
+        )
+
+        val merged = DeparturesLogic.mergeLiveDelays(listOf(dep1, dep2), vehicles, nowSec = 35_900)
+        val row1 = merged.first { it.departure.tripId == "T1" }
+        val row2 = merged.first { it.departure.tripId == "T2" }
+
+        assertEquals(OccupancyStatus.FEW_SEATS_AVAILABLE, row1.occupancyStatus)
+        assertEquals(OccupancyStatus.FEW_SEATS_AVAILABLE, row1.departure.occupancyStatus)
+        // Schedule-estimated vehicles must not overwrite occupancy status
+        assertEquals(OccupancyStatus.UNKNOWN, row2.occupancyStatus)
+
+        assertEquals(DepartureOccupancyLevel.NONE, DeparturesLogic.classifyOccupancy(OccupancyStatus.UNKNOWN))
+        assertEquals(DepartureOccupancyLevel.MANY_SEATS, DeparturesLogic.classifyOccupancy(OccupancyStatus.EMPTY))
+        assertEquals(DepartureOccupancyLevel.MANY_SEATS, DeparturesLogic.classifyOccupancy(OccupancyStatus.MANY_SEATS_AVAILABLE))
+        assertEquals(DepartureOccupancyLevel.FEW_SEATS, DeparturesLogic.classifyOccupancy(OccupancyStatus.FEW_SEATS_AVAILABLE))
+        assertEquals(DepartureOccupancyLevel.STANDING, DeparturesLogic.classifyOccupancy(OccupancyStatus.STANDING_ROOM_ONLY))
+        assertEquals(DepartureOccupancyLevel.FULL, DeparturesLogic.classifyOccupancy(OccupancyStatus.CRUSHED_STANDING_ROOM_ONLY))
+        assertEquals(DepartureOccupancyLevel.FULL, DeparturesLogic.classifyOccupancy(OccupancyStatus.FULL))
+        assertEquals(DepartureOccupancyLevel.FULL, DeparturesLogic.classifyOccupancy(OccupancyStatus.NOT_ACCEPTING_PASSENGERS))
+    }
+
+    @Test
+    fun `filterElevatorOutagesForStop matches diacritic-insensitive metro station names`() {
+        val outages = listOf(
+            ElevatorOutage("e1", "Můstek", "Výtah směr Můstek B mimo provoz"),
+            ElevatorOutage("e2", "Hlavní nádraží", "Plošina směr C mimo provoz"),
+        )
+
+        val matched = DeparturesLogic.filterElevatorOutagesForStop(outages, "Mustek - A")
+        assertEquals(listOf("e1"), matched.map { it.id })
+        assertTrue(DeparturesLogic.filterElevatorOutagesForStop(outages, "Anděl").isEmpty())
     }
 }

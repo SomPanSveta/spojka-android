@@ -57,3 +57,6 @@
 -keep class * extends androidx.work.CoroutineWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }
+-keep class dev.spojka.transit.feature.search.CommuteWatchWorker { *; }
+-keep class dev.spojka.transit.feature.search.TripCompanionService { *; }
+-keep class dev.spojka.transit.feature.search.DepartureReminderReceiver { *; }

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.spojka.transit.core.database.region.StopGroup
 import dev.spojka.transit.core.model.Departure
+import dev.spojka.transit.core.model.ElevatorOutage
 import dev.spojka.transit.core.model.FavoriteStop
 import dev.spojka.transit.core.model.ServiceAlert
 import dev.spojka.transit.core.model.VehiclePosition
@@ -40,6 +41,7 @@ data class DeparturesUiState(
     val availableHeadsigns: List<String> = emptyList(),
     val availablePlatforms: List<String> = emptyList(),
     val relevantAlerts: List<ServiceAlert> = emptyList(),
+    val elevatorOutages: List<ElevatorOutage> = emptyList(),
     val selectedDepartureForTimeline: DepartureRowUiModel? = null,
     val selectedTab: DeparturesModeTab = DeparturesModeTab.BOARD,
 )
@@ -73,6 +75,7 @@ class DeparturesViewModel(
                             isLoadingInitial = false,
                             allDepartures = emptyList(),
                             filteredDepartures = emptyList(),
+                            elevatorOutages = emptyList(),
                         )
                     }
                     return@collectLatest
@@ -102,6 +105,7 @@ class DeparturesViewModel(
                             isLoadingInitial = false,
                             allDepartures = emptyList(),
                             filteredDepartures = emptyList(),
+                            elevatorOutages = emptyList(),
                         )
                     }
                 }
@@ -281,13 +285,15 @@ class DeparturesViewModel(
                         availableLines = lines,
                         availableHeadsigns = headsigns,
                         availablePlatforms = platforms,
+                        elevatorOutages = if (showSkeleton) emptyList() else current.elevatorOutages,
                     )
                 }
 
-                // Phase 2: Smooth async overlay of live vehicle delays + contextual service alerts
+                // Phase 2: Smooth async overlay of live vehicle delays, occupancy, service alerts & elevator outages
                 val lineSet = lines.toSet()
                 val vehicles = repository.loadRealtimeVehicles(regionId, lineSet.ifEmpty { null }).getOrDefault(emptyList())
                 val alerts = repository.loadServiceAlerts(regionId).getOrDefault(emptyList())
+                val allElevatorOutages = repository.loadElevatorOutages(regionId).getOrDefault(emptyList())
                 vehiclesCache = vehicles
 
                 val overlaidRows = DeparturesLogic.mergeLiveDelays(scheduled, vehicles, nowSec)
@@ -295,6 +301,10 @@ class DeparturesViewModel(
                     alerts = alerts,
                     stopIds = group.allStopIds.toSet(),
                     departingLines = lineSet,
+                )
+                val matchingElevatorOutages = DeparturesLogic.filterElevatorOutagesForStop(
+                    outages = allElevatorOutages,
+                    stopName = group.primaryStop.stopName,
                 )
 
                 _uiState.update { current ->
@@ -304,6 +314,7 @@ class DeparturesViewModel(
                         allDepartures = overlaidRows,
                         filteredDepartures = DeparturesLogic.applyFilters(overlaidRows, current.filter),
                         relevantAlerts = relevantAlerts,
+                        elevatorOutages = matchingElevatorOutages,
                     )
                 }
             } catch (ce: CancellationException) {

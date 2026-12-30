@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.DirectionsBus
 import androidx.compose.material.icons.rounded.ElectricCar
 import androidx.compose.material.icons.rounded.LayersClear
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.PedalBike
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Train
@@ -244,9 +245,12 @@ fun TransitMapScreen(
             highlightedPolylineColorHex = uiState.highlightedPolylineColorHex,
             cameraTarget = uiState.cameraTarget,
             userLocation = uiState.userLocation,
+            showBikeshareLayer = uiState.showBikeshareLayer,
+            bikeshareStations = uiState.bikeshareStations,
             onViewportChanged = viewModel::onViewportChanged,
             onStopClick = { stopId -> viewModel.onStopClicked(stopId) },
             onVehicleClick = { vehicleId -> viewModel.onVehicleClicked(vehicleId) },
+            onBikeshareStationClick = { stationId -> viewModel.onBikeshareStationClicked(stationId) },
             onMapCoordinateClick = viewModel::onMapCoordinateClicked,
             modifier = Modifier.fillMaxSize(),
         )
@@ -262,8 +266,11 @@ fun TransitMapScreen(
         ) {
             MapFilterChipStrip(
                 filter = uiState.filter,
+                hasBikeshareInRegion = uiState.hasBikeshareInRegion,
+                showBikeshareLayer = uiState.showBikeshareLayer,
                 onSelectCategory = viewModel::onSelectFilterCategory,
                 onClearRouteFilter = viewModel::onClearRouteFilter,
+                onToggleBikeshareLayer = viewModel::onToggleBikeshareLayer,
             )
 
             MapLiveStatusPill(
@@ -277,7 +284,9 @@ fun TransitMapScreen(
         }
 
         // 3. Floating Action Controls (Clear Polyline, Switch Region, Recenter GPS)
-        val hasBottomSheet = uiState.selectedStop != null || uiState.selectedVehicle != null
+        val hasBottomSheet = uiState.selectedStop != null ||
+            uiState.selectedVehicle != null ||
+            uiState.selectedBikeshareStation != null
         Column(
             modifier = Modifier
                 .align(if (hasBottomSheet) Alignment.CenterEnd else Alignment.BottomEnd)
@@ -348,7 +357,7 @@ fun TransitMapScreen(
             }
         }
 
-        // 4. Contextual Bottom Sheet (Stop Detail or Vehicle Detail)
+        // 4. Contextual Bottom Sheet (Stop Detail, Vehicle Detail, or Bikeshare Station)
         AnimatedVisibility(
             visible = hasBottomSheet,
             enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
@@ -356,9 +365,13 @@ fun TransitMapScreen(
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
             AnimatedContent(
-                targetState = uiState.selectedStop to uiState.selectedVehicle,
+                targetState = Triple(
+                    uiState.selectedStop,
+                    uiState.selectedVehicle,
+                    uiState.selectedBikeshareStation,
+                ),
                 label = "map_bottom_sheet_content",
-            ) { (selectedStop, selectedVehicle) ->
+            ) { (selectedStop, selectedVehicle, selectedBikeshare) ->
                 when {
                     selectedStop != null -> StopDetailBottomSheet(
                         detail = selectedStop,
@@ -373,6 +386,10 @@ fun TransitMapScreen(
                         onFilterThisLine = { line ->
                             viewModel.onSelectRouteFilter(line)
                         },
+                        onDismiss = viewModel::onDismissBottomSheet,
+                    )
+                    selectedBikeshare != null -> BikeshareStationBottomSheet(
+                        station = selectedBikeshare,
                         onDismiss = viewModel::onDismissBottomSheet,
                     )
                 }
@@ -435,14 +452,61 @@ fun TransitMapScreen(
 @Composable
 private fun MapFilterChipStrip(
     filter: MapFilterState,
+    hasBikeshareInRegion: Boolean,
+    showBikeshareLayer: Boolean,
     onSelectCategory: (MapFilterCategory) -> Unit,
     onClearRouteFilter: () -> Unit,
+    onToggleBikeshareLayer: () -> Unit,
 ) {
     LazyRow(
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        if (hasBikeshareInRegion) {
+            item(key = "bikeshare_layer_toggle") {
+                val bikeshareTeal = Color(0xFF00695C)
+                FilterChip(
+                    selected = showBikeshareLayer,
+                    onClick = onToggleBikeshareLayer,
+                    label = {
+                        Text(
+                            text = stringResource(R.string.map_filter_bikeshare),
+                            fontWeight = if (showBikeshareLayer) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.PedalBike,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
+                        labelColor = MaterialTheme.colorScheme.onSurface,
+                        iconColor = bikeshareTeal,
+                        selectedContainerColor = bikeshareTeal,
+                        selectedLabelColor = Color.White,
+                        selectedLeadingIconColor = Color.White,
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = showBikeshareLayer,
+                        borderColor = MaterialTheme.colorScheme.outline,
+                        borderWidth = 1.dp,
+                        selectedBorderColor = bikeshareTeal,
+                        selectedBorderWidth = 1.dp,
+                    ),
+                    elevation = FilterChipDefaults.filterChipElevation(
+                        elevation = 3.dp,
+                        pressedElevation = 4.dp,
+                    ),
+                )
+            }
+        }
         if (!filter.routeShortName.isNullOrBlank()) {
             item(key = "active_route_filter") {
                 InputChip(

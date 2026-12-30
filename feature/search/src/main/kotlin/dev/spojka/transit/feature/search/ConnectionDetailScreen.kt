@@ -27,6 +27,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Accessible
+import androidx.compose.material.icons.automirrored.rounded.AltRoute
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -37,6 +39,7 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.StopCircle
@@ -58,8 +61,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -84,6 +89,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.spojka.transit.core.model.CarrierAppLink
+import dev.spojka.transit.core.model.ElevatorOutage
 import dev.spojka.transit.core.model.GtfsTime
 import dev.spojka.transit.core.model.SmsTicketOption
 import dev.spojka.transit.core.routing.Itinerary
@@ -96,7 +103,11 @@ import dev.spojka.transit.core.ui.components.DelayBadge
 import dev.spojka.transit.core.ui.components.LineBadge
 import dev.spojka.transit.core.ui.components.VehicleAttributeRow
 import dev.spojka.transit.core.ui.theme.ContrastUtils
+import kotlinx.coroutines.delay
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.abs
 
@@ -108,10 +119,13 @@ fun ConnectionDetailScreen(
     onBack: () -> Unit,
     onShowOnFullMap: (Itinerary) -> Unit,
     smsTickets: List<SmsTicketOption> = emptyList(),
+    carrierApps: List<CarrierAppLink> = emptyList(),
+    elevatorOutages: List<ElevatorOutage> = emptyList(),
     liveVehicleStops: Map<String, LiveVehicleStopInfo> = emptyMap(),
     shiftingLegIndex: Int? = null,
     legShiftNotice: LegShiftNotice? = null,
     onShiftTransitLeg: (legIndex: Int, direction: Int) -> Unit = { _, _ -> },
+    onFindAlternative: ((Itinerary) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -125,6 +139,32 @@ fun ConnectionDetailScreen(
         SummaryLocale.CS
     } else {
         SummaryLocale.SK
+    }
+    val worstRisk = remember(itinerary) {
+        itinerary.legs.maxOfOrNull { it.transferRisk } ?: TransferRisk.SAFE
+    }
+
+    // Auto-refreshing current time in itinerary timezone (every 15s) for Smart Leave-Now Banner
+    var currentEffectiveNowSec by remember(itinerary, serviceDate) {
+        mutableIntStateOf(computeEffectiveNowSec(serviceDate, itinerary.timezone))
+    }
+    LaunchedEffect(itinerary, serviceDate) {
+        while (true) {
+            currentEffectiveNowSec = computeEffectiveNowSec(serviceDate, itinerary.timezone)
+            delay(15_000L)
+        }
+    }
+    val leaveNowStatus = remember(itinerary, currentEffectiveNowSec, isTrackingThis) {
+        val nearWindow = currentEffectiveNowSec in (itinerary.departureTimeSec - 6 * 3600)..(itinerary.arrivalTimeSec + 3600)
+        if (nearWindow) {
+            LeaveNowCalculator.evaluate(
+                itinerary = itinerary,
+                nowSec = currentEffectiveNowSec,
+                isBoarded = isTrackingThis,
+            )
+        } else {
+            null
+        }
     }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -169,6 +209,86 @@ fun ConnectionDetailScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // Smart "Kedy vyraziť" (Leave-Now) Banner (auto-refreshing every 15s)
+            if (leaveNowStatus != null) {
+                item(key = "leave_now_banner") {
+                    LeaveNowBanner(status = leaveNowStatus)
+                }
+            }
+
+            // At-risk / canceled warning banner with 1-tap "Nájsť alternatívu"
+            if (itinerary.hasCanceledLeg || worstRisk != TransferRisk.SAFE) {
+                item(key = "detail_disruption_banner") {
+                    val isCritical = itinerary.hasCanceledLeg || worstRisk == TransferRisk.MISSED
+                    val bannerBg = if (isCritical) Color(0xFFC62828) else ContrastUtils.warningBannerBackground()
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = bannerBg,
+                        contentColor = Color.White,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.WarningAmber,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Text(
+                                    text = when {
+                                        itinerary.hasCanceledLeg -> stringResource(R.string.results_canceled)
+                                        worstRisk == TransferRisk.MISSED -> stringResource(R.string.results_risk_missed)
+                                        else -> stringResource(R.string.results_risk_tight)
+                                    },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            if (onFindAlternative != null) {
+                                Button(
+                                    onClick = { onFindAlternative(itinerary) },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color.White,
+                                        contentColor = bannerBg,
+                                    ),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.AltRoute,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = stringResource(R.string.action_find_alternative),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Elevator Outages Warning Banner (barrier-free accessibility alert)
+            if (elevatorOutages.isNotEmpty()) {
+                item(key = "detail_elevator_outages") {
+                    ElevatorOutagesBanner(outages = elevatorOutages)
+                }
+            }
+
             // Top Interactive MapLibre Mini-Map
             item(key = "mini_map_preview") {
                 ItineraryMiniMap(
@@ -271,6 +391,7 @@ fun ConnectionDetailScreen(
 
             // Step-by-step legs
             val hasTransfers = itinerary.transitLegs.size > 1
+            val firstTransitIdx = itinerary.legs.indexOfFirst { it is ItineraryLeg.TransitLeg }
             itemsIndexed(itinerary.legs, key = { idx, _ -> "leg_$idx" }) { idx, leg ->
                 when (leg) {
                     is ItineraryLeg.WalkLeg -> WalkLegCard(leg)
@@ -283,6 +404,8 @@ fun ConnectionDetailScreen(
                     is ItineraryLeg.TransitLeg -> {
                         val isDirectSameStopTransfer = idx > 0 &&
                             itinerary.legs[idx - 1] is ItineraryLeg.TransitLeg
+                        val showBoardingCompass = (idx == firstTransitIdx || idx > firstTransitIdx) &&
+                            leg.fromLat > 1.0 && leg.fromLon > 1.0
                         val noticeForThisLeg = legShiftNotice?.takeIf { it.legIndex == idx }
                         TransitLegCard(
                             leg = leg,
@@ -291,6 +414,7 @@ fun ConnectionDetailScreen(
                             isShifting = shiftingLegIndex == idx,
                             showSwipeHint = hasTransfers,
                             showSameStopTransferBanner = isDirectSameStopTransfer && leg.transferMarginSec != null,
+                            showBoardingCompass = showBoardingCompass,
                             shiftNotice = noticeForThisLeg,
                             onShiftEarlier = { onShiftTransitLeg(idx, -1) },
                             onShiftLater = { onShiftTransitLeg(idx, +1) },
@@ -305,16 +429,26 @@ fun ConnectionDetailScreen(
                 }
             }
 
-            // Bottom SMS ticket (when configured on region) + Share + Add to Calendar
-            if (smsTickets.isNotEmpty()) {
+            // Bottom SMS ticket & Official Carrier App CTA (whenever either is configured on region)
+            if (smsTickets.isNotEmpty() || carrierApps.isNotEmpty()) {
                 item(key = "sms_ticket_cta") {
                     FilledTonalButton(
                         onClick = { showSmsSheet = true },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp),
                     ) {
                         Icon(Icons.Rounded.Sms, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.detail_sms_ticket))
+                        Text(
+                            text = stringResource(
+                                if (smsTickets.isNotEmpty() && carrierApps.isEmpty()) {
+                                    R.string.detail_sms_ticket
+                                } else {
+                                    R.string.detail_tickets_and_apps
+                                }
+                            )
+                        )
                     }
                 }
             }
@@ -361,12 +495,152 @@ fun ConnectionDetailScreen(
         }
     }
 
-    if (showSmsSheet && smsTickets.isNotEmpty()) {
+    if (showSmsSheet && (smsTickets.isNotEmpty() || carrierApps.isNotEmpty())) {
         SmsTicketSheet(
             smsTickets = smsTickets,
+            itineraryDurationSec = itinerary.totalDurationSec,
+            carrierApps = carrierApps,
             onDismiss = { showSmsSheet = false },
         )
     }
+}
+
+@Composable
+private fun LeaveNowBanner(status: LeaveNowStatus) {
+    val surface = MaterialTheme.colorScheme.surface
+    val (bgColor, fgColor, icon, text) = when (status) {
+        is LeaveNowStatus.LeaveIn -> {
+            val base = if (status.walkMinutes > 0) {
+                stringResource(R.string.leave_now_in_with_walk, status.minutes, status.walkMinutes)
+            } else {
+                stringResource(R.string.leave_now_in_no_walk, status.minutes)
+            }
+            val full = if (status.delayMinutes > 0) {
+                base + stringResource(R.string.leave_now_in_delayed_suffix, status.delayMinutes)
+            } else {
+                base
+            }
+            LeaveNowBannerSpec(
+                bg = MaterialTheme.colorScheme.primaryContainer,
+                fg = MaterialTheme.colorScheme.onPrimaryContainer,
+                icon = Icons.Rounded.Schedule,
+                text = full,
+            )
+        }
+        is LeaveNowStatus.LeaveNow -> {
+            val msg = if (status.walkMinutes > 0) {
+                stringResource(R.string.leave_now_immediately_with_walk, status.walkMinutes)
+            } else {
+                stringResource(R.string.leave_now_immediately)
+            }
+            LeaveNowBannerSpec(
+                bg = ContrastUtils.warningBannerBackground(),
+                fg = Color.White,
+                icon = Icons.AutoMirrored.Rounded.DirectionsWalk,
+                text = msg,
+            )
+        }
+        LeaveNowStatus.MissedDeparture -> LeaveNowBannerSpec(
+            bg = Color(0xFFC62828),
+            fg = Color.White,
+            icon = Icons.Rounded.WarningAmber,
+            text = stringResource(R.string.leave_now_missed),
+        )
+        LeaveNowStatus.AlreadyBoarded -> LeaveNowBannerSpec(
+            bg = ContrastUtils.liveGreenContainer(surface),
+            fg = ContrastUtils.liveGreenForeground(surface),
+            icon = Icons.Rounded.Navigation,
+            text = stringResource(R.string.leave_now_boarded),
+        )
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        shape = RoundedCornerShape(14.dp),
+        color = bgColor,
+        contentColor = fgColor,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = text,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
+private data class LeaveNowBannerSpec(
+    val bg: Color,
+    val fg: Color,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val text: String,
+)
+
+@Composable
+private fun ElevatorOutagesBanner(outages: List<ElevatorOutage>) {
+    val bgColor = ContrastUtils.warningBannerBackground()
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        shape = RoundedCornerShape(14.dp),
+        color = bgColor,
+        contentColor = Color.White,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.Accessible,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    text = stringResource(R.string.detail_elevator_outage_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            outages.take(4).forEach { outage ->
+                Text(
+                    text = stringResource(
+                        R.string.detail_elevator_outage_item,
+                        outage.stationName,
+                        outage.description,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    }
+}
+
+private fun computeEffectiveNowSec(serviceDate: LocalDate, timezone: String): Int {
+    val zone = runCatching { ZoneId.of(timezone) }.getOrElse { ZoneId.of("Europe/Prague") }
+    val nowZdt = ZonedDateTime.now(zone)
+    val dayDiff = ChronoUnit.DAYS.between(serviceDate, nowZdt.toLocalDate())
+    return nowZdt.toLocalTime().toSecondOfDay() + (dayDiff * 86_400L).toInt()
 }
 
 @Composable
@@ -493,52 +767,66 @@ private fun TransferLegCard(
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(Icons.Rounded.TransferWithinAStation, contentDescription = null, tint = riskColor)
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.detail_transfer_step, waitMin),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = riskColor,
-                )
-                if (navName.isNotBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = if (hasValidCoords) 2.dp else 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(Icons.Rounded.TransferWithinAStation, contentDescription = null, tint = riskColor)
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = navName,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (leg.transferRisk != TransferRisk.SAFE) {
-                    Text(
-                        text = stringResource(
-                            if (leg.transferRisk == TransferRisk.MISSED) R.string.results_risk_missed else R.string.results_risk_tight
-                        ),
-                        style = MaterialTheme.typography.labelMedium,
+                        text = stringResource(R.string.detail_transfer_step, waitMin),
+                        style = MaterialTheme.typography.titleSmall,
                         color = riskColor,
-                        fontWeight = FontWeight.Bold,
                     )
+                    if (navName.isNotBlank()) {
+                        Text(
+                            text = navName,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (leg.transferRisk != TransferRisk.SAFE) {
+                        Text(
+                            text = stringResource(
+                                if (leg.transferRisk == TransferRisk.MISSED) R.string.results_risk_missed else R.string.results_risk_tight
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = riskColor,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+                if (hasValidCoords) {
+                    IconButton(
+                        onClick = { onNavigateToStop(navLat, navLon, navName) },
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Directions,
+                            contentDescription = stringResource(R.string.detail_navigate_stop_cd),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
                 }
             }
             if (hasValidCoords) {
-                IconButton(
-                    onClick = { onNavigateToStop(navLat, navLon, navName) },
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Directions,
-                        contentDescription = stringResource(R.string.detail_navigate_stop_cd),
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
+                PlatformCompassCard(
+                    stopName = navName,
+                    platformCode = null,
+                    targetLat = navLat,
+                    targetLon = navLon,
+                    modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+                )
             }
         }
     }
@@ -552,6 +840,7 @@ private fun TransitLegCard(
     isShifting: Boolean,
     showSwipeHint: Boolean,
     showSameStopTransferBanner: Boolean,
+    showBoardingCompass: Boolean = false,
     shiftNotice: LegShiftNotice?,
     onShiftEarlier: () -> Unit,
     onShiftLater: () -> Unit,
@@ -772,6 +1061,16 @@ private fun TransitLegCard(
                     null
                 },
             )
+
+            // Micro-orientation platform compass for boarding / transfer stop
+            if (showBoardingCompass && leg.fromLat > 1.0 && leg.fromLon > 1.0) {
+                PlatformCompassCard(
+                    stopName = leg.fromStopName,
+                    platformCode = leg.fromPlatformCode,
+                    targetLat = leg.fromLat,
+                    targetLon = leg.fromLon,
+                )
+            }
 
             // Expandable intermediate stops (48dp accessible touch target)
             if (leg.intermediateStops.isNotEmpty()) {

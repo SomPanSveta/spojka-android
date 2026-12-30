@@ -72,6 +72,8 @@ data class SmsTicketOption(
     val titleCs: String,
     val durationMinutes: Int,
     val priceLabel: String,
+    val validityMinutes: Int? = null,
+    val priceNumeric: Double? = null,
 ) {
     fun titleForLocale(languageTag: String): String =
         if (languageTag.startsWith("cs", ignoreCase = true) ||
@@ -82,6 +84,13 @@ data class SmsTicketOption(
             titleSk
         }
 }
+
+@Serializable
+data class CarrierAppLink(
+    val name: String,
+    val packageName: String,
+    val playStoreUrl: String,
+)
 
 @Serializable
 data class AppReleaseInfo(
@@ -105,6 +114,7 @@ data class RegionDefinition(
     val realtimeSource: RealtimeSourceConfig?,
     val smokeTestStop: String,
     val smsTickets: List<SmsTicketOption> = emptyList(),
+    val carrierApps: List<CarrierAppLink> = emptyList(),
 )
 
 @Serializable
@@ -123,6 +133,8 @@ data class RealtimeSourceConfig(
     val gtfsRtVehiclePositionsUrl: String? = null,
     val gtfsRtTripUpdatesUrl: String? = null,
     val gtfsRtAlertsUrl: String? = null,
+    val gbfsDiscoveryUrls: List<String> = emptyList(),
+    val elevatorOutagesUrl: String? = null,
 )
 
 data class InstalledRegionInfo(

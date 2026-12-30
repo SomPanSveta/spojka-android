@@ -216,6 +216,48 @@ data class PinnedRouteEntity(
 }
 
 @Entity(
+    tableName = "commute_watches",
+    indices = [
+        Index(
+            name = "index_commute_watches_region_id",
+            value = ["region_id"],
+        ),
+    ],
+)
+data class CommuteWatchEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "pinned_route_id")
+    val pinnedRouteId: Long,
+    @ColumnInfo(name = "region_id")
+    val regionId: String,
+    @ColumnInfo(name = "label")
+    val label: String,
+    @ColumnInfo(name = "departure_minutes_of_day")
+    val departureMinutesOfDay: Int,
+    @ColumnInfo(name = "days_of_week_mask")
+    val daysOfWeekMask: Int = WEEKDAYS_MASK,
+    @ColumnInfo(name = "lead_minutes")
+    val leadMinutes: Int = 20,
+    @ColumnInfo(name = "delay_threshold_minutes")
+    val delayThresholdMinutes: Int = 4,
+    @ColumnInfo(name = "enabled")
+    val enabled: Boolean = true,
+    @ColumnInfo(name = "last_notified_date_iso")
+    val lastNotifiedDateIso: String? = null,
+) {
+    companion object {
+        const val DAY_MON: Int = 1
+        const val DAY_TUE: Int = 2
+        const val DAY_WED: Int = 4
+        const val DAY_THU: Int = 8
+        const val DAY_FRI: Int = 16
+        const val DAY_SAT: Int = 32
+        const val DAY_SUN: Int = 64
+        const val WEEKDAYS_MASK: Int = DAY_MON or DAY_TUE or DAY_WED or DAY_THU or DAY_FRI
+    }
+}
+
+@Entity(
     tableName = "search_history",
     indices = [Index(value = ["region_id", "searched_at_epoch_ms"])],
 )

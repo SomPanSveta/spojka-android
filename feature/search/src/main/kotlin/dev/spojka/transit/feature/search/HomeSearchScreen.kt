@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Accessible
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
@@ -39,6 +40,8 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Navigation
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
@@ -95,7 +98,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.verticalScroll
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.spojka.transit.core.database.meta.CommuteWatchEntity
+import dev.spojka.transit.core.model.CarrierAppLink
 import dev.spojka.transit.core.model.GtfsTime
 import dev.spojka.transit.core.model.PinnedRoute
 import dev.spojka.transit.core.model.RegionDataStatus
@@ -134,7 +140,8 @@ fun HomeSearchScreen(
     onOpenStopDepartures: (regionId: String, stopId: String) -> Unit = { _, _ -> },
     onOpenRoute: (regionId: String, route: Route) -> Unit = { _, _ -> },
     onShowItineraryOnMap: (regionId: String, itinerary: Itinerary) -> Unit = { _, _ -> },
-    smsTicketsForRegion: (regionId: String) -> List<SmsTicketOption> = { emptyList() },
+    smsTicketsForRegion: (regionId: String) -> List<SmsTicketOption> = { homeViewModel.getSmsTickets(it) },
+    carrierAppsForRegion: (regionId: String) -> List<CarrierAppLink> = { homeViewModel.getCarrierApps(it) },
     modifier: Modifier = Modifier,
 ) {
     val homeState by homeViewModel.uiState.collectAsStateWithLifecycle()
@@ -173,10 +180,13 @@ fun HomeSearchScreen(
                 onBack = resultsViewModel::clearSelectedItinerary,
                 onShowOnFullMap = { onShowItineraryOnMap(activeQuery.regionId, it) },
                 smsTickets = smsTicketsForRegion(activeQuery.regionId),
+                carrierApps = carrierAppsForRegion(activeQuery.regionId),
+                elevatorOutages = resultsState.relevantElevatorOutages,
                 liveVehicleStops = resultsState.liveVehicleStopsByTripId,
                 shiftingLegIndex = resultsState.shiftingLegIndex,
                 legShiftNotice = resultsState.legShiftNotice,
                 onShiftTransitLeg = resultsViewModel::shiftTransitLeg,
+                onFindAlternative = resultsViewModel::findAlternativeFor,
                 modifier = modifier,
             )
         }
@@ -192,6 +202,7 @@ fun HomeSearchScreen(
                 onLoadEarlier = resultsViewModel::loadEarlier,
                 onLoadLater = resultsViewModel::loadLater,
                 onTogglePinRoute = resultsViewModel::togglePinCurrentRoute,
+                onFindAlternative = resultsViewModel::findAlternativeFor,
                 modifier = modifier,
             )
         }
@@ -210,6 +221,7 @@ fun HomeSearchScreen(
                 onSetCustomDateTime = homeViewModel::setCustomDateTime,
                 onQuickPlusMin = homeViewModel::applyQuickTimePlusMinutes,
                 onTomorrowMorning = homeViewModel::applyTomorrowMorning,
+                onToggleWheelchair = homeViewModel::toggleWheelchairOnly,
                 onOpenParameters = { homeViewModel.setShowParametersSheet(true) },
                 onSearchClick = { homeViewModel.launchSearch() },
                 onTriggerShortcut = { homeViewModel.triggerPinnedShortcut(it) },
@@ -220,6 +232,15 @@ fun HomeSearchScreen(
                 },
                 onLaunchPinnedRoute = { homeViewModel.launchPinnedRoute(it) },
                 onUnpinRoute = homeViewModel::unpinRoute,
+                onSaveCommuteWatch = { route, enabled, depMin, daysMask, delayThreshold ->
+                    homeViewModel.saveCommuteWatch(
+                        route = route,
+                        enabled = enabled,
+                        departureMinutesOfDay = depMin,
+                        daysOfWeekMask = daysMask,
+                        delayThresholdMinutes = delayThreshold,
+                    )
+                },
                 onOpenRegions = onOpenRegions,
                 onOpenStopDepartures = onOpenStopDepartures,
                 onOpenRoute = onOpenRoute,
@@ -294,12 +315,14 @@ private fun HomeQuickStartContent(
     onSetCustomDateTime: (SearchTimeMode, LocalDate, Int) -> Unit,
     onQuickPlusMin: (Int) -> Unit,
     onTomorrowMorning: () -> Unit,
+    onToggleWheelchair: () -> Unit,
     onOpenParameters: () -> Unit,
     onSearchClick: () -> Unit,
     onTriggerShortcut: (ShortcutType) -> Unit,
     onEditShortcut: (ShortcutType) -> Unit,
     onLaunchPinnedRoute: (PinnedRoute) -> Unit,
     onUnpinRoute: (PinnedRoute) -> Unit,
+    onSaveCommuteWatch: (PinnedRoute, Boolean, Int, Int, Int) -> Unit,
     onOpenRegions: () -> Unit,
     onOpenStopDepartures: (regionId: String, stopId: String) -> Unit,
     onOpenRoute: (regionId: String, route: Route) -> Unit,
@@ -317,6 +340,7 @@ private fun HomeQuickStartContent(
     var originText by remember { mutableStateOf(state.origin?.displayLabel(myLocationLabel).orEmpty()) }
     var destinationText by remember { mutableStateOf(state.destination?.displayLabel(myLocationLabel).orEmpty()) }
     var timePickerDialogMode by remember { mutableStateOf<SearchTimeMode?>(null) }
+    var editingWatchRoute by remember { mutableStateOf<PinnedRoute?>(null) }
     val today = remember { LocalDate.now() }
     val shortDateFormatter = remember { DateTimeFormatter.ofPattern("d.M.") }
 
@@ -764,6 +788,18 @@ private fun HomeQuickStartContent(
                             onClick = onTomorrowMorning,
                             label = { Text(stringResource(R.string.search_chip_tomorrow_morning)) },
                         )
+                        FilterChip(
+                            selected = state.preferences.wheelchairOnly,
+                            onClick = onToggleWheelchair,
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Accessible,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            },
+                            label = { Text(stringResource(R.string.search_chip_wheelchair)) },
+                        )
                     }
 
                     Row(
@@ -847,9 +883,12 @@ private fun HomeQuickStartContent(
                 state.pinnedRoutes,
                 key = { "pinned_route_${it.id}_${it.originId}_${it.destId}" },
             ) { route ->
+                val watch = state.commuteWatchesByRouteId[route.id]
                 PinnedRouteCard(
                     route = route,
+                    watch = watch,
                     onClick = { onLaunchPinnedRoute(route) },
+                    onConfigureWatch = { editingWatchRoute = route },
                     onRemove = { onUnpinRoute(route) },
                 )
             }
@@ -1043,14 +1082,29 @@ private fun HomeQuickStartContent(
             onDismiss = { timePickerDialogMode = null },
         )
     }
+
+    editingWatchRoute?.let { route ->
+        CommuteWatchDialog(
+            route = route,
+            existingWatch = state.commuteWatchesByRouteId[route.id],
+            onSave = { enabled, departureMinutesOfDay, daysMask, delayThreshold ->
+                onSaveCommuteWatch(route, enabled, departureMinutesOfDay, daysMask, delayThreshold)
+                editingWatchRoute = null
+            },
+            onDismiss = { editingWatchRoute = null },
+        )
+    }
 }
 
 @Composable
 private fun PinnedRouteCard(
     route: PinnedRoute,
+    watch: CommuteWatchEntity? = null,
     onClick: () -> Unit,
+    onConfigureWatch: () -> Unit = {},
     onRemove: () -> Unit,
 ) {
+    val isWatchEnabled = watch?.enabled == true
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -1066,7 +1120,7 @@ private fun PinnedRouteCard(
                 .fillMaxWidth()
                 .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Icon(
                 imageVector = Icons.Rounded.Bookmark,
@@ -1074,13 +1128,53 @@ private fun PinnedRouteCard(
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(18.dp),
             )
-            Text(
-                text = "${route.originLabel} → ${route.destLabel}",
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${route.originLabel} → ${route.destLabel}",
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (watch != null && watch.enabled) {
+                    val daysLabel = if (watch.daysOfWeekMask == CommuteWatchEvaluator.EVERY_DAY_MASK) {
+                        stringResource(R.string.commute_watch_days_daily)
+                    } else {
+                        stringResource(R.string.commute_watch_days_weekdays)
+                    }
+                    Text(
+                        text = stringResource(
+                            R.string.commute_watch_badge_active,
+                            CommuteWatchEvaluator.formatMinutesOfDay(watch.departureMinutesOfDay),
+                            daysLabel,
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (route.id > 0L) {
+                IconButton(
+                    onClick = onConfigureWatch,
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        imageVector = if (isWatchEnabled) {
+                            Icons.Rounded.NotificationsActive
+                        } else {
+                            Icons.Rounded.NotificationsNone
+                        },
+                        contentDescription = stringResource(R.string.commute_watch_cd),
+                        tint = if (isWatchEnabled) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
             IconButton(
                 onClick = onRemove,
                 modifier = Modifier.size(48.dp),
@@ -1094,6 +1188,130 @@ private fun PinnedRouteCard(
             }
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun CommuteWatchDialog(
+    route: PinnedRoute,
+    existingWatch: CommuteWatchEntity?,
+    onSave: (enabled: Boolean, departureMinutesOfDay: Int, daysOfWeekMask: Int, delayThresholdMinutes: Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var enabled by remember(existingWatch) { mutableStateOf(existingWatch?.enabled ?: true) }
+    val defaultDepMin = existingWatch?.departureMinutesOfDay ?: (7 * 60 + 30)
+    val timePickerState = rememberTimePickerState(
+        initialHour = (defaultDepMin / 60).coerceIn(0, 23),
+        initialMinute = (defaultDepMin % 60).coerceIn(0, 59),
+        is24Hour = true,
+    )
+    var daysMask by remember(existingWatch) {
+        mutableStateOf(existingWatch?.daysOfWeekMask ?: CommuteWatchEvaluator.WEEKDAYS_MASK)
+    }
+    var delayThreshold by remember(existingWatch) {
+        mutableStateOf(existingWatch?.delayThresholdMinutes ?: 4)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(stringResource(R.string.commute_watch_dialog_title))
+                Text(
+                    text = "${route.originLabel} → ${route.destLabel}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = stringResource(R.string.commute_watch_enable_label),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = enabled,
+                        onCheckedChange = { enabled = it },
+                    )
+                }
+
+                Text(
+                    text = stringResource(R.string.commute_watch_departure_label),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                TimePicker(state = timePickerState)
+
+                Text(
+                    text = stringResource(R.string.commute_watch_days_label),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    FilterChip(
+                        selected = daysMask == CommuteWatchEvaluator.WEEKDAYS_MASK,
+                        onClick = { daysMask = CommuteWatchEvaluator.WEEKDAYS_MASK },
+                        label = { Text(stringResource(R.string.commute_watch_days_weekdays)) },
+                    )
+                    FilterChip(
+                        selected = daysMask == CommuteWatchEvaluator.EVERY_DAY_MASK,
+                        onClick = { daysMask = CommuteWatchEvaluator.EVERY_DAY_MASK },
+                        label = { Text(stringResource(R.string.commute_watch_days_daily)) },
+                    )
+                }
+
+                Text(
+                    text = stringResource(R.string.commute_watch_threshold_label),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf(4, 8).forEach { threshold ->
+                        FilterChip(
+                            selected = delayThreshold == threshold,
+                            onClick = { delayThreshold = threshold },
+                            label = { Text(stringResource(R.string.commute_watch_threshold_min, threshold)) },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val minutesOfDay = timePickerState.hour * 60 + timePickerState.minute
+                    onSave(enabled, minutesOfDay, daysMask, delayThreshold)
+                },
+            ) {
+                Text(stringResource(R.string.commute_watch_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.datetime_picker_cancel))
+            }
+        },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)

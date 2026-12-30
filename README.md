@@ -37,24 +37,25 @@ Všetkých 10 regiónov sa sťahuje ako kompaktné predbudované offline SQLite 
 - **Priame písanie do `Odkiaľ → Kam`:** Bez modálneho vyskakovacieho okna — okamžité živé návrhy zastávok (FTS4 bez diakritiky vrátane skratiek `hl. n.`, `žel. st.`, `nám.`), adries (OSM Photon / Nominatim s lokálnou cache) a čísel liniek.
 - **Automatická GPS poloha a auto-hľadanie:** Pri štarte sa `Odkiaľ` automaticky predvyplní na `Moja poloha` a po výbere cieľa `Kam` sa okamžite spustí vyhľadávanie bez zbytočného klikania navyše.
 - **Plánovanie času:** Rýchle čipy (`Teraz`, `+15 min`, `+30 min`, `Zajtra ráno`) aj plný Material 3 24-hodinový `TimePicker` a `DatePicker` pre režimy **Odchod o** a **Príchod do**.
-- **Personalizácia domovskej obrazovky:** Pripnuté skratky **Domov / Práca** (1 tap z GPS), **pripnuté trasy (`A → B`)**, živé karty **obľúbených zastávok** s najbližšími odchodmi, **zastávky v okolí** s kompasovým smerom a história vyhľadávaní.
+- **Personalizácia domovskej obrazovky:** Pripnuté skratky **Domov / Práca** (1 tap z GPS), **pripnuté trasy (`A → B`)** s proaktívnym **Dochádzkovým strážcom (Commute Watch)**, 1-tap prepínač **Bezbariérové**, živé karty **obľúbených zastávok** s najbližšími odchodmi, **zastávky v okolí** s kompasovým smerom a história vyhľadávaní.
 - **Ochrana pred nechceným ukončením:** Gesto späť na domovskej obrazovke zobrazí lokalizovaný dialóg na potvrdenie ukončenia aplikácie.
 
 ### 2. Bleskový offline RAPTOR engine a flexibilné prestupy
 - **100 % offline vyhľadávanie spojení:** Lokálny **RAPTOR** a **Reverse-RAPTOR** (`Príchod do`) priamo v Kotline s prednačítaním grafu na pozadí, streamovacím bezalokačným builderom a bezpečným dávkovaním SQLite dotazov pre Android `CursorWindow` (~16–27 ms na teplý dopyt adresa→adresa).
 - **Obojsmerný infinite scroll:** Posúvaním nadol sa plynule načítavajú neskoršie spoje, potiahnutím zhora (`Pull-to-Refresh`) skoršie spoje — s automatickou deduplikáciou, polnočným prechodom (`>= 24:00`) a živými meškaniami.
 - **Nezávislé prepínanie liniek pri prestupoch (Swipe):** V detaile spojenia možno na každom úseku potiahnuť **doľava/doprava** (alebo použiť prístupné ovládacie prvky `‹ Skorší` / `Neskorší ›`) a nezávisle zmeniť konkrétny spoj na skorší či neskorší — aplikácia okamžite prepočíta čas prestupu, riziko prestupu (`SAFE` / `TIGHT` / `MISSED`), tarify, pešie presuny aj live meškania.
-- **Detail cesty a sprievodca:** Interaktívna mini-mapa trasy, rozbaliteľné medziľahlé zastávky, živý banner aktuálnej zastávky vozidla, **pripomienky odchodu** (`5 min` / `10 min` cez `AlarmManager`), 1-tap navigácia k zastávke v externých mapách (`geo:`), **SMS lístky**, zdieľanie textu a export do kalendára.
-- **Aktívne sledovanie cesty (`TripCompanionService`):** Perzistentná notifikácia s Android 15/16 progress barom, živým odpočtom zastávok a haptickým upozornením 1 zastávku pred výstupom alebo prestupom.
+- **Detail cesty a sprievodca:** Živý odpočet **„Kedy vyraziť“** (Leave-Now), 1-tap **„Nájsť alternatívu“** pri meškaní či zrušenom spoji, **mikro-kompas k nástupišťu** (senzorová šípka k zastávke), interaktívna mini-mapa trasy, rozbaliteľné medziľahlé zastávky, živý banner aktuálnej zastávky vozidla, **upozornenia na odstávky výťahov metra (PID)**, **pripomienky odchodu** (`5 min` / `10 min` cez `AlarmManager`), 1-tap navigácia k zastávke v externých mapách (`geo:`), **inteligentný odporúčač SMS lístkov + rýchle spustenie oficiálnej aplikácie dopravcu** (Poseidon, PID Lítačka, IDS BK, Můj vlak, IDOS, Ideme vlakom, Ubian), zdieľanie textu a export do kalendára.
+- **Aktívne sledovanie cesty (`TripCompanionService`) & Wear OS:** Živé GPS sledovanie trasy s perzistentnou notifikáciou, Android 15/16 progress barom, haptickým upozornením 1 zastávku pred výstupom/prestupom a optimalizovanými **Wear OS** kartami (`WearableExtender`) pre Trip Companion, pripomienky aj Dochádzkového strážcu.
 
 ### 3. Tabuľa odchodov a zastávkové cestovné poriadky
-- Vysoko čitateľný zoznam najbližších odchodov s farebnými štítkami liniek, nástupišťami, relatívnym odpočtom, živým meškaním (`Načas`, `+3 min`, `-1 min`), atribútmi spoja (nízkopodlažnosť, klíma, bicykle) a kontextovými bannermi výluk.
+- Vysoko čitateľný zoznam najbližších odchodov s farebnými štítkami liniek, nástupišťami, relatívnym odpočtom, živým meškaním (`Načas`, `+3 min`, `-1 min`), **obsadenosťou vozidla (GTFS-RT Occupancy)**, atribútmi spoja (nízkopodlažnosť, klíma, bicykle) a kontextovými bannermi výluk a **odstávok výťahov (PID)**.
 - Automatické tiché obnovovanie každých 15 sekúnd + `Pull-to-Refresh`, rýchle filtre (linka, smer, nástupište), vertikálna **časová os spoja (Trip Timeline)** s prechodom na mapu a klasické **zastávkové cestovné poriadky**.
 
 ### 4. Interaktívna mapa (MapLibre Native)
 - Vždy svetlé, vysoko čitateľné vektorové podklady **OpenFreeMap Liberty** (60 FPS, bez Google Maps poplatkov).
 - Dynamické zhlukovanie zastávok (clustering) s priblížením na jednotlivé nástupištia a **kliknutím na ľubovoľnú zastávku** (vrátane ikon na mapovom podklade) sa ihneď otvorí Bottom Sheet s najbližšími živými odchodmi (obnovovanie každých 6 s + filtre nástupíšť).
-- Plynulá 60 FPS animácia pohybu vozidiel (`VehicleMotionAnimator`), zobrazenie trasy po kliknutí na vozidlo, filtre druhov dopravy a jasné odlíšenie **Live GPS** vs. **Odhad podľa CP**.
+- Plynulá 60 FPS animácia pohybu vozidiel (`VehicleMotionAnimator`), živá **obsadenosť vozidiel**, zobrazenie trasy po kliknutí na vozidlo, filtre druhov dopravy, **živá GBFS vrstva zdieľaných bicyklov** (Nextbike Brno/Praha/Bratislava, WhiteBikes) s počtom voľných bicyklov a jasné odlíšenie **Live GPS** vs. **Odhad podľa CP**.
+- **5 offline vektorových schém liniek (`Viac → Schémy`):** Interaktívne 100 % offline schémy s pinch-to-zoom a WCAG 2.1 AA legendou — Brno nočné rozjazdy (`N89–N99`), Brno nosné električky (`1–12`), Praha Metro (`A / B / C`), Bratislava električky (`1, 3, 4, 9`) a Trenčín MHD.
 
 ### 5. Widgety, prístupnosť (WCAG 2.1 AA) a jazyky
 - **2 Jetpack Glance widgety:** `Spojka – Najbližšie odchody` (obľúbená zastávka s periodickým aj manuálnym obnovením) a kompaktný 2×1 `Spojka – Domov / Práca`.
@@ -67,20 +68,20 @@ Všetkých 10 regiónov sa sťahuje ako kompaktné predbudované offline SQLite 
 
 Aplikácia využíva Clean Architecture + MVVM/MVI, Koin DI a vzor **Database-per-Region**:
 
-- **`:app`** — Material 3 4-tabová navigácia (`Spojenie`, `Odchody`, `Mapa`, `Viac`), Koin DI, deep-linky widgetov (`spojka://departures/...`, `spojka://route/home|work`), `SpojTheme`, WorkManager startup sync a potvrdenie ukončenia aplikácie.
-- **`:core:model`** — Pure-JVM doménové modely, `GtfsTime` (podpora nočných spojov `>= 24:00:00`), `TextNormalizer` (normalizácia CZ/SK diakritiky + expanzia skratiek), `ServiceCalendarResolver`, `TransitRegionProvider`, `SmsTicketOption`.
+- **`:app`** — Material 3 4-tabová navigácia (`Spojenie`, `Odchody`, `Mapa`, `Viac` vr. `Schémy`), Koin DI, deep-linky widgetov a Dochádzkového strážcu (`spojka://departures/...`, `spojka://route/home|work|pinned/{id}`), `SpojTheme`, WorkManager startup sync a potvrdenie ukončenia aplikácie.
+- **`:core:model`** — Pure-JVM doménové modely, `GtfsTime` (podpora nočných spojov `>= 24:00:00`), `TextNormalizer` (normalizácia CZ/SK diakritiky + expanzia skratiek), `ServiceCalendarResolver`, `TransitRegionProvider`, `SmsTicketOption`, `SmartTariffRecommender`, `CarrierAppLink`, `OccupancyStatus`, `BikeshareStation`, `ElevatorOutage` a `WearNotificationFormatter`.
 - **`:core:database`** — Izolovaná databáza pre každý región:
-  - **Room (`app_meta.db`, v2 s non-destructive `MIGRATION_1_2`):** Obľúbené zastávky, pripnuté trasy `A → B`, skratky Domov/Práca, história, nastavenia a metadáta regiónov.
+  - **Room (`app_meta.db`, v3 s non-destructive `MIGRATION_1_2` a `MIGRATION_2_3`):** Obľúbené zastávky, pripnuté trasy `A → B`, **Dochádzkový strážca (`commute_watches`)**, skratky Domov/Práca, história, nastavenia a metadáta regiónov.
   - **Natívny Android SQLite (`OPEN_READONLY`) pre `region_<id>.db`:** `RegionDatabaseManager` + `RegionDao` nad `schema_version = 1`, `WITHOUT ROWID` a stock Android **FTS4** (`stops_fts`) — nulové konflikty Room hashov a okamžité atómické prepínanie súborov.
 - **`:core:network`** — Ktor + OkHttp `ManifestClient` (HTTP `HEAD` Smart Skip + streamovaný SHA-256), `AddressGeocoder` (OSM Photon + Nominatim fallback + LRU cache) a `AppUpdateChecker` (GitHub Releases SemVer 2.0.0).
 - **`:core:routing`** — Pure-JVM offline **RAPTOR** / Reverse-RAPTOR (`LocalRaptorRoutingEngine`, `RaptorGraphBuilder.StreamingBuilder`), `ItineraryLegShifter` (nezávislé posúvanie úsekov), `RealtimeItineraryOverlay`, `ItineraryTextFormatter` (SK/CS) a `CalendarEventSpec`.
 - **`:core:ui`** — `SpojTheme` (Light / Dark / AMOLED / Dynamic Color), `ContrastUtils` (WCAG 2.1 AA), `TransportModeStyles`, znovupoužiteľné Compose komponenty, SK/CS lokalizácia a `LocaleHelper`.
 - **`:data:gtfs`** — Deklaratívny `RegionRegistry` (10 CZ/SK regiónov), `RegionUpdater` (predbudované `.db.gz` cez `manifest.json` + streamovaný GTFS `.zip` fallback `GtfsZipImporter`), `AtomicFileSwapper` s rollbackom, `RegionRoutingDataProvider`, `RegionExpiryHelper` a 24h Wi-Fi `RegionAutoUpdateWorker`.
-- **`:data:realtime`** — `RealtimeRegistry`, zero-dependency Protobuf dekodér `GtfsRtProtoDecoder`, `GtfsRtRealtimeProvider` (s 10s cache a GPS delay odhadom), `BrnoRealtimeVehicleProvider`, `BrnoServiceAlertProvider` a `SchedulePositionInterpolator`.
-- **`:feature:search`** — Domovský vyhľadávač, inline fuzzy výber, výsledky s obojsmerným infinite scrollom, detail cesty so swipe prestupmi, mini-mapou, SMS lístkami, pripomienkami (`DepartureReminderReceiver`) a `TripCompanionService`.
-- **`:feature:departures`** — Tabuľa odchodov (15s auto-refresh + Pull-to-Refresh), Trip Timeline a klasický prehliadač liniek so zastávkovým CP.
-- **`:feature:map`** — MapLibre Native mapa, clustering, 60 FPS animácia vozidiel, polylines trás a `StopDetailBottomSheet` / `VehicleDetailBottomSheet`.
-- **`:feature:regions`** — Onboarding výber regiónu s GPS detekciou, Správca regiónov (sťahovanie, platnosť, upozornenie 3 dni pred vypršaním, mobilné dáta), Nastavenia a `ApkSelfUpdater`.
+- **`:data:realtime`** — `RealtimeRegistry`, zero-dependency Protobuf dekodér `GtfsRtProtoDecoder` (vr. `occupancy_status`), `GtfsRtRealtimeProvider` (s 10s cache a GPS delay odhadom), `GbfsBikeshareProvider`, `ElevatorOutageProvider`, `BrnoRealtimeVehicleProvider`, `BrnoServiceAlertProvider` a `SchedulePositionInterpolator`.
+- **`:feature:search`** — Domovský vyhľadávač (vr. 1-tap `Bezbariérové`), inline fuzzy výber, výsledky s obojsmerným infinite scrollom a 1-tap „Nájsť alternatívu“, detail cesty so swipe prestupmi, bannerom „Kedy vyraziť“, kompasom k nástupišťu, mini-mapou, inteligentnými SMS lístkami + aplikáciami dopravcov, pripomienkami (`DepartureReminderReceiver`), `CommuteWatchWorker` a GPS-riadeným `TripCompanionService` + Wear OS.
+- **`:feature:departures`** — Tabuľa odchodov (15s auto-refresh + Pull-to-Refresh, obsadenosť, odstávky výťahov PID), Trip Timeline a klasický prehliadač liniek so zastávkovým CP.
+- **`:feature:map`** — MapLibre Native mapa, clustering, 60 FPS animácia vozidiel, živá GBFS vrstva bicyklov, polylines trás a `StopDetailBottomSheet` / `VehicleDetailBottomSheet` / `BikeshareStationBottomSheet`.
+- **`:feature:regions`** — Onboarding výber regiónu s GPS detekciou, 5 offline vektorových schém (`OfflineSchemasScreen`), Správca regiónov (sťahovanie, platnosť, upozornenie 3 dni pred vypršaním, mobilné dáta), Nastavenia a `ApkSelfUpdater`.
 - **`:feature:widget`** — Jetpack Glance widgety `NextDeparturesWidget`, `QuickHomeWidget`, konfiguračná aktivita a 15-minútový `WidgetRefreshWorker`.
 
 ---

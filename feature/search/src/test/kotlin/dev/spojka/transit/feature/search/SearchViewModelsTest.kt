@@ -1,9 +1,11 @@
 package dev.spojka.transit.feature.search
 
 import dev.spojka.transit.core.database.meta.AppSettings
+import dev.spojka.transit.core.database.meta.CommuteWatchEntity
 import dev.spojka.transit.core.database.region.StopGroup
 import dev.spojka.transit.core.model.BoundingBox
 import dev.spojka.transit.core.model.Departure
+import dev.spojka.transit.core.model.ElevatorOutage
 import dev.spojka.transit.core.model.FavoriteStop
 import dev.spojka.transit.core.model.InstalledRegionInfo
 import dev.spojka.transit.core.model.NearbyStop
@@ -96,6 +98,9 @@ class SearchViewModelsTest {
         var adjacentLegHandler: ((ItineraryLeg.TransitLeg, Int) -> ItineraryLeg.TransitLeg?)? = null
         var liveVehicles: List<VehiclePosition> = emptyList()
         var alerts: List<ServiceAlert> = emptyList()
+        var elevatorOutages: List<ElevatorOutage> = emptyList()
+        val commuteWatchesFlow = MutableStateFlow<List<CommuteWatchEntity>>(emptyList())
+        val lastPlannedQueries = mutableListOf<RouteQuery>()
         val preloadedRegions = mutableListOf<Pair<String, LocalDate>>()
         var addressResult: GeocoderResult = GeocoderResult.Success(
             listOf(GeocodedAddress("Náměstí Svobody 1, Brno", lat = 49.1951, lon = 16.6068, source = GeocoderSource.PHOTON))
@@ -198,8 +203,21 @@ class SearchViewModelsTest {
             Result.success(liveVehicles)
 
         override suspend fun loadServiceAlerts(regionId: String) = Result.success(alerts)
-        override suspend fun planRoute(query: RouteQuery): RoutingResult =
-            routeHandler?.invoke(query) ?: routeResult
+        override suspend fun loadElevatorOutages(regionId: String): List<ElevatorOutage> = elevatorOutages
+        override fun observeCommuteWatches(regionId: String): Flow<List<CommuteWatchEntity>> =
+            commuteWatchesFlow.map { list -> list.filter { it.regionId == regionId } }
+        override suspend fun getAllEnabledCommuteWatches(): List<CommuteWatchEntity> =
+            commuteWatchesFlow.value.filter { it.enabled }
+        override suspend fun upsertCommuteWatch(watch: CommuteWatchEntity) {
+            commuteWatchesFlow.value = commuteWatchesFlow.value.filterNot { it.pinnedRouteId == watch.pinnedRouteId } + watch
+        }
+        override suspend fun deleteCommuteWatch(pinnedRouteId: Long) {
+            commuteWatchesFlow.value = commuteWatchesFlow.value.filterNot { it.pinnedRouteId == pinnedRouteId }
+        }
+        override suspend fun planRoute(query: RouteQuery): RoutingResult {
+            lastPlannedQueries.add(query)
+            return routeHandler?.invoke(query) ?: routeResult
+        }
         override suspend fun preloadRoutingGraph(regionId: String, serviceDate: LocalDate) {
             preloadedRegions.add(regionId to serviceDate)
         }
@@ -691,5 +709,170 @@ class SearchViewModelsTest {
         advanceUntilIdle()
         assertEquals("L1_0800", (vm.uiState.value.selectedItinerary!!.legs[0] as ItineraryLeg.TransitLeg).tripId)
         assertEquals(LegShiftNotice(0, "1", LegShiftDirection.EARLIER), vm.uiState.value.legShiftNotice)
+    }
+
+    @Test
+    fun `ConnectionResultsViewModel findAlternativeFor searches after disrupted departure, avoids it, and returns to results`() = runTest {
+        val repo = FakeSearchRepository()
+        // fixedClock is 2026-12-30 10:00:00 Europe/Prague (36_000s)
+        val disrupted = Itinerary(
+            legs = listOf(
+                ItineraryLeg.TransitLeg(
+                    tripId = "T_CANCELED",
+                    routeId = "R1",
+                    routeShortName = "1",
+                    routeType = RouteType.TRAM,
+                    headsign = "Bystrc",
+                    fromStopId = "S1",
+                    fromStopName = "Hlavní nádraží",
+                    toStopId = "S9",
+                    toStopName = "Bystrc",
+                    startTimeSec = 36_300, // 10:05
+                    endTimeSec = 37_500,
+                )
+            ),
+            departureTimeSec = 36_300,
+            arrivalTimeSec = 37_500,
+            totalWalkMeters = 0,
+            transferCount = 0,
+            source = RoutingSource.LOCAL_RAPTOR,
+            serviceDateIso = "2026-12-30",
+            hasCanceledLeg = true,
+        )
+        val alternative = Itinerary(
+            legs = listOf(
+                ItineraryLeg.TransitLeg(
+                    tripId = "T_ALT",
+                    routeId = "R1",
+                    routeShortName = "1",
+                    routeType = RouteType.TRAM,
+                    headsign = "Bystrc",
+                    fromStopId = "S1",
+                    fromStopName = "Hlavní nádraží",
+                    toStopId = "S9",
+                    toStopName = "Bystrc",
+                    startTimeSec = 36_900, // 10:15
+                    endTimeSec = 38_100,
+                )
+            ),
+            departureTimeSec = 36_900,
+            arrivalTimeSec = 38_100,
+            totalWalkMeters = 0,
+            transferCount = 0,
+            source = RoutingSource.LOCAL_RAPTOR,
+            serviceDateIso = "2026-12-30",
+        )
+        repo.routeHandler = { q ->
+            if (q.departureTimeSec >= 36_360) {
+                // Even if router still returns disrupted + alternative, disrupted must be excluded
+                RoutingResult.Success(listOf(disrupted, alternative), RoutingSource.LOCAL_RAPTOR, 4L)
+            } else {
+                RoutingResult.Success(listOf(disrupted), RoutingSource.LOCAL_RAPTOR, 4L)
+            }
+        }
+        repo.elevatorOutages = listOf(
+            ElevatorOutage("el1", "Hlavní nádraží", "Výtah mimo provoz"),
+            ElevatorOutage("el2", "Smíchovské nádraží", "Porucha"),
+        )
+
+        val vm = ConnectionResultsViewModel(repo, clock = fixedClock)
+        vm.search(
+            RouteQuery(
+                regionId = "cz_brno_jmk",
+                origin = RoutePlace.StopPlace("S1", "Hlavní nádraží", 49.190, 16.612),
+                destination = RoutePlace.StopPlace("S9", "Bystrc", 49.220, 16.520),
+                serviceDate = LocalDate.of(2026, 12, 30),
+                departureTimeSec = 36_000,
+            )
+        )
+        advanceUntilIdle()
+        vm.selectItinerary(vm.uiState.value.itineraries.first())
+        advanceUntilIdle()
+
+        // Elevator outage matching stop on itinerary loaded on detail open
+        assertEquals(listOf("el1"), vm.uiState.value.relevantElevatorOutages.map { it.id })
+
+        // Trigger 1-tap findAlternativeFor from detail screen
+        vm.findAlternativeFor(disrupted)
+        advanceUntilIdle()
+
+        // Switches back to results list (selectedItinerary cleared) and starts at max(36_000, 36_300 + 60) = 36_360
+        assertEquals(null, vm.uiState.value.selectedItinerary)
+        assertEquals(36_360, repo.lastPlannedQueries.last().departureTimeSec)
+        assertFalse(repo.lastPlannedQueries.last().isArriveBy)
+        assertEquals(listOf("T_ALT"), vm.uiState.value.itineraries.map { it.transitLegs.first().tripId })
+
+        // When disrupted departure is in the past (09:50 = 35_400), max(nowSec=36_000, 35_460) = 36_000
+        val pastDisrupted = disrupted.copy(departureTimeSec = 35_400)
+        vm.findAlternativeFor(pastDisrupted)
+        advanceUntilIdle()
+        assertEquals(36_000, repo.lastPlannedQueries.last().departureTimeSec)
+    }
+
+    @Test
+    fun `HomeSearchViewModel toggles 1-tap wheelchair chip and saves Commute Watch with schedule sync`() = runTest {
+        val repo = FakeSearchRepository()
+        val syncSignals = mutableListOf<Boolean>()
+        val vm = HomeSearchViewModel(
+            repository = repo,
+            locationProvider = object : UserLocationProvider {
+                override suspend fun getLastKnownLocation(): LocationSnapshot? = null
+            },
+            clock = fixedClock,
+            defaultZoneId = pragueZone,
+            onSyncCommuteWatchSchedule = { syncSignals.add(it) },
+        )
+        advanceUntilIdle()
+
+        // 1-tap wheelchair chip toggles preferences.wheelchairOnly directly
+        assertFalse(vm.uiState.value.preferences.wheelchairOnly)
+        vm.toggleWheelchairOnly()
+        assertTrue(vm.uiState.value.preferences.wheelchairOnly)
+        vm.toggleWheelchairOnly()
+        assertFalse(vm.uiState.value.preferences.wheelchairOnly)
+
+        // Pin a route and save a Commute Watch -> updates state and signals scheduler(true)
+        val pinned = PinnedRoute(
+            id = 7L,
+            regionId = "cz_brno_jmk",
+            originType = PinnedRouteMapper.TYPE_STOP,
+            originId = "S1",
+            originLabel = "Hlavní nádraží",
+            originLat = 49.19,
+            originLon = 16.61,
+            destType = PinnedRouteMapper.TYPE_STOP,
+            destId = "S2",
+            destLabel = "Česká",
+            destLat = 49.197,
+            destLon = 16.605,
+        )
+        repo.pinRoute(pinned)
+        advanceUntilIdle()
+
+        vm.saveCommuteWatch(
+            route = pinned,
+            enabled = true,
+            departureMinutesOfDay = 450,
+            daysOfWeekMask = CommuteWatchEvaluator.WEEKDAYS_MASK,
+            delayThresholdMinutes = 4,
+        )
+        advanceUntilIdle()
+
+        val saved = vm.uiState.value.commuteWatchesByRouteId[7L]
+        assertNotNull(saved)
+        assertTrue(saved!!.enabled)
+        assertEquals(450, saved.departureMinutesOfDay)
+        assertEquals(listOf(true), syncSignals)
+
+        // Disable watch -> signals scheduler(false)
+        vm.saveCommuteWatch(
+            route = pinned,
+            enabled = false,
+            departureMinutesOfDay = 450,
+            daysOfWeekMask = CommuteWatchEvaluator.WEEKDAYS_MASK,
+            delayThresholdMinutes = 8,
+        )
+        advanceUntilIdle()
+        assertEquals(listOf(true, false), syncSignals)
     }
 }

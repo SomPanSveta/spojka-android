@@ -3,6 +3,35 @@ package dev.spojka.transit.core.model
 import kotlinx.serialization.Serializable
 
 @Serializable
+enum class OccupancyStatus {
+    UNKNOWN,
+    EMPTY,
+    MANY_SEATS_AVAILABLE,
+    FEW_SEATS_AVAILABLE,
+    STANDING_ROOM_ONLY,
+    CRUSHED_STANDING_ROOM_ONLY,
+    FULL,
+    NOT_ACCEPTING_PASSENGERS;
+
+    companion object {
+        /**
+         * Maps GTFS-Realtime `VehiclePosition.OccupancyStatus` protobuf varint values (0..6)
+         * to [OccupancyStatus], falling back to [UNKNOWN] for unrecognized/NO_DATA values.
+         */
+        fun fromGtfsRtCode(code: Int): OccupancyStatus = when (code) {
+            0 -> EMPTY
+            1 -> MANY_SEATS_AVAILABLE
+            2 -> FEW_SEATS_AVAILABLE
+            3 -> STANDING_ROOM_ONLY
+            4 -> CRUSHED_STANDING_ROOM_ONLY
+            5 -> FULL
+            6 -> NOT_ACCEPTING_PASSENGERS
+            else -> UNKNOWN
+        }
+    }
+}
+
+@Serializable
 enum class VehiclePositionSource {
     /** Real-time GPS telemetry from transit agency API (e.g. Brno DPMB/IDS JMK). */
     LIVE_GPS,
@@ -32,6 +61,7 @@ data class VehiclePosition(
     val progressFraction: Double? = null,
     val source: VehiclePositionSource,
     val timestampEpochMs: Long,
+    val occupancyStatus: OccupancyStatus = OccupancyStatus.UNKNOWN,
 )
 
 @Serializable
@@ -77,4 +107,25 @@ data class ServiceAlert(
     val lat: Double? = null,
     val lon: Double? = null,
     val url: String? = null,
+)
+
+@Serializable
+data class BikeshareStation(
+    val stationId: String,
+    val providerName: String,
+    val name: String,
+    val lat: Double,
+    val lon: Double,
+    val bikesAvailable: Int,
+    val docksAvailable: Int? = null,
+    val isFreeFloating: Boolean = false,
+)
+
+@Serializable
+data class ElevatorOutage(
+    val id: String,
+    val stationName: String,
+    val description: String,
+    val validFromIso: String? = null,
+    val validToIso: String? = null,
 )

@@ -3,6 +3,7 @@ package dev.spojka.transit.core.database.meta
 import androidx.sqlite.db.SupportSQLiteDatabase
 import dev.spojka.transit.core.model.PinnedRoute
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.lang.reflect.Proxy
@@ -136,6 +137,212 @@ class AppMetaMigrationTest {
         assertEquals(model, entity.toModel())
     }
 
+    @Test
+    fun `v1 to v2 to v3 migration preserves all user tables and creates commute_watches schema with CRUD`() {
+        DriverManager.getConnection("jdbc:sqlite::memory:").use { conn ->
+            createV1Schema(conn)
+            seedV1UserData(conn)
+
+            val proxyDb = createExecSqlProxy(conn)
+
+            // Step 1: v1 -> v2
+            AppMetaDatabase.MIGRATION_1_2.migrate(proxyDb)
+
+            // Seed v2 pinned_routes row before migrating to v3
+            conn.createStatement().use { st ->
+                st.execute(
+                    """
+                    INSERT INTO pinned_routes (
+                        id, region_id, origin_type, origin_id, origin_label, origin_lat, origin_lon,
+                        dest_type, dest_id, dest_label, dest_lat, dest_lon, created_at_epoch_ms
+                    ) VALUES (
+                        10, 'cz_brno_jmk', 'STOP', 'S1', 'Česká', 49.197, 16.606,
+                        'STOP', 'S2', 'Hlavní nádraží', 49.190, 16.612, 1700000500
+                    )
+                    """.trimIndent()
+                )
+            }
+
+            // Step 2: v2 -> v3
+            assertEquals(2, AppMetaDatabase.MIGRATION_2_3.startVersion)
+            assertEquals(3, AppMetaDatabase.MIGRATION_2_3.endVersion)
+            AppMetaDatabase.MIGRATION_2_3.migrate(proxyDb)
+
+            // Verify all existing v1 & v2 tables and rows are preserved intact
+            conn.createStatement().use { st ->
+                st.executeQuery("SELECT COUNT(*) FROM installed_regions").use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals(1, rs.getInt(1))
+                }
+                st.executeQuery("SELECT stop_name FROM favorite_stops WHERE region_id = 'cz_brno_jmk' AND stop_id = 'HL_1'").use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals("Hlavní nádraží", rs.getString(1))
+                }
+                st.executeQuery("SELECT label FROM pinned_shortcuts WHERE shortcut_type = 'HOME'").use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals("Domov", rs.getString(1))
+                }
+                st.executeQuery("SELECT query FROM search_history WHERE region_id = 'cz_brno_jmk'").use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals("Česká", rs.getString(1))
+                }
+                st.executeQuery("SELECT active_region_id FROM user_preferences WHERE id = 1").use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals("cz_brno_jmk", rs.getString(1))
+                }
+                st.executeQuery("SELECT origin_label, dest_label FROM pinned_routes WHERE id = 10").use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals("Česká", rs.getString(1))
+                    assertEquals("Hlavní nádraží", rs.getString(2))
+                }
+            }
+
+            // Verify commute_watches columns, nullability, types, and primary key
+            data class ColumnMeta(val type: String, val notNull: Int, val pk: Int)
+            val columns = mutableMapOf<String, ColumnMeta>()
+            conn.createStatement().use { st ->
+                st.executeQuery("PRAGMA table_info(`commute_watches`)").use { rs ->
+                    while (rs.next()) {
+                        columns[rs.getString("name")] = ColumnMeta(
+                            type = rs.getString("type"),
+                            notNull = rs.getInt("notnull"),
+                            pk = rs.getInt("pk"),
+                        )
+                    }
+                }
+            }
+            assertEquals(
+                mapOf(
+                    "pinned_route_id" to ColumnMeta("INTEGER", 1, 1),
+                    "region_id" to ColumnMeta("TEXT", 1, 0),
+                    "label" to ColumnMeta("TEXT", 1, 0),
+                    "departure_minutes_of_day" to ColumnMeta("INTEGER", 1, 0),
+                    "days_of_week_mask" to ColumnMeta("INTEGER", 1, 0),
+                    "lead_minutes" to ColumnMeta("INTEGER", 1, 0),
+                    "delay_threshold_minutes" to ColumnMeta("INTEGER", 1, 0),
+                    "enabled" to ColumnMeta("INTEGER", 1, 0),
+                    "last_notified_date_iso" to ColumnMeta("TEXT", 0, 0),
+                ),
+                columns,
+            )
+
+            // Verify index on region_id exists
+            val indices = mutableListOf<String>()
+            conn.createStatement().use { st ->
+                st.executeQuery("PRAGMA index_list(`commute_watches`)").use { rs ->
+                    while (rs.next()) {
+                        indices.add(rs.getString("name"))
+                    }
+                }
+            }
+            assertTrue(
+                "Expected index index_commute_watches_region_id, got $indices",
+                "index_commute_watches_region_id" in indices,
+            )
+
+            val indexedCols = mutableListOf<String>()
+            conn.createStatement().use { st ->
+                st.executeQuery("PRAGMA index_info(`index_commute_watches_region_id`)").use { rs ->
+                    while (rs.next()) {
+                        indexedCols.add(rs.getString("name"))
+                    }
+                }
+            }
+            assertEquals(listOf("region_id"), indexedCols)
+
+            // Verify full CRUD lifecycle against migrated schema
+            conn.createStatement().use { st ->
+                // Upsert two watches
+                st.execute(
+                    """
+                    INSERT OR REPLACE INTO commute_watches (
+                        pinned_route_id, region_id, label, departure_minutes_of_day,
+                        days_of_week_mask, lead_minutes, delay_threshold_minutes, enabled, last_notified_date_iso
+                    ) VALUES (
+                        10, 'cz_brno_jmk', 'Ráno do práce', 450, 31, 20, 4, 1, NULL
+                    )
+                    """.trimIndent()
+                )
+                st.execute(
+                    """
+                    INSERT OR REPLACE INTO commute_watches (
+                        pinned_route_id, region_id, label, departure_minutes_of_day,
+                        days_of_week_mask, lead_minutes, delay_threshold_minutes, enabled, last_notified_date_iso
+                    ) VALUES (
+                        20, 'sk_trencin_tsk', 'Víkend vlak', 540, 96, 15, 5, 0, NULL
+                    )
+                    """.trimIndent()
+                )
+
+                // Query getAllEnabled()
+                st.executeQuery("SELECT pinned_route_id, label, last_notified_date_iso FROM commute_watches WHERE enabled = 1").use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals(10L, rs.getLong(1))
+                    assertEquals("Ráno do práce", rs.getString(2))
+                    assertNull(rs.getString(3))
+                    assertTrue(!rs.next())
+                }
+
+                // Query observeByRegion()
+                st.executeQuery("SELECT COUNT(*) FROM commute_watches WHERE region_id = 'cz_brno_jmk'").use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals(1, rs.getInt(1))
+                }
+
+                // updateLastNotified()
+                st.execute("UPDATE commute_watches SET last_notified_date_iso = '2026-12-30' WHERE pinned_route_id = 10")
+                st.executeQuery("SELECT last_notified_date_iso FROM commute_watches WHERE pinned_route_id = 10").use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals("2026-12-30", rs.getString(1))
+                }
+
+                // Upsert replace on same PK
+                st.execute(
+                    """
+                    INSERT OR REPLACE INTO commute_watches (
+                        pinned_route_id, region_id, label, departure_minutes_of_day,
+                        days_of_week_mask, lead_minutes, delay_threshold_minutes, enabled, last_notified_date_iso
+                    ) VALUES (
+                        10, 'cz_brno_jmk', 'Ráno do práce (aktualizované)', 465, 31, 25, 3, 1, '2026-12-30'
+                    )
+                    """.trimIndent()
+                )
+                st.executeQuery("SELECT label, departure_minutes_of_day, lead_minutes FROM commute_watches WHERE pinned_route_id = 10").use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals("Ráno do práce (aktualizované)", rs.getString(1))
+                    assertEquals(465, rs.getInt(2))
+                    assertEquals(25, rs.getInt(3))
+                }
+
+                // deleteByRouteId()
+                st.execute("DELETE FROM commute_watches WHERE pinned_route_id = 10")
+                st.executeQuery("SELECT COUNT(*) FROM commute_watches").use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals(1, rs.getInt(1))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `CommuteWatchEntity has expected default values`() {
+        val watch = CommuteWatchEntity(
+            pinnedRouteId = 7L,
+            regionId = "cz_brno_jmk",
+            label = "Do práce",
+            departureMinutesOfDay = 450,
+        )
+        assertEquals(7L, watch.pinnedRouteId)
+        assertEquals("cz_brno_jmk", watch.regionId)
+        assertEquals("Do práce", watch.label)
+        assertEquals(450, watch.departureMinutesOfDay)
+        assertEquals(31, watch.daysOfWeekMask)
+        assertEquals(20, watch.leadMinutes)
+        assertEquals(4, watch.delayThresholdMinutes)
+        assertTrue(watch.enabled)
+        assertNull(watch.lastNotifiedDateIso)
+    }
+
     private fun createV1Schema(conn: Connection) {
         conn.createStatement().use { st ->
             st.execute(
@@ -163,6 +370,12 @@ class AppMetaMigrationTest {
             )
             st.execute(
                 "INSERT INTO favorite_stops VALUES ('cz_brno_jmk', 'HL_1', 'Hlavní nádraží', 49.190, 16.612, 0, 1700000000)"
+            )
+            st.execute(
+                "INSERT INTO pinned_shortcuts (shortcut_type, label, region_id, stop_id, stop_name, lat, lon) VALUES ('HOME', 'Domov', 'cz_brno_jmk', 'HL_1', 'Hlavní nádraží', 49.190, 16.612)"
+            )
+            st.execute(
+                "INSERT INTO search_history (region_id, query, stop_id, stop_name, searched_at_epoch_ms) VALUES ('cz_brno_jmk', 'Česká', 'CES_1', 'Česká', 1700000100)"
             )
             st.execute(
                 "INSERT INTO user_preferences VALUES (1, 'cz_brno_jmk', 1, 1, 1, 0, 3, 'SYSTEM', 1, 'SYSTEM', 3, 180, 1.35)"

@@ -22,6 +22,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import dev.spojka.transit.core.model.BikeshareStation
 import dev.spojka.transit.core.model.BoundingBox
 import dev.spojka.transit.core.model.Stop
 import dev.spojka.transit.core.model.VehiclePosition
@@ -68,6 +69,10 @@ private object MapLayerIds {
     const val SELECTED_STOP_HALO_LAYER = "spoj-selected-stop-halo"
     const val SELECTED_STOP_DOT_LAYER = "spoj-selected-stop-dot"
 
+    const val BIKESHARE_SOURCE = "spoj-bikeshare-source"
+    const val BIKESHARE_CIRCLE_LAYER = "spoj-bikeshare-circle-layer"
+    const val BIKESHARE_COUNT_LAYER = "spoj-bikeshare-count-layer"
+
     const val VEHICLES_SOURCE = "spoj-vehicles-source"
     const val VEHICLES_BEARING_LAYER = "spoj-vehicles-bearing-layer"
     const val VEHICLES_BADGE_LAYER = "spoj-vehicles-badge-layer"
@@ -97,9 +102,12 @@ fun MapLibreTransitHost(
     highlightedPolylineColorHex: String?,
     cameraTarget: MapCameraTarget?,
     userLocation: GeoPoint?,
+    showBikeshareLayer: Boolean = false,
+    bikeshareStations: List<BikeshareStation> = emptyList(),
     onViewportChanged: (BoundingBox, Double) -> Unit,
     onStopClick: (String) -> Unit,
     onVehicleClick: (String) -> Unit,
+    onBikeshareStationClick: (String) -> Unit = {},
     onMapCoordinateClick: (lat: Double, lon: Double, zoom: Double) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -110,7 +118,9 @@ fun MapLibreTransitHost(
     val latestOnViewportChanged by rememberUpdatedState(onViewportChanged)
     val latestOnStopClick by rememberUpdatedState(onStopClick)
     val latestOnVehicleClick by rememberUpdatedState(onVehicleClick)
+    val latestOnBikeshareStationClick by rememberUpdatedState(onBikeshareStationClick)
     val latestOnMapCoordinateClick by rememberUpdatedState(onMapCoordinateClick)
+    val latestShowBikeshareLayer by rememberUpdatedState(showBikeshareLayer)
 
     val markerRenderer = remember(density) { VehicleMarkerRenderer(density = density.coerceIn(1.5f, 3.5f)) }
     val motionAnimator = remember { VehicleMotionAnimator() }
@@ -254,6 +264,25 @@ fun MapLibreTransitHost(
         source.setGeoJson(fc)
     }
 
+    // Update live GBFS bikeshare stations layer when enabled
+    LaunchedEffect(loadedStyle, showBikeshareLayer, bikeshareStations) {
+        val style = loadedStyle ?: return@LaunchedEffect
+        val source = style.getSourceAs<GeoJsonSource>(MapLayerIds.BIKESHARE_SOURCE) ?: return@LaunchedEffect
+        val visibility = if (showBikeshareLayer) Property.VISIBLE else Property.NONE
+        style.getLayer(MapLayerIds.BIKESHARE_CIRCLE_LAYER)?.setProperties(
+            PropertyFactory.visibility(visibility),
+        )
+        style.getLayer(MapLayerIds.BIKESHARE_COUNT_LAYER)?.setProperties(
+            PropertyFactory.visibility(visibility),
+        )
+        val fc = if (showBikeshareLayer) {
+            MapGeoJsonBuilder.buildBikeshareFeatureCollection(bikeshareStations)
+        } else {
+            FeatureCollection.fromFeatures(emptyList())
+        }
+        source.setGeoJson(fc)
+    }
+
     // Feed new vehicle polls into VehicleMotionAnimator and register any unseen Canvas marker bitmaps
     LaunchedEffect(loadedStyle, vehicles, selectedVehicleId) {
         val style = loadedStyle ?: return@LaunchedEffect
@@ -343,6 +372,28 @@ fun MapLibreTransitHost(
                     if (!hitVehicleId.isNullOrBlank()) {
                         latestOnVehicleClick(hitVehicleId)
                         return@addOnMapClickListener true
+                    }
+
+                    // 2. Live GBFS bikeshare station clicks when bikeshare layer is active
+                    if (latestShowBikeshareLayer) {
+                        val bikeTapRadiusPx = 24f * density
+                        val bikeHitBox = RectF(
+                            screenPt.x - bikeTapRadiusPx,
+                            screenPt.y - bikeTapRadiusPx,
+                            screenPt.x + bikeTapRadiusPx,
+                            screenPt.y + bikeTapRadiusPx,
+                        )
+                        val bikeHits = map.queryRenderedFeatures(
+                            bikeHitBox,
+                            MapLayerIds.BIKESHARE_CIRCLE_LAYER,
+                            MapLayerIds.BIKESHARE_COUNT_LAYER,
+                        )
+                        val hitStationId = bikeHits.firstOrNull()
+                            ?.getStringProperty(MapGeoJsonBuilder.PROP_BIKESHARE_STATION_ID)
+                        if (!hitStationId.isNullOrBlank()) {
+                            latestOnBikeshareStationClick(hitStationId)
+                            return@addOnMapClickListener true
+                        }
                     }
 
                     val stopTapRadiusPx = 28f * density
@@ -560,6 +611,30 @@ private fun installTransitLayers(
             PropertyFactory.circleColor("#1A73E8"),
             PropertyFactory.circleStrokeWidth(3.0f),
             PropertyFactory.circleStrokeColor("#FFFFFF"),
+        )
+    )
+
+    // 3b. Live GBFS Bikeshare stations (teal circles with white stroke + bold bike count)
+    style.addSource(GeoJsonSource(MapLayerIds.BIKESHARE_SOURCE))
+    style.addLayer(
+        CircleLayer(MapLayerIds.BIKESHARE_CIRCLE_LAYER, MapLayerIds.BIKESHARE_SOURCE).withProperties(
+            PropertyFactory.circleRadius(13f),
+            PropertyFactory.circleColor("#00897B"),
+            PropertyFactory.circleStrokeWidth(2.4f),
+            PropertyFactory.circleStrokeColor("#FFFFFF"),
+            PropertyFactory.circleOpacity(0.95f),
+            PropertyFactory.visibility(Property.NONE),
+        )
+    )
+    style.addLayer(
+        SymbolLayer(MapLayerIds.BIKESHARE_COUNT_LAYER, MapLayerIds.BIKESHARE_SOURCE).withProperties(
+            PropertyFactory.textField(Expression.get(MapGeoJsonBuilder.PROP_BIKESHARE_LABEL)),
+            PropertyFactory.textFont(arrayOf("Noto Sans Bold")),
+            PropertyFactory.textSize(11.5f),
+            PropertyFactory.textColor(AndroidColor.WHITE),
+            PropertyFactory.textAllowOverlap(true),
+            PropertyFactory.textIgnorePlacement(true),
+            PropertyFactory.visibility(Property.NONE),
         )
     )
 

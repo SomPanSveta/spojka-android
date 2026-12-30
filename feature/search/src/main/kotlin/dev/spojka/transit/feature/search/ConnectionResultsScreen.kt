@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.AltRoute
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Bookmark
@@ -31,6 +32,8 @@ import androidx.compose.material.icons.rounded.DirectionsTransit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -87,6 +90,7 @@ fun ConnectionResultsScreen(
     onLoadEarlier: () -> Unit = {},
     onLoadLater: () -> Unit = {},
     onTogglePinRoute: () -> Unit = {},
+    onFindAlternative: (Itinerary) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxSize()) {
@@ -279,6 +283,7 @@ fun ConnectionResultsScreen(
                         ItineraryResultCard(
                             itinerary = itinerary,
                             onClick = { onSelectItinerary(itinerary) },
+                            onFindAlternative = { onFindAlternative(itinerary) },
                         )
                     }
 
@@ -329,6 +334,7 @@ fun ConnectionResultsScreen(
 private fun ItineraryResultCard(
     itinerary: Itinerary,
     onClick: () -> Unit,
+    onFindAlternative: () -> Unit = {},
 ) {
     val totalMin = ((itinerary.totalDurationSec + 30) / 60).coerceAtLeast(1)
     val transferText = when (itinerary.transferCount) {
@@ -533,31 +539,62 @@ private fun ItineraryResultCard(
                 }
             }
 
-            // At-risk / missed transfer or canceled banner (WCAG AA >= 5.0:1)
+            // At-risk / missed transfer or canceled banner (WCAG AA >= 5.0:1) with 1-tap alternative CTA
             if (itinerary.hasCanceledLeg || worstRisk != TransferRisk.SAFE) {
                 val isCritical = itinerary.hasCanceledLeg || worstRisk == TransferRisk.MISSED
+                val bannerColor = if (isCritical) Color(0xFFC62828) else ContrastUtils.warningBannerBackground()
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (isCritical) Color(0xFFC62828) else ContrastUtils.warningBannerBackground(),
+                    shape = RoundedCornerShape(10.dp),
+                    color = bannerColor,
                     contentColor = Color.White,
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.Rounded.WarningAmber, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text(
-                            text = when {
-                                itinerary.hasCanceledLeg -> stringResource(R.string.results_canceled)
-                                worstRisk == TransferRisk.MISSED -> stringResource(R.string.results_risk_missed)
-                                else -> stringResource(R.string.results_risk_tight)
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(Icons.Rounded.WarningAmber, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text(
+                                text = when {
+                                    itinerary.hasCanceledLeg -> stringResource(R.string.results_canceled)
+                                    worstRisk == TransferRisk.MISSED -> stringResource(R.string.results_risk_missed)
+                                    else -> stringResource(R.string.results_risk_tight)
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Button(
+                            onClick = onFindAlternative,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color.White,
+                                contentColor = bannerColor,
+                            ),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 40.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.AltRoute,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.action_find_alternative),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
                     }
                 }
             }

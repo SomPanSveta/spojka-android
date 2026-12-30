@@ -1,7 +1,10 @@
 package dev.spojka.transit.feature.map
 
+import dev.spojka.transit.core.model.BikeshareStation
 import dev.spojka.transit.core.model.BoundingBox
 import dev.spojka.transit.core.model.Departure
+import dev.spojka.transit.core.model.ElevatorOutage
+import dev.spojka.transit.core.model.OccupancyStatus
 import dev.spojka.transit.core.model.ServiceAlert
 import dev.spojka.transit.core.model.Stop
 import dev.spojka.transit.core.model.VehiclePosition
@@ -68,6 +71,7 @@ data class SelectedStopDetail(
     val isFavorite: Boolean,
     val departures: List<Departure>,
     val alerts: List<ServiceAlert>,
+    val elevatorOutages: List<ElevatorOutage> = emptyList(),
     val currentTimeSec: Int = 0,
     val isLoading: Boolean = false,
 )
@@ -107,9 +111,33 @@ data class MapUiState(
     val highlightedPolyline: List<GeoPoint> = emptyList(),
     val highlightedPolylineColorHex: String? = null,
     val activeAlerts: List<ServiceAlert> = emptyList(),
+    val showBikeshareLayer: Boolean = false,
+    val bikeshareStations: List<BikeshareStation> = emptyList(),
+    val selectedBikeshareStation: BikeshareStation? = null,
+    val hasBikeshareInRegion: Boolean = false,
+    val elevatorOutages: List<ElevatorOutage> = emptyList(),
     val cameraTarget: MapCameraTarget? = null,
     val lastVehicleUpdateEpochMs: Long? = null,
     val isPollingVehicles: Boolean = false,
     val userLocation: GeoPoint? = null,
     val errorMessage: String? = null,
 )
+
+enum class OccupancyBadgeLevel {
+    NONE,
+    MANY_SEATS,
+    FEW_SEATS,
+    STANDING,
+    FULL,
+}
+
+fun OccupancyStatus.toBadgeLevel(): OccupancyBadgeLevel = when (this) {
+    OccupancyStatus.UNKNOWN -> OccupancyBadgeLevel.NONE
+    OccupancyStatus.EMPTY,
+    OccupancyStatus.MANY_SEATS_AVAILABLE -> OccupancyBadgeLevel.MANY_SEATS
+    OccupancyStatus.FEW_SEATS_AVAILABLE -> OccupancyBadgeLevel.FEW_SEATS
+    OccupancyStatus.STANDING_ROOM_ONLY -> OccupancyBadgeLevel.STANDING
+    OccupancyStatus.CRUSHED_STANDING_ROOM_ONLY,
+    OccupancyStatus.FULL,
+    OccupancyStatus.NOT_ACCEPTING_PASSENGERS -> OccupancyBadgeLevel.FULL
+}

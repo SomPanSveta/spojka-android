@@ -1,5 +1,6 @@
 package dev.spojka.transit.feature.map
 
+import dev.spojka.transit.core.model.BikeshareStation
 import dev.spojka.transit.core.model.Stop
 import dev.spojka.transit.core.model.VehiclePosition
 import org.maplibre.geojson.Feature
@@ -33,6 +34,14 @@ object MapGeoJsonBuilder {
     const val PROP_ICON_ID = "icon_id"
     const val PROP_ARROW_ICON_ID = "arrow_icon_id"
     const val PROP_IS_SELECTED = "is_selected"
+
+    const val PROP_BIKESHARE_STATION_ID = "station_id"
+    const val PROP_BIKESHARE_NAME = "name"
+    const val PROP_BIKESHARE_PROVIDER = "provider_name"
+    const val PROP_BIKESHARE_BIKES_AVAILABLE = "bikes_available"
+    const val PROP_BIKESHARE_DOCKS_AVAILABLE = "docks_available"
+    const val PROP_BIKESHARE_LABEL = "bikes_label"
+    const val PROP_BIKESHARE_IS_FREE_FLOATING = "is_free_floating"
 
     const val ARROW_ICON_LIVE = "spoj_vehicle_arrow_live"
     const val ARROW_ICON_ESTIMATED = "spoj_vehicle_arrow_est"
@@ -115,5 +124,26 @@ object MapGeoJsonBuilder {
         val lngLats = validPoints.map { Point.fromLngLat(it.lon, it.lat) }
         val feature = Feature.fromGeometry(LineString.fromLngLats(lngLats))
         return FeatureCollection.fromFeature(feature)
+    }
+
+    fun buildBikeshareFeatureCollection(
+        stations: List<BikeshareStation>,
+    ): FeatureCollection {
+        val features = ArrayList<Feature>(stations.size)
+        for (station in stations) {
+            if (!isValidCoordinate(station.lat, station.lon)) continue
+            val feature = Feature.fromGeometry(Point.fromLngLat(station.lon, station.lat))
+            feature.addStringProperty(PROP_BIKESHARE_STATION_ID, station.stationId)
+            feature.addStringProperty(PROP_BIKESHARE_NAME, station.name)
+            feature.addStringProperty(PROP_BIKESHARE_PROVIDER, station.providerName)
+            feature.addNumberProperty(PROP_BIKESHARE_BIKES_AVAILABLE, station.bikesAvailable)
+            feature.addStringProperty(PROP_BIKESHARE_LABEL, station.bikesAvailable.toString())
+            station.docksAvailable?.let { docks ->
+                feature.addNumberProperty(PROP_BIKESHARE_DOCKS_AVAILABLE, docks)
+            }
+            feature.addBooleanProperty(PROP_BIKESHARE_IS_FREE_FLOATING, station.isFreeFloating)
+            features.add(feature)
+        }
+        return FeatureCollection.fromFeatures(features)
     }
 }

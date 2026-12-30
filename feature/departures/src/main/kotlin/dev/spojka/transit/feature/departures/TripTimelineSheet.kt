@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -37,13 +39,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.spojka.transit.core.model.Departure
+import dev.spojka.transit.core.model.OccupancyStatus
 import dev.spojka.transit.core.ui.components.DelayBadge
 import dev.spojka.transit.core.ui.components.LineBadge
 import dev.spojka.transit.core.ui.components.SkeletonList
 import dev.spojka.transit.core.ui.components.VehicleSourceBadge
 import dev.spojka.transit.core.ui.theme.TransportModeStyles
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TripTimelineBottomSheet(
     regionId: String,
@@ -99,6 +102,15 @@ fun TripTimelineBottomSheet(
                     )
                 }
                 VehicleSourceBadge(source = state.vehicleSource)
+            }
+
+            if (state.occupancyStatus != OccupancyStatus.UNKNOWN) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    DepartureOccupancyBadge(status = state.occupancyStatus)
+                }
             }
 
             Button(

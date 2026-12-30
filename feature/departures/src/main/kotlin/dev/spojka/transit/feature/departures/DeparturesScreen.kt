@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,12 +24,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DirectionsTransit
+import androidx.compose.material.icons.rounded.Elevator
 import androidx.compose.material.icons.rounded.FormatListBulleted
+import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -52,9 +57,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,12 +72,15 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import dev.spojka.transit.core.database.region.StopGroup
+import dev.spojka.transit.core.model.ElevatorOutage
+import dev.spojka.transit.core.model.OccupancyStatus
 import dev.spojka.transit.core.ui.components.DelayBadge
 import dev.spojka.transit.core.ui.components.EmptyStateCard
 import dev.spojka.transit.core.ui.components.LineBadge
 import dev.spojka.transit.core.ui.components.ServiceAlertBanner
 import dev.spojka.transit.core.ui.components.SkeletonList
 import dev.spojka.transit.core.ui.components.VehicleAttributeRow
+import dev.spojka.transit.core.ui.theme.ContrastUtils
 import kotlinx.coroutines.delay
 
 private const val DEPARTURES_AUTO_REFRESH_INTERVAL_MS = 15_000L
@@ -380,6 +391,13 @@ fun DeparturesBoardContent(
                     }
                 }
 
+                if (state.elevatorOutages.isNotEmpty()) {
+                    item(key = "elevator_outages_banner") {
+                        ElevatorOutageBanner(outages = state.elevatorOutages)
+                        Spacer(Modifier.height(4.dp))
+                    }
+                }
+
                 if (state.filteredDepartures.isEmpty()) {
                     item(key = "empty_departures") {
                         EmptyStateCard(
@@ -461,6 +479,7 @@ private fun DepartureFilterChipRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DepartureRowCard(
     row: DepartureRowUiModel,
@@ -503,9 +522,10 @@ private fun DepartureRowCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (!dep.platformCode.isNullOrBlank()) {
                         Surface(
@@ -524,6 +544,9 @@ private fun DepartureRowCard(
                         delaySeconds = row.delaySeconds,
                         isRealtime = row.isRealtime,
                     )
+                    if (row.occupancyStatus != OccupancyStatus.UNKNOWN) {
+                        DepartureOccupancyBadge(status = row.occupancyStatus)
+                    }
                     VehicleAttributeRow(
                         wheelchairAccessible = row.isLowFloor,
                         hasAirConditioning = row.hasAirConditioning,
@@ -562,4 +585,144 @@ private fun formatCountdownText(minutes: Int): String = when {
     minutes < 1 -> stringResource(R.string.dep_countdown_now)
     minutes < 60 -> stringResource(R.string.dep_countdown_minutes, minutes)
     else -> stringResource(R.string.dep_countdown_hours_min, minutes / 60, minutes % 60)
+}
+
+/**
+ * WCAG 2.1 AA high-contrast occupancy badge rendered when live vehicle telemetry provides
+ * a known passenger load level (hidden for [OccupancyStatus.UNKNOWN]).
+ */
+@Composable
+internal fun DepartureOccupancyBadge(
+    status: OccupancyStatus,
+    modifier: Modifier = Modifier,
+) {
+    val level = DeparturesLogic.classifyOccupancy(status)
+    if (level == DepartureOccupancyLevel.NONE) return
+
+    val isDark = ContrastUtils.isDarkSurface(MaterialTheme.colorScheme.surface)
+    val (bg, fg, labelRes) = when (level) {
+        DepartureOccupancyLevel.MANY_SEATS -> Triple(
+            if (isDark) Color(0xFF1B3A22) else Color(0xFFE6F4EA),
+            if (isDark) Color(0xFFA5D6A7) else Color(0xFF1B5E20),
+            R.string.dep_occupancy_many_seats,
+        )
+        DepartureOccupancyLevel.FEW_SEATS -> Triple(
+            if (isDark) Color(0xFF451A03) else Color(0xFFFEF3C7),
+            if (isDark) Color(0xFFFDE68A) else Color(0xFF92400E),
+            R.string.dep_occupancy_few_seats,
+        )
+        DepartureOccupancyLevel.STANDING -> Triple(
+            if (isDark) Color(0xFF431407) else Color(0xFFFFEDD5),
+            if (isDark) Color(0xFFFDBA74) else Color(0xFF9A3412),
+            R.string.dep_occupancy_standing,
+        )
+        DepartureOccupancyLevel.FULL -> Triple(
+            if (isDark) Color(0xFF450A0A) else Color(0xFFFEE2E2),
+            if (isDark) Color(0xFFFCA5A5) else Color(0xFF991B1B),
+            R.string.dep_occupancy_full,
+        )
+        DepartureOccupancyLevel.NONE -> return
+    }
+
+    Surface(
+        modifier = modifier.semantics(mergeDescendants = true) {},
+        shape = RoundedCornerShape(6.dp),
+        color = bg,
+        contentColor = fg,
+        border = BorderStroke(1.dp, fg.copy(alpha = 0.4f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.People,
+                contentDescription = null,
+                modifier = Modifier.size(13.dp),
+            )
+            Text(
+                text = stringResource(labelRes),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * Contextual accessible warning banner alerting riders to elevator/lift outages at the
+ * currently displayed station (e.g., Prague PID Metro barrier-free status).
+ */
+@Composable
+internal fun ElevatorOutageBanner(
+    outages: List<ElevatorOutage>,
+    modifier: Modifier = Modifier,
+) {
+    if (outages.isEmpty()) return
+    val isDark = ContrastUtils.isDarkSurface(MaterialTheme.colorScheme.surface)
+    val containerColor = if (isDark) Color(0xFF3E2723) else Color(0xFFFFF3E0)
+    val contentColor = if (isDark) Color(0xFFFFCC80) else Color(0xFF8D2E00)
+
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = containerColor,
+            contentColor = contentColor,
+        ),
+        border = BorderStroke(1.dp, contentColor.copy(alpha = 0.45f)),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Elevator,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                )
+                Icon(
+                    imageVector = Icons.Rounded.WarningAmber,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = if (outages.size == 1) {
+                        stringResource(R.string.dep_elevator_outage_title_one)
+                    } else {
+                        stringResource(R.string.dep_elevator_outage_title_many, outages.size)
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            outages.forEachIndexed { index, outage ->
+                if (index > 0) {
+                    HorizontalDivider(color = contentColor.copy(alpha = 0.2f))
+                }
+                Text(
+                    text = outage.description,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                outage.validToIso?.takeIf { it.isNotBlank() }?.let { validTo ->
+                    Text(
+                        text = stringResource(R.string.dep_elevator_outage_valid_until, validTo),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+        }
+    }
 }

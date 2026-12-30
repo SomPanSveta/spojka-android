@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.DirectionsTransit
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -48,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.spojka.transit.core.database.meta.AppSettings
@@ -68,6 +70,7 @@ import dev.spojka.transit.feature.map.GeoPoint
 import dev.spojka.transit.feature.map.MapNavArgs
 import dev.spojka.transit.feature.map.MapViewModel
 import dev.spojka.transit.feature.map.TransitMapScreen
+import dev.spojka.transit.feature.regions.OfflineSchemasScreen
 import dev.spojka.transit.feature.regions.OnboardingRegionPicker
 import dev.spojka.transit.feature.regions.RegionsScreen
 import dev.spojka.transit.feature.regions.RegionsViewModel
@@ -76,6 +79,8 @@ import dev.spojka.transit.feature.search.ConnectionResultsViewModel
 import dev.spojka.transit.feature.search.HomeSearchScreen
 import dev.spojka.transit.feature.search.HomeSearchViewModel
 import dev.spojka.transit.feature.search.PlaceSearchViewModel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 
@@ -88,6 +93,7 @@ enum class SpojRootTab {
 
 enum class MoreSubTab {
     OVERVIEW,
+    SCHEMAS,
     REGIONS,
     SETTINGS,
 }
@@ -103,6 +109,11 @@ sealed interface SpojDeepLink {
 
     data class QuickRoute(
         val shortcutType: ShortcutType,
+        override val requestId: Long = System.nanoTime(),
+    ) : SpojDeepLink
+
+    data class PinnedRoute(
+        val pinnedRouteId: Long,
         override val requestId: Long = System.nanoTime(),
     ) : SpojDeepLink
 }
@@ -141,9 +152,10 @@ fun SpojAppShell(
     val homeState by homeSearchViewModel.uiState.collectAsStateWithLifecycle()
     val languageTag = LocaleHelper.effectiveLanguageTag(AppLanguage.fromStored(settings.appLanguage))
 
-    // Handle incoming Glance Widget deep links:
+    // Handle incoming Glance Widget & Commute Watch deep links:
     //  - spojka://departures/{regionId}/{stopId}
     //  - spojka://route/home & spojka://route/work
+    //  - spojka://route/pinned/{pinnedRouteId}
     LaunchedEffect(deepLinkTarget) {
         when (deepLinkTarget) {
             is SpojDeepLink.Departures -> {
@@ -157,6 +169,17 @@ fun SpojAppShell(
                 onboardingDismissed = true
                 selectedTab = SpojRootTab.SEARCH
                 homeSearchViewModel.triggerPinnedShortcut(deepLinkTarget.shortcutType)
+                onDeepLinkConsumed()
+            }
+            is SpojDeepLink.PinnedRoute -> {
+                onboardingDismissed = true
+                selectedTab = SpojRootTab.SEARCH
+                withTimeoutOrNull(2_000L) {
+                    homeSearchViewModel.uiState.first { state ->
+                        state.pinnedRoutes.any { it.id == deepLinkTarget.pinnedRouteId }
+                    }
+                }
+                homeSearchViewModel.launchPinnedRouteById(deepLinkTarget.pinnedRouteId)
                 onDeepLinkConsumed()
             }
             null -> Unit
@@ -398,19 +421,49 @@ private fun MoreHubScreen(
             Tab(
                 selected = selectedSubTab == MoreSubTab.OVERVIEW,
                 onClick = { onSelectSubTab(MoreSubTab.OVERVIEW) },
-                text = { Text(stringResource(R.string.more_subtab_overview)) },
+                text = {
+                    Text(
+                        text = stringResource(R.string.more_subtab_overview),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 icon = { Icon(Icons.Rounded.WarningAmber, contentDescription = null) },
+            )
+            Tab(
+                selected = selectedSubTab == MoreSubTab.SCHEMAS,
+                onClick = { onSelectSubTab(MoreSubTab.SCHEMAS) },
+                text = {
+                    Text(
+                        text = stringResource(R.string.more_subtab_schemas),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                icon = { Icon(Icons.Rounded.AccountTree, contentDescription = null) },
             )
             Tab(
                 selected = selectedSubTab == MoreSubTab.REGIONS,
                 onClick = { onSelectSubTab(MoreSubTab.REGIONS) },
-                text = { Text(stringResource(R.string.more_subtab_regions)) },
+                text = {
+                    Text(
+                        text = stringResource(R.string.more_subtab_regions),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 icon = { Icon(Icons.Rounded.Public, contentDescription = null) },
             )
             Tab(
                 selected = selectedSubTab == MoreSubTab.SETTINGS,
                 onClick = { onSelectSubTab(MoreSubTab.SETTINGS) },
-                text = { Text(stringResource(R.string.more_subtab_settings)) },
+                text = {
+                    Text(
+                        text = stringResource(R.string.more_subtab_settings),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 icon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
             )
         }
@@ -514,6 +567,11 @@ private fun MoreHubScreen(
                     }
                 }
             }
+
+            MoreSubTab.SCHEMAS -> OfflineSchemasScreen(
+                activeRegionId = overviewState.activeRegionId ?: regionsState.settings.activeRegionId,
+                languageTag = languageTag,
+            )
 
             MoreSubTab.REGIONS -> RegionsScreen(
                 state = regionsState,

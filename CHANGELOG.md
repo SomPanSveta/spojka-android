@@ -5,6 +5,38 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-12-30
+
+### Added
+- **Commute Watch ("Dochádzkový strážca") & Deep-Link Alerts (`:core:database`, `:feature:search`, `:app`):**
+  - Added Room v3 `CommuteWatchEntity` / `CommuteWatchDao` with non-destructive `MIGRATION_2_3` preserving all existing favorites, shortcuts, and pinned routes.
+  - Added 15-minute `CommuteWatchWorker` (`CommuteWatchEvaluator` + `CommuteWatchScheduler`) monitoring enabled pinned `A → B` routes before morning/daily departures for cancellations, at-risk transfers, live delays above threshold (`> 4 min` / `> 8 min`), or active service alerts.
+  - Added `CommuteWatchDialog` (weekday bitmask `Po–Pi` / `Každý deň`, 24h `TimePicker`, threshold selector) on `PinnedRouteCard` and wired `spojka://route/pinned/{pinnedRouteId}` deep-link handling into `MainActivity` & `SpojAppShell` (including 1-tap **"Nájsť alternatívu"** action and `NotificationCompat.WearableExtender` Wear OS notifications).
+- **1-Tap "Nájsť alternatívu" on Disrupted Connections (`ConnectionResultsViewModel`, `ConnectionResultsScreen`, `ConnectionDetailScreen`):**
+  - Added instant high-contrast **"Nájsť alternatívu" / "Najít alternativu"** CTA buttons directly inside canceled / at-risk transfer warning banners, automatically searching forward while excluding the disrupted itinerary.
+- **Smart "Kedy vyraziť" (Leave-Now) Live Countdown (`LeaveNowCalculator`, `ConnectionDetailScreen`):**
+  - Added an auto-refreshing (15s) top banner in Connection Detail showing exact countdown to leave (`Vyrazte o X min`, `Vyrazte teraz!`, `Odchod zmeškaný`, `Ste na palube`) factoring in first-leg walk time and a 2-minute safety buffer.
+- **Live GPS-Driven Trip Companion & Wear OS Notifications (`TripCompanionService`, `DepartureReminderReceiver`, `WearNotificationFormatter`):**
+  - Connected `TripCompanionService` to live permission-checked `LocationManager` GPS updates (`5s` / `15m`) driving real-time stop progress and approaching-alight alerts.
+  - Added `WearDepartureItem` / `WearDeparturesSnapshot` / `WearNotificationFormatter` and `NotificationCompat.WearableExtender` concise 2-line Wear OS companion notifications with quick actions across Trip Companion, Departure Reminders, and Commute Watch.
+- **Smart SMS Tariff Recommender & Official Carrier Apps (`SmartTariffRecommender`, `CarrierAppLink`, `RegionRegistry`, `SmsTicketSheet`):**
+  - Automatically recommends the cheapest valid SMS ticket covering itinerary duration + 5-minute buffer with a highlighted **"Odporúčané pre túto cestu"** badge.
+  - Added official carrier app launcher (`IDS JMK Poseidon`, `PID Lítačka`, `IDS BK`, `Můj vlak`, `IDOS`, `Ideme vlakom`, `Ubian`) across all 10 CZ/SK regions, opening installed apps directly or linking to Google Play.
+- **5 Interactive 100% Offline Vector Transit Schemas (`TransitSchemasCatalog`, `OfflineSchemasScreen`, `SpojAppShell`):**
+  - Added a new **`Schémy` / `Schémata`** sub-tab inside **`Viac` (`More`)** auto-selecting the user's active region with pinch-to-zoom (`1×–3.5×`), pan, double-tap reset, 48dp accessible zoom buttons, and WCAG 2.1 AA legends.
+  - Ships 5 built-in offline vector maps: **Brno Nočné rozjazdy (N89–N99)**, **Brno Nosné električky (1–12)**, **Praha Metro (A / B / C)**, **Bratislava Električky (1, 3, 4, 9)**, and **Trenčín MHD**.
+- **Live GBFS Bikeshare Map Layer (`GbfsBikeshareProvider`, `TransitMapScreen`, `MapLibreHost`, `MapBottomSheets`):**
+  - Integrated verified public GBFS v2.3 live bike feeds (Nextbike Brno, Nextbike Praha, Nextbike & WhiteBikes Bratislava) with a 60s cache.
+  - Added a high-contrast **"Bicykle" / "Kola"** filter chip on the Map rendering teal station pins with live available bike counts and a `BikeshareStationBottomSheet` with bike/dock availability and 1-tap `geo:` navigation.
+- **Micro-Orientation Platform Compass (`PlatformCompassCard`, `CompassGuidanceMath`, `ConnectionDetailScreen`):**
+  - Added a compact toggleable live compass next to boarding and transfer stops using `SensorManager` (`TYPE_ROTATION_VECTOR` with accelerometer+magnetometer fallback) to point directly toward the target platform, with a static cardinal fallback on sensorless devices.
+- **1-Tap "Bezbariérové" (Wheelchair) Quick Chip (`HomeSearchScreen`):**
+  - Added a 1-tap `FilterChip` directly in the Home quick-preset strip to toggle low-floor / wheelchair-accessible routing without opening the parameters sheet.
+- **GTFS-RT Vehicle Occupancy Badges (`OccupancyStatus`, `GtfsRtProtoDecoder`, `:feature:map`, `:feature:departures`):**
+  - Decoded GTFS-RT `VehiclePosition.occupancy_status` (Protobuf field `9`) and displayed WCAG 2.1 AA occupancy badges across Departure Board rows, Trip Timeline, Map Stop sheets, and Vehicle Detail sheets.
+- **PID Metro Elevator Outages (`ElevatorOutageProvider`, `:feature:search`, `:feature:departures`, `:feature:map`):**
+  - Connected `cz_praha_pid` to live unauthenticated DPP barrier-free elevator/platform outage status (5-minute cache) and surfaced station-matched warnings across Connection Detail, Departure Board, and Map Stop sheets.
+
 ## [0.7.3] - 2026-12-30
 
 ### Fixed & Improved

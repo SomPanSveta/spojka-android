@@ -5,11 +5,13 @@ import androidx.lifecycle.viewModelScope
 import dev.spojka.transit.core.database.region.TripTimelineStop
 import dev.spojka.transit.core.model.BoundingBox
 import dev.spojka.transit.core.model.Departure
+import dev.spojka.transit.core.model.OccupancyStatus
 import dev.spojka.transit.core.model.ServiceAlert
 import dev.spojka.transit.core.model.Stop
 import dev.spojka.transit.core.model.VehiclePosition
 import dev.spojka.transit.core.model.VehiclePositionSource
 import dev.spojka.transit.data.gtfs.RegionRegistry
+import dev.spojka.transit.data.realtime.ElevatorOutageProvider
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,6 +51,7 @@ class MapViewModel(
     private var favoritesJob: Job? = null
     private var stopSelectionJob: Job? = null
     private var vehicleSelectionJob: Job? = null
+    private var bikeshareJob: Job? = null
 
     init {
         observeInstalledAndActiveRegions()
@@ -81,9 +84,17 @@ class MapViewModel(
             activeRegionId = regionId,
             activeRegionName = regionName,
             availableRegions = options,
+            hasBikeshareInRegion = regionHasBikeshare(regionId),
             cameraTarget = initialTarget,
         )
     }
+
+    private fun regionHasBikeshare(regionId: String): Boolean =
+        regionRegistry.getById(regionId)
+            ?.definition
+            ?.realtimeSource
+            ?.gbfsDiscoveryUrls
+            ?.isNotEmpty() == true
 
     private fun observeInstalledAndActiveRegions() {
         viewModelScope.launch {
@@ -216,6 +227,10 @@ class MapViewModel(
             if (pollingJob?.isActive == true) return
             pollingJob = viewModelScope.launch {
                 loadAlertsForActiveRegion()
+                loadElevatorOutagesForActiveRegion()
+                if (_uiState.value.showBikeshareLayer && _uiState.value.hasBikeshareInRegion) {
+                    loadBikeshareStationsForActiveRegion()
+                }
                 while (isActive) {
                     pollVehiclesInternal()
                     delay(pollIntervalMs)
@@ -234,6 +249,10 @@ class MapViewModel(
     fun refreshVehiclesOnce() {
         viewModelScope.launch {
             loadAlertsForActiveRegion()
+            loadElevatorOutagesForActiveRegion()
+            if (_uiState.value.showBikeshareLayer && _uiState.value.hasBikeshareInRegion) {
+                loadBikeshareStationsForActiveRegion()
+            }
             pollVehiclesInternal()
         }
     }
@@ -262,6 +281,9 @@ class MapViewModel(
             }
             _uiState.update { state ->
                 state.copy(visibleStops = stops)
+            }
+            if (_uiState.value.showBikeshareLayer && _uiState.value.hasBikeshareInRegion) {
+                loadBikeshareStationsForActiveRegion()
             }
         }
     }
@@ -302,9 +324,14 @@ class MapViewModel(
         val cachedStop = _uiState.value.visibleStops.firstOrNull { it.stopId == stopId }
 
         if (cachedStop != null) {
+            val cachedOutages = ElevatorOutageProvider.forStationName(
+                _uiState.value.elevatorOutages,
+                cachedStop.stopName,
+            )
             _uiState.update { state ->
                 state.copy(
                     selectedVehicle = null,
+                    selectedBikeshareStation = null,
                     highlightedPolyline = externalHighlightPolyline,
                     highlightedPolylineColorHex = null,
                     selectedStop = SelectedStopDetail(
@@ -313,6 +340,7 @@ class MapViewModel(
                         isFavorite = cachedStop.stopId in state.favoriteStopIds,
                         departures = emptyList(),
                         alerts = emptyList(),
+                        elevatorOutages = cachedOutages,
                         isLoading = true,
                     ),
                     cameraTarget = if (focusCamera && MapGeoJsonBuilder.isValidCoordinate(cachedStop.lat, cachedStop.lon)) {
@@ -344,10 +372,27 @@ class MapViewModel(
                 stopIds = allStopIds.toSet(),
                 routeShortNames = stopRoutes,
             )
+            val activeRegionOutages = _uiState.value.elevatorOutages.ifEmpty {
+                val fetched = runCatching { repository.getElevatorOutages(regionId) }
+                    .getOrNull()
+                    ?.getOrDefault(emptyList())
+                    .orEmpty()
+                if (fetched.isNotEmpty()) {
+                    _uiState.update { s ->
+                        if (s.activeRegionId == regionId) s.copy(elevatorOutages = fetched) else s
+                    }
+                }
+                fetched
+            }
+            val matchingElevatorOutages = ElevatorOutageProvider.forStationName(
+                activeRegionOutages,
+                stop.stopName,
+            )
 
             _uiState.update { state ->
                 state.copy(
                     selectedVehicle = null,
+                    selectedBikeshareStation = null,
                     highlightedPolyline = externalHighlightPolyline,
                     highlightedPolylineColorHex = null,
                     selectedStop = SelectedStopDetail(
@@ -356,6 +401,7 @@ class MapViewModel(
                         isFavorite = stop.stopId in state.favoriteStopIds,
                         departures = liveDepartures,
                         alerts = contextualAlerts,
+                        elevatorOutages = matchingElevatorOutages,
                         currentTimeSec = nowSec,
                         isLoading = false,
                     ),
@@ -382,6 +428,7 @@ class MapViewModel(
         _uiState.update { state ->
             state.copy(
                 selectedStop = null,
+                selectedBikeshareStation = null,
                 selectedVehicle = SelectedVehicleDetail(
                     vehicle = vehicle,
                     routePolyline = emptyList(),
@@ -476,6 +523,38 @@ class MapViewModel(
         }
     }
 
+    fun onToggleBikeshareLayer() {
+        val nextEnabled = !_uiState.value.showBikeshareLayer
+        bikeshareJob?.cancel()
+        _uiState.update { state ->
+            state.copy(
+                showBikeshareLayer = nextEnabled,
+                selectedBikeshareStation = if (nextEnabled) state.selectedBikeshareStation else null,
+            )
+        }
+        if (nextEnabled && _uiState.value.hasBikeshareInRegion) {
+            bikeshareJob = viewModelScope.launch {
+                loadBikeshareStationsForActiveRegion()
+            }
+        }
+    }
+
+    fun onBikeshareStationClicked(stationId: String) {
+        val station = _uiState.value.bikeshareStations.firstOrNull { it.stationId == stationId }
+            ?: return
+        stopSelectionJob?.cancel()
+        vehicleSelectionJob?.cancel()
+        _uiState.update { state ->
+            state.copy(
+                selectedStop = null,
+                selectedVehicle = null,
+                selectedBikeshareStation = station,
+                highlightedPolyline = externalHighlightPolyline,
+                highlightedPolylineColorHex = null,
+            )
+        }
+    }
+
     fun onDismissBottomSheet() {
         stopSelectionJob?.cancel()
         vehicleSelectionJob?.cancel()
@@ -483,6 +562,7 @@ class MapViewModel(
             state.copy(
                 selectedStop = null,
                 selectedVehicle = null,
+                selectedBikeshareStation = null,
                 highlightedPolyline = externalHighlightPolyline,
                 highlightedPolylineColorHex = null,
             )
@@ -525,8 +605,10 @@ class MapViewModel(
         val provider = regionRegistry.getById(regionId) ?: return
         val languageTag = Locale.getDefault().language
         val bbox = provider.definition.bbox
+        val hasBikeshare = regionHasBikeshare(regionId)
         externalHighlightPolyline = emptyList()
         currentViewportBbox = bbox
+        bikeshareJob?.cancel()
 
         _uiState.update { state ->
             val installedOption = state.availableRegions.firstOrNull { it.regionId == regionId }
@@ -541,6 +623,10 @@ class MapViewModel(
                 estimatedVehicleCount = 0,
                 selectedStop = null,
                 selectedVehicle = null,
+                selectedBikeshareStation = null,
+                bikeshareStations = emptyList(),
+                hasBikeshareInRegion = hasBikeshare,
+                elevatorOutages = emptyList(),
                 highlightedPolyline = emptyList(),
                 highlightedPolylineColorHex = null,
                 activeAlerts = emptyList(),
@@ -560,6 +646,10 @@ class MapViewModel(
         observeFavoritesForRegion(regionId)
         viewModelScope.launch {
             loadAlertsForActiveRegion()
+            loadElevatorOutagesForActiveRegion()
+            if (_uiState.value.showBikeshareLayer && hasBikeshare) {
+                loadBikeshareStationsForActiveRegion()
+            }
             pollVehiclesInternal()
         }
     }
@@ -568,6 +658,50 @@ class MapViewModel(
         val regionId = _uiState.value.activeRegionId
         val alerts = runCatching { repository.getAlerts(regionId) }.getOrDefault(emptyList())
         _uiState.update { it.copy(activeAlerts = alerts) }
+    }
+
+    private suspend fun loadElevatorOutagesForActiveRegion() {
+        val regionId = _uiState.value.activeRegionId
+        val outages = runCatching { repository.getElevatorOutages(regionId) }
+            .getOrNull()
+            ?.getOrDefault(emptyList())
+            .orEmpty()
+        _uiState.update { state ->
+            if (state.activeRegionId != regionId) return@update state
+            val updatedStop = state.selectedStop?.let { sel ->
+                sel.copy(
+                    elevatorOutages = ElevatorOutageProvider.forStationName(outages, sel.stop.stopName),
+                )
+            }
+            state.copy(
+                elevatorOutages = outages,
+                selectedStop = updatedStop,
+            )
+        }
+    }
+
+    private suspend fun loadBikeshareStationsForActiveRegion() {
+        val regionId = _uiState.value.activeRegionId
+        val stations = runCatching {
+            repository.getBikeshareStations(regionId, currentViewportBbox)
+        }
+            .getOrNull()
+            ?.getOrDefault(emptyList())
+            .orEmpty()
+            .filter { MapGeoJsonBuilder.isValidCoordinate(it.lat, it.lon) }
+
+        _uiState.update { state ->
+            if (state.activeRegionId != regionId || !state.showBikeshareLayer) {
+                return@update state
+            }
+            val updatedSelection = state.selectedBikeshareStation?.let { selected ->
+                stations.firstOrNull { it.stationId == selected.stationId } ?: selected
+            }
+            state.copy(
+                bikeshareStations = stations,
+                selectedBikeshareStation = updatedSelection,
+            )
+        }
     }
 
     private suspend fun pollVehiclesInternal() {
@@ -728,7 +862,8 @@ class MapViewModel(
             vehicles: List<VehiclePosition>,
         ): List<Departure> {
             val liveVehicles = vehicles.filter {
-                it.source == VehiclePositionSource.LIVE_GPS && it.delaySeconds != null
+                it.source == VehiclePositionSource.LIVE_GPS &&
+                    (it.delaySeconds != null || it.occupancyStatus != OccupancyStatus.UNKNOWN)
             }
             if (liveVehicles.isEmpty()) return departures
 
@@ -746,10 +881,14 @@ class MapViewModel(
                     }
                     ?: byRoute[dep.routeShortName.lowercase()]?.firstOrNull()
 
-                if (matched?.delaySeconds != null) {
+                if (matched != null && (matched.delaySeconds != null || matched.occupancyStatus != OccupancyStatus.UNKNOWN)) {
+                    val resolvedOccupancy = matched.occupancyStatus
+                        .takeIf { it != OccupancyStatus.UNKNOWN }
+                        ?: dep.occupancyStatus
                     dep.copy(
-                        delaySeconds = matched.delaySeconds,
-                        isRealtime = true,
+                        delaySeconds = matched.delaySeconds ?: dep.delaySeconds,
+                        isRealtime = (matched.delaySeconds != null) || dep.isRealtime,
+                        occupancyStatus = resolvedOccupancy,
                     )
                 } else {
                     dep

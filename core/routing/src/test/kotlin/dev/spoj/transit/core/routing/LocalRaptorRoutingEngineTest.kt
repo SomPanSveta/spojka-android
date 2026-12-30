@@ -7,6 +7,7 @@ import dev.spoj.transit.core.model.Stop
 import dev.spoj.transit.core.model.StopTime
 import dev.spoj.transit.core.model.Transfer
 import dev.spoj.transit.core.model.Trip
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -719,5 +720,54 @@ class LocalRaptorRoutingEngineTest {
         // FAST strictly dominates SLOW (departs later 08:05 > 08:00 AND arrives earlier 08:22 < 08:35!)
         assertEquals("FAST", itineraries.first().transitLegs.single().tripId)
         assertEquals("08:22", GtfsTime.formatToDisplayTime(itineraries.first().arrivalTimeSec))
+    }
+
+    @Test
+    fun `concurrent preload and planRoute deduplicate graph load and invalidateCache reloads cleanly`() = runTest {
+        val stops = listOf(
+            stop("S1", "Start", 49.1900, 16.6000),
+            stop("S2", "End", 49.2000, 16.6000),
+        )
+        val routes = listOf(Route("R1", shortName = "1", routeType = RouteType.TRAM))
+        val trips = listOf(
+            tripSchedule("T1", "R1", "End", listOf("S1" to "08:00:00", "S2" to "08:10:00")),
+        )
+        val data = RaptorTimetableData("cz_brno_jmk", testDate, "Europe/Prague", stops, routes, trips, emptyList())
+        val loadCount = java.util.concurrent.atomic.AtomicInteger(0)
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+        val countingProvider = object : RoutingDataProvider {
+            override suspend fun isRegionAvailable(regionId: String): Boolean = regionId == "cz_brno_jmk"
+            override suspend fun loadTimetableData(regionId: String, serviceDate: LocalDate): RaptorTimetableData {
+                loadCount.incrementAndGet()
+                gate.await()
+                return data
+            }
+        }
+
+        val engine = LocalRaptorRoutingEngine(countingProvider)
+        val preloadJob = async { engine.preload("cz_brno_jmk", testDate) }
+        val routeJob = async {
+            engine.planRoute(
+                RouteQuery(
+                    regionId = "cz_brno_jmk",
+                    origin = RoutePlace.StopPlace("S1", "Start", 49.1900, 16.6000),
+                    destination = RoutePlace.StopPlace("S2", "End", 49.2000, 16.6000),
+                    serviceDate = testDate,
+                    departureTimeSec = GtfsTime.parseToSeconds("07:55:00"),
+                )
+            )
+        }
+        kotlinx.coroutines.yield()
+        gate.complete(Unit)
+        preloadJob.await()
+        val res = routeJob.await()
+
+        assertTrue(res is RoutingResult.Success)
+        assertEquals("Concurrent preload + planRoute must share one load", 1, loadCount.get())
+
+        engine.invalidateCache("cz_brno_jmk")
+        engine.preload("cz_brno_jmk", testDate)
+        assertEquals("invalidateCache should force a fresh reload", 2, loadCount.get())
     }
 }

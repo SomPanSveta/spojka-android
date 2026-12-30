@@ -11,6 +11,9 @@ import dev.spoj.transit.core.model.Stop
 import dev.spoj.transit.core.model.StopTime
 import dev.spoj.transit.core.model.Transfer
 import dev.spoj.transit.core.model.Trip
+import dev.spoj.transit.core.routing.RaptorGraph
+import dev.spoj.transit.core.routing.RaptorGraphBuilder
+import dev.spoj.transit.core.routing.RaptorPattern
 import dev.spoj.transit.core.routing.RaptorTimetableData
 import dev.spoj.transit.core.routing.RaptorTripSchedule
 import dev.spoj.transit.core.routing.RoutingDataProvider
@@ -19,13 +22,18 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 /**
- * Production SQLite-backed [RoutingDataProvider] that loads a daily [RaptorTimetableData]
- * snapshot from `region_<id>.db` for [dev.spoj.transit.core.routing.LocalRaptorRoutingEngine].
+ * Production SQLite-backed [RoutingDataProvider] that builds daily [RaptorGraph] snapshots
+ * directly from `region_<id>.db` for [dev.spoj.transit.core.routing.LocalRaptorRoutingEngine].
  *
- * Includes:
- * - Today's active services (`timeOffsetSec = 0`, including `>= 24:00:00` night trips),
- * - Yesterday's active night spillover trips (`departure_sec >= 86400`, `timeOffsetSec = -86400`),
- * - Tomorrow's early-morning trips (`departure_sec <= 14400`, `timeOffsetSec = +86400`).
+ * Android-optimized loading strategy:
+ * - Filters `trips` in SQL using `idx_trips_service` (`WHERE service_id IN (...)`).
+ * - Queries extra yesterday/tomorrow spillover services with `EXISTS` predicates so only the
+ *   tiny handful of post-midnight / early-morning spillover trips are loaded.
+ * - Reads `stop_times` in 300-trip chunks (`WHERE trip_id IN (...)`), utilizing the `WITHOUT ROWID`
+ *   primary key `(trip_id, stop_sequence)` so every chunk fits in a single 2 MB Android
+ *   `CursorWindow` (zero quadratic re-scans and zero `ORDER BY` temp B-tree).
+ * - [loadRaptorGraph] streams rows directly into [RaptorGraphBuilder.StreamingBuilder] with
+ *   zero intermediate [StopTime] object allocations.
  */
 class RegionRoutingDataProvider(
     private val regionDatabaseManager: RegionDatabaseManager,
@@ -34,6 +42,196 @@ class RegionRoutingDataProvider(
 
     override suspend fun isRegionAvailable(regionId: String): Boolean =
         regionDatabaseManager.isRegionInstalledOnDisk(regionId)
+
+    override suspend fun loadRaptorGraph(
+        regionId: String,
+        serviceDate: LocalDate,
+        maxIndexedWalkMeters: Int,
+    ): RaptorGraph? = withContext(Dispatchers.IO) {
+        val dbFile = regionDatabaseManager.getRegionDbFile(regionId)
+        if (!dbFile.exists() || dbFile.length() == 0L) {
+            return@withContext null
+        }
+
+        sqlOpener.openReadOnly(dbFile).use { db ->
+            val dao = RegionDao(db)
+            val meta = dao.getFeedMeta()
+            val stops = loadAllStops(db)
+            val routes = dao.getAllRoutes()
+            val transfers = loadAllTransfers(db)
+
+            val builder = RaptorGraphBuilder.StreamingBuilder(
+                regionId = regionId,
+                serviceDate = serviceDate,
+                timezone = meta.timezone,
+                stopsList = stops,
+                routesList = routes,
+                transfers = transfers,
+                maxIndexedWalkMeters = maxIndexedWalkMeters,
+            )
+
+            val todayInt = GtfsDate.toInt(serviceDate)
+            val yesterdayInt = GtfsDate.toInt(serviceDate.minusDays(1))
+            val tomorrowInt = GtfsDate.toInt(serviceDate.plusDays(1))
+
+            val todayServices = dao.getActiveServiceIds(todayInt)
+            val yesterdayServices = dao.getActiveServiceIds(yesterdayInt)
+            val tomorrowServices = dao.getActiveServiceIds(tomorrowInt)
+
+            if (todayServices.isEmpty() && yesterdayServices.isEmpty() && tomorrowServices.isEmpty()) {
+                return@use builder.build()
+            }
+
+            // Load only needed trips:
+            //  1) all todayServices trips (via idx_trips_service),
+            //  2) extra yesterdayServices trips that actually run past 24:00:00,
+            //  3) extra tomorrowServices trips that actually start <= 04:00:00.
+            val tripsById = HashMap<String, CompactTripMeta>(24_000)
+            loadCompactTripsForServices(db, todayServices, extraExistsPredicate = null, target = tripsById)
+
+            val extraYesterday = yesterdayServices - todayServices
+            if (extraYesterday.isNotEmpty()) {
+                loadCompactTripsForServices(
+                    db = db,
+                    serviceIds = extraYesterday,
+                    extraExistsPredicate = "EXISTS (SELECT 1 FROM stop_times st WHERE st.trip_id = t.trip_id AND st.arrival_sec >= ${GtfsTime.SECONDS_PER_DAY})",
+                    target = tripsById,
+                )
+            }
+
+            val extraTomorrow = tomorrowServices - todayServices
+            if (extraTomorrow.isNotEmpty()) {
+                loadCompactTripsForServices(
+                    db = db,
+                    serviceIds = extraTomorrow,
+                    extraExistsPredicate = "EXISTS (SELECT 1 FROM stop_times st WHERE st.trip_id = t.trip_id AND st.departure_sec <= $EARLY_MORNING_CUTOFF_SEC)",
+                    target = tripsById,
+                )
+            }
+
+            if (tripsById.isEmpty()) {
+                return@use builder.build()
+            }
+
+            // Sort trip_ids so each 300-trip chunk scans contiguous WITHOUT ROWID B-tree pages.
+            val tripIdList = ArrayList<String>(tripsById.size)
+            tripIdList.addAll(tripsById.keys)
+            tripIdList.sort()
+
+            var scratchStops = IntArray(64)
+            var scratchArrs = IntArray(64)
+            var scratchDeps = IntArray(64)
+            var scratchFlags = ByteArray(64)
+
+            fun flushTrip(trip: CompactTripMeta?, count: Int) {
+                if (trip == null || count < 2) return
+                val svc = trip.serviceId
+                if (svc in todayServices) {
+                    builder.addTrip(
+                        tripId = trip.tripId,
+                        routeId = trip.routeId,
+                        headsign = trip.headsign,
+                        shapeId = trip.shapeId,
+                        wheelchairAccessible = trip.wheelchairAccessible,
+                        bikesAllowed = trip.bikesAllowed,
+                        stopIndices = scratchStops,
+                        arrivals = scratchArrs,
+                        departures = scratchDeps,
+                        flags = scratchFlags,
+                        count = count,
+                        timeOffsetSec = 0,
+                    )
+                }
+                if (svc in yesterdayServices && scratchArrs[count - 1] >= GtfsTime.SECONDS_PER_DAY) {
+                    builder.addTrip(
+                        tripId = trip.tripId,
+                        routeId = trip.routeId,
+                        headsign = trip.headsign,
+                        shapeId = trip.shapeId,
+                        wheelchairAccessible = trip.wheelchairAccessible,
+                        bikesAllowed = trip.bikesAllowed,
+                        stopIndices = scratchStops,
+                        arrivals = scratchArrs,
+                        departures = scratchDeps,
+                        flags = scratchFlags,
+                        count = count,
+                        timeOffsetSec = -GtfsTime.SECONDS_PER_DAY,
+                    )
+                }
+                if (svc in tomorrowServices && scratchDeps[0] <= EARLY_MORNING_CUTOFF_SEC) {
+                    builder.addTrip(
+                        tripId = trip.tripId,
+                        routeId = trip.routeId,
+                        headsign = trip.headsign,
+                        shapeId = trip.shapeId,
+                        wheelchairAccessible = trip.wheelchairAccessible,
+                        bikesAllowed = trip.bikesAllowed,
+                        stopIndices = scratchStops,
+                        arrivals = scratchArrs,
+                        departures = scratchDeps,
+                        flags = scratchFlags,
+                        count = count,
+                        timeOffsetSec = GtfsTime.SECONDS_PER_DAY,
+                    )
+                }
+            }
+
+            var offset = 0
+            while (offset < tripIdList.size) {
+                val end = minOf(offset + STOP_TIMES_TRIP_CHUNK_SIZE, tripIdList.size)
+                val chunkSize = end - offset
+                val args = Array(chunkSize) { tripIdList[offset + it] }
+                val sql = buildString(96 + chunkSize * 2) {
+                    append(
+                        "SELECT trip_id, stop_id, arrival_sec, departure_sec, pickup_type, drop_off_type " +
+                            "FROM stop_times WHERE trip_id IN ("
+                    )
+                    appendPlaceholders(chunkSize)
+                    append(')')
+                }
+
+                var currentTripId: String? = null
+                var currentTrip: CompactTripMeta? = null
+                var count = 0
+
+                db.rawQuery(sql, args).use { c ->
+                    while (c.moveToNext()) {
+                        val tid = c.getString(0) ?: continue
+                        if (tid != currentTripId) {
+                            flushTrip(currentTrip, count)
+                            currentTripId = tid
+                            currentTrip = tripsById[tid]
+                            count = 0
+                        }
+                        if (currentTrip == null) continue
+                        val stopId = c.getString(1) ?: continue
+                        val sIdx = builder.resolveStopIndex(stopId)
+                        if (sIdx < 0) continue
+
+                        if (count == scratchStops.size) {
+                            val newCap = scratchStops.size * 2
+                            scratchStops = scratchStops.copyOf(newCap)
+                            scratchArrs = scratchArrs.copyOf(newCap)
+                            scratchDeps = scratchDeps.copyOf(newCap)
+                            scratchFlags = scratchFlags.copyOf(newCap)
+                        }
+                        scratchStops[count] = sIdx
+                        scratchArrs[count] = c.getInt(2)
+                        scratchDeps[count] = c.getInt(3)
+                        var f = 0
+                        if (c.getInt(4) == 1) f = f or RaptorPattern.FLAG_NO_PICKUP
+                        if (c.getInt(5) == 1) f = f or RaptorPattern.FLAG_NO_DROPOFF
+                        scratchFlags[count] = f.toByte()
+                        count++
+                    }
+                }
+                flushTrip(currentTrip, count)
+                offset = end
+            }
+
+            builder.build()
+        }
+    }
 
     override suspend fun loadTimetableData(
         regionId: String,
@@ -59,8 +257,7 @@ class RegionRoutingDataProvider(
             val yesterdayServices = dao.getActiveServiceIds(yesterdayInt)
             val tomorrowServices = dao.getActiveServiceIds(tomorrowInt)
 
-            val allServiceIds = todayServices + yesterdayServices + tomorrowServices
-            if (allServiceIds.isEmpty()) {
+            if (todayServices.isEmpty() && yesterdayServices.isEmpty() && tomorrowServices.isEmpty()) {
                 return@use RaptorTimetableData(
                     regionId = regionId,
                     serviceDate = serviceDate,
@@ -72,57 +269,62 @@ class RegionRoutingDataProvider(
                 )
             }
 
-            val tripsByService = loadTripsForServices(db, allServiceIds)
-            val allRelevantTripIds = tripsByService.values.flatten().map { it.tripId }.toSet()
-            val stopTimesByTrip = loadStopTimesForTrips(db, allRelevantTripIds)
+            val tripsById = HashMap<String, Trip>(24_000)
+            loadTripsForServices(db, todayServices, extraExistsPredicate = null, target = tripsById)
 
-            val schedules = ArrayList<RaptorTripSchedule>(allRelevantTripIds.size)
-
-            // 1. Yesterday's night spillover trips (trips containing any stop_time >= 24:00:00)
-            for (serviceId in yesterdayServices) {
-                for (trip in tripsByService[serviceId].orEmpty()) {
-                    val st = stopTimesByTrip[trip.tripId] ?: continue
-                    if (st.size >= 2 && st.last().arrivalSec >= GtfsTime.SECONDS_PER_DAY) {
-                        schedules.add(
-                            RaptorTripSchedule(
-                                trip = trip,
-                                stopTimes = st,
-                                timeOffsetSec = -GtfsTime.SECONDS_PER_DAY,
-                            )
-                        )
-                    }
-                }
+            val extraYesterday = yesterdayServices - todayServices
+            if (extraYesterday.isNotEmpty()) {
+                loadTripsForServices(
+                    db = db,
+                    serviceIds = extraYesterday,
+                    extraExistsPredicate = "EXISTS (SELECT 1 FROM stop_times st WHERE st.trip_id = t.trip_id AND st.arrival_sec >= ${GtfsTime.SECONDS_PER_DAY})",
+                    target = tripsById,
+                )
             }
 
-            // 2. Today's trips
-            for (serviceId in todayServices) {
-                for (trip in tripsByService[serviceId].orEmpty()) {
-                    val st = stopTimesByTrip[trip.tripId] ?: continue
-                    if (st.size >= 2) {
-                        schedules.add(
-                            RaptorTripSchedule(
-                                trip = trip,
-                                stopTimes = st,
-                                timeOffsetSec = 0,
-                            )
-                        )
-                    }
-                }
+            val extraTomorrow = tomorrowServices - todayServices
+            if (extraTomorrow.isNotEmpty()) {
+                loadTripsForServices(
+                    db = db,
+                    serviceIds = extraTomorrow,
+                    extraExistsPredicate = "EXISTS (SELECT 1 FROM stop_times st WHERE st.trip_id = t.trip_id AND st.departure_sec <= $EARLY_MORNING_CUTOFF_SEC)",
+                    target = tripsById,
+                )
             }
 
-            // 3. Tomorrow's early-morning trips (00:00..04:00) for post-midnight transfers
-            for (serviceId in tomorrowServices) {
-                for (trip in tripsByService[serviceId].orEmpty()) {
-                    val st = stopTimesByTrip[trip.tripId] ?: continue
-                    if (st.size >= 2 && st.first().departureSec <= 4 * GtfsTime.SECONDS_PER_HOUR) {
-                        schedules.add(
-                            RaptorTripSchedule(
-                                trip = trip,
-                                stopTimes = st,
-                                timeOffsetSec = GtfsTime.SECONDS_PER_DAY,
-                            )
+            val stopTimesByTrip = loadStopTimesForTrips(db, tripsById.keys)
+            val schedules = ArrayList<RaptorTripSchedule>(tripsById.size)
+
+            for (trip in tripsById.values) {
+                val st = stopTimesByTrip[trip.tripId] ?: continue
+                if (st.size < 2) continue
+                val svc = trip.serviceId
+                if (svc in yesterdayServices && st.last().arrivalSec >= GtfsTime.SECONDS_PER_DAY) {
+                    schedules.add(
+                        RaptorTripSchedule(
+                            trip = trip,
+                            stopTimes = st,
+                            timeOffsetSec = -GtfsTime.SECONDS_PER_DAY,
                         )
-                    }
+                    )
+                }
+                if (svc in todayServices) {
+                    schedules.add(
+                        RaptorTripSchedule(
+                            trip = trip,
+                            stopTimes = st,
+                            timeOffsetSec = 0,
+                        )
+                    )
+                }
+                if (svc in tomorrowServices && st.first().departureSec <= EARLY_MORNING_CUTOFF_SEC) {
+                    schedules.add(
+                        RaptorTripSchedule(
+                            trip = trip,
+                            stopTimes = st,
+                            timeOffsetSec = GtfsTime.SECONDS_PER_DAY,
+                        )
+                    )
                 }
             }
 
@@ -156,6 +358,16 @@ class RegionRoutingDataProvider(
         regionDatabaseManager.withRegionDao(regionId) { dao ->
             dao.getTripStopTimes(tripId)
         }.orEmpty()
+
+    private class CompactTripMeta(
+        val tripId: String,
+        val routeId: String,
+        val serviceId: String,
+        val headsign: String?,
+        val shapeId: String?,
+        val wheelchairAccessible: Boolean,
+        val bikesAllowed: Boolean,
+    )
 
     private fun loadAllStops(db: ReadOnlySqlDatabase): List<Stop> {
         val sql = """
@@ -203,35 +415,96 @@ class RegionRoutingDataProvider(
         }
     }
 
+    private fun loadCompactTripsForServices(
+        db: ReadOnlySqlDatabase,
+        serviceIds: Set<String>,
+        extraExistsPredicate: String?,
+        target: MutableMap<String, CompactTripMeta>,
+    ) {
+        if (serviceIds.isEmpty()) return
+        val list = serviceIds.toList()
+        var offset = 0
+        while (offset < list.size) {
+            val end = minOf(offset + SERVICE_IN_CHUNK_SIZE, list.size)
+            val chunkSize = end - offset
+            val args = Array(chunkSize) { list[offset + it] }
+            val sql = buildString(180 + chunkSize * 2) {
+                append(
+                    "SELECT t.trip_id, t.route_id, t.service_id, t.trip_headsign, " +
+                        "t.shape_id, t.wheelchair_accessible, t.bikes_allowed " +
+                        "FROM trips t WHERE t.service_id IN ("
+                )
+                appendPlaceholders(chunkSize)
+                append(')')
+                if (extraExistsPredicate != null) {
+                    append(" AND ")
+                    append(extraExistsPredicate)
+                }
+            }
+            db.rawQuery(sql, args).use { c ->
+                while (c.moveToNext()) {
+                    val tid = c.getString(0) ?: continue
+                    if (tid in target) continue
+                    target[tid] = CompactTripMeta(
+                        tripId = tid,
+                        routeId = c.getString(1).orEmpty(),
+                        serviceId = c.getString(2).orEmpty(),
+                        headsign = c.getString(3),
+                        shapeId = c.getString(4),
+                        wheelchairAccessible = c.getInt(5) == 1,
+                        bikesAllowed = c.getInt(6) == 1,
+                    )
+                }
+            }
+            offset = end
+        }
+    }
+
     private fun loadTripsForServices(
         db: ReadOnlySqlDatabase,
         serviceIds: Set<String>,
-    ): Map<String, MutableList<Trip>> {
-        val result = HashMap<String, MutableList<Trip>>(serviceIds.size)
-        val sql = """
-            SELECT trip_id, route_id, service_id, trip_headsign, direction_id,
-                   block_id, shape_id, wheelchair_accessible, bikes_allowed
-            FROM trips
-        """.trimIndent()
-        db.rawQuery(sql).use { c ->
-            while (c.moveToNext()) {
-                val serviceId = c.getString(2).orEmpty()
-                if (serviceId !in serviceIds) continue
-                val trip = Trip(
-                    tripId = c.getString(0).orEmpty(),
-                    routeId = c.getString(1).orEmpty(),
-                    serviceId = serviceId,
-                    headsign = c.getString(3),
-                    directionId = c.getInt(4),
-                    blockId = c.getString(5),
-                    shapeId = c.getString(6),
-                    wheelchairAccessible = c.getInt(7),
-                    bikesAllowed = c.getInt(8),
+        extraExistsPredicate: String?,
+        target: MutableMap<String, Trip>,
+    ) {
+        if (serviceIds.isEmpty()) return
+        val list = serviceIds.toList()
+        var offset = 0
+        while (offset < list.size) {
+            val end = minOf(offset + SERVICE_IN_CHUNK_SIZE, list.size)
+            val chunkSize = end - offset
+            val args = Array(chunkSize) { list[offset + it] }
+            val sql = buildString(200 + chunkSize * 2) {
+                append(
+                    "SELECT t.trip_id, t.route_id, t.service_id, t.trip_headsign, t.direction_id, " +
+                        "t.block_id, t.shape_id, t.wheelchair_accessible, t.bikes_allowed " +
+                        "FROM trips t WHERE t.service_id IN ("
                 )
-                result.getOrPut(serviceId) { ArrayList() }.add(trip)
+                appendPlaceholders(chunkSize)
+                append(')')
+                if (extraExistsPredicate != null) {
+                    append(" AND ")
+                    append(extraExistsPredicate)
+                }
             }
+            db.rawQuery(sql, args).use { c ->
+                while (c.moveToNext()) {
+                    val tid = c.getString(0) ?: continue
+                    if (tid in target) continue
+                    target[tid] = Trip(
+                        tripId = tid,
+                        routeId = c.getString(1).orEmpty(),
+                        serviceId = c.getString(2).orEmpty(),
+                        headsign = c.getString(3),
+                        directionId = c.getInt(4),
+                        blockId = c.getString(5),
+                        shapeId = c.getString(6),
+                        wheelchairAccessible = c.getInt(7),
+                        bikesAllowed = c.getInt(8),
+                    )
+                }
+            }
+            offset = end
         }
-        return result
     }
 
     private fun loadStopTimesForTrips(
@@ -240,29 +513,53 @@ class RegionRoutingDataProvider(
     ): Map<String, MutableList<StopTime>> {
         if (tripIds.isEmpty()) return emptyMap()
         val result = HashMap<String, MutableList<StopTime>>(tripIds.size)
-        val sql = """
-            SELECT trip_id, stop_sequence, stop_id, arrival_sec, departure_sec,
-                   pickup_type, drop_off_type, shape_dist_traveled
-            FROM stop_times
-            ORDER BY trip_id, stop_sequence
-        """.trimIndent()
-        db.rawQuery(sql).use { c ->
-            while (c.moveToNext()) {
-                val tripId = c.getString(0).orEmpty()
-                if (tripId !in tripIds) continue
-                val st = StopTime(
-                    tripId = tripId,
-                    stopSequence = c.getInt(1),
-                    stopId = c.getString(2).orEmpty(),
-                    arrivalSec = c.getInt(3),
-                    departureSec = c.getInt(4),
-                    pickupType = c.getInt(5),
-                    dropOffType = c.getInt(6),
-                    shapeDistTraveled = if (c.isNull(7)) null else c.getDouble(7),
+        val tripIdList = ArrayList<String>(tripIds)
+        tripIdList.sort()
+        var offset = 0
+        while (offset < tripIdList.size) {
+            val end = minOf(offset + STOP_TIMES_TRIP_CHUNK_SIZE, tripIdList.size)
+            val chunkSize = end - offset
+            val args = Array(chunkSize) { tripIdList[offset + it] }
+            val sql = buildString(140 + chunkSize * 2) {
+                append(
+                    "SELECT trip_id, stop_sequence, stop_id, arrival_sec, departure_sec, " +
+                        "pickup_type, drop_off_type " +
+                        "FROM stop_times WHERE trip_id IN ("
                 )
-                result.getOrPut(tripId) { ArrayList(16) }.add(st)
+                appendPlaceholders(chunkSize)
+                append(')')
             }
+            db.rawQuery(sql, args).use { c ->
+                while (c.moveToNext()) {
+                    val tripId = c.getString(0).orEmpty()
+                    val st = StopTime(
+                        tripId = tripId,
+                        stopSequence = c.getInt(1),
+                        stopId = c.getString(2).orEmpty(),
+                        arrivalSec = c.getInt(3),
+                        departureSec = c.getInt(4),
+                        pickupType = c.getInt(5),
+                        dropOffType = c.getInt(6),
+                        shapeDistTraveled = null,
+                    )
+                    result.getOrPut(tripId) { ArrayList(16) }.add(st)
+                }
+            }
+            offset = end
         }
         return result
+    }
+
+    private fun StringBuilder.appendPlaceholders(count: Int) {
+        for (i in 0 until count) {
+            if (i > 0) append(',')
+            append('?')
+        }
+    }
+
+    companion object {
+        private const val EARLY_MORNING_CUTOFF_SEC = 4 * GtfsTime.SECONDS_PER_HOUR
+        private const val SERVICE_IN_CHUNK_SIZE = 450
+        private const val STOP_TIMES_TRIP_CHUNK_SIZE = 300
     }
 }

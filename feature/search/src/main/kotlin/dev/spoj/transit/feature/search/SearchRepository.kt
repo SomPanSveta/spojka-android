@@ -119,6 +119,7 @@ interface SearchRepository {
     suspend fun loadRealtimeVehicles(regionId: String, routeShortNames: Set<String>? = null): Result<List<VehiclePosition>>
     suspend fun loadServiceAlerts(regionId: String): Result<List<ServiceAlert>>
     suspend fun planRoute(query: RouteQuery): RoutingResult
+    suspend fun preloadRoutingGraph(regionId: String, serviceDate: LocalDate) {}
 }
 
 class DefaultSearchRepository(
@@ -294,4 +295,8 @@ class DefaultSearchRepository(
 
     override suspend fun planRoute(query: RouteQuery): RoutingResult =
         routingEngine.planRoute(query)
+
+    override suspend fun preloadRoutingGraph(regionId: String, serviceDate: LocalDate) {
+        routingEngine.preload(regionId, serviceDate)
+    }
 }

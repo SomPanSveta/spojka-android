@@ -2,11 +2,14 @@ package dev.spoj.transit
 
 import android.app.Application
 import dev.spoj.transit.core.database.meta.UserPreferencesDao
+import dev.spoj.transit.core.database.region.RegionDatabaseManager
+import dev.spoj.transit.core.routing.RoutingEngine
 import dev.spoj.transit.data.gtfs.RegionAutoUpdateWorker
 import dev.spoj.transit.di.spojModules
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.get
 import org.koin.android.ext.koin.androidContext
@@ -21,6 +24,21 @@ class SpojApplication : Application() {
         startKoin {
             androidContext(this@SpojApplication)
             modules(spojModules)
+        }
+
+        // Invalidate cached offline RAPTOR graphs whenever any region database is atomically swapped
+        appScope.launch {
+            val dbManager = get<RegionDatabaseManager>()
+            val routingEngine = get<RoutingEngine>()
+            var lastTimestamps: Map<String, Long> = emptyMap()
+            dbManager.regionUpdates.collectLatest { updates ->
+                for ((regionId, ts) in updates) {
+                    if (lastTimestamps[regionId] != ts) {
+                        runCatching { routingEngine.invalidateCache(regionId) }
+                    }
+                }
+                lastTimestamps = updates
+            }
         }
 
         // Sync 24h periodic offline GTFS auto-update worker with persisted user preferences

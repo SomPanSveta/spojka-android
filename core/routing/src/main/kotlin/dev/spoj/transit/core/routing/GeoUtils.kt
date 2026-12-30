@@ -39,6 +39,45 @@ object GeoUtils {
     }
 
     /**
+     * Meters per degree of longitude at [latDeg]. Precompute once per query/origin stop to avoid
+     * repeated `cos()` calls inside hot proximity loops.
+     */
+    fun metersPerDegreeLon(latDeg: Double): Double =
+        METERS_PER_DEGREE_LAT * cos(Math.toRadians(latDeg)).coerceAtLeast(0.1)
+
+    /**
+     * Fast equirectangular distance in meters for short urban walks (<= ~5 km, accurate to < 0.5 m
+     * in Central Europe) with zero trigonometric calls when [metersPerDegLon] is precomputed.
+     */
+    fun fastShortDistanceMeters(
+        lat1: Double,
+        lon1: Double,
+        lat2: Double,
+        lon2: Double,
+        metersPerDegLon: Double,
+    ): Double {
+        if (lat1 == lat2 && lon1 == lon2) return 0.0
+        val dy = (lat2 - lat1) * METERS_PER_DEGREE_LAT
+        val dx = (lon2 - lon1) * metersPerDegLon
+        return sqrt(dx * dx + dy * dy)
+    }
+
+    /**
+     * Fast squared equirectangular distance in square meters for cheap radius pre-filtering.
+     */
+    fun fastShortDistanceMetersSq(
+        lat1: Double,
+        lon1: Double,
+        lat2: Double,
+        lon2: Double,
+        metersPerDegLon: Double,
+    ): Double {
+        val dy = (lat2 - lat1) * METERS_PER_DEGREE_LAT
+        val dx = (lon2 - lon1) * metersPerDegLon
+        return dx * dx + dy * dy
+    }
+
+    /**
      * Walking time in whole seconds for [distanceMeters] at [walkSpeedMps].
      * Applies a slight urban detour factor (1.2x straight-line Haversine) when [applyDetourFactor] is true.
      */

@@ -336,6 +336,18 @@ data class RaptorTimetableData(
 interface RoutingEngine {
     val source: RoutingSource
     suspend fun planRoute(query: RouteQuery): RoutingResult
+
+    /**
+     * Optional eager warm-up hook so the UI can preload the region's timetable graph
+     * in the background before the user submits a search.
+     */
+    suspend fun preload(regionId: String, serviceDate: LocalDate) {}
+
+    /**
+     * Invalidates any cached routing state for [regionId] (or all regions if null),
+     * e.g. after an atomic region database swap.
+     */
+    suspend fun invalidateCache(regionId: String? = null) {}
 }
 
 /**
@@ -345,6 +357,16 @@ interface RoutingEngine {
 interface RoutingDataProvider {
     suspend fun isRegionAvailable(regionId: String): Boolean
     suspend fun loadTimetableData(regionId: String, serviceDate: LocalDate): RaptorTimetableData?
+
+    /**
+     * Optional direct fast-path that streams storage directly into a [RaptorGraph] without
+     * allocating intermediate [StopTime] objects. Returning `null` falls back to [loadTimetableData].
+     */
+    suspend fun loadRaptorGraph(
+        regionId: String,
+        serviceDate: LocalDate,
+        maxIndexedWalkMeters: Int,
+    ): RaptorGraph? = null
 
     suspend fun getNearbyStops(
         regionId: String,

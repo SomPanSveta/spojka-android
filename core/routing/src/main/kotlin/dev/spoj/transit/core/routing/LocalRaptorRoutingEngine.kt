@@ -1,16 +1,24 @@
 package dev.spoj.transit.core.routing
 
 import dev.spoj.transit.core.model.Stop
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
+import java.util.Arrays
 import kotlin.math.roundToInt
 
 /**
  * Production offline RAPTOR (Round-Based Public Transit Router) engine in pure Kotlin.
  *
  * Features:
- * - Compact primitive-array [RaptorGraph] cached per `(regionId, serviceDate)`.
+ * - Compact primitive-array [RaptorGraph] cached per `(regionId, serviceDate)` with in-flight deduplication.
+ * - Direct zero-`StopTime`-allocation loading when [RoutingDataProvider.loadRaptorGraph] is supported.
+ * - Offloads graph construction and RAPTOR sweeps to [computeDispatcher] (`Dispatchers.Default`).
+ * - Reusable per-query primitive scratch buffers (zero per-sweep array allocations, zero `copyOf()`).
  * - Round 0 station-group, parent/sibling platform (0–60s), and GPS coordinate walking access.
  * - Multi-round forward RAPTOR with multi-departure window sweep & Pareto-optimal pruning.
  * - Symmetric Reverse-RAPTOR for `isArriveBy = true` (latest-departing itineraries arriving `<= target`).
@@ -22,7 +30,8 @@ import kotlin.math.roundToInt
 class LocalRaptorRoutingEngine(
     private val dataProvider: RoutingDataProvider,
     private val maxCachedGraphs: Int = 4,
-    private val defaultIndexedWalkMeters: Int = 800,
+    private val defaultIndexedWalkMeters: Int = 600,
+    private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : RoutingEngine {
 
     override val source: RoutingSource = RoutingSource.LOCAL_RAPTOR
@@ -32,11 +41,17 @@ class LocalRaptorRoutingEngine(
         val serviceDate: LocalDate,
     )
 
+    private class InFlightLoad(
+        val minWalkMeters: Int,
+        val deferred: CompletableDeferred<RaptorGraph?>,
+    )
+
     private val cacheMutex = Mutex()
     private val graphCache = object : LinkedHashMap<GraphCacheKey, RaptorGraph>(8, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<GraphCacheKey, RaptorGraph>?): Boolean =
             size > maxCachedGraphs
     }
+    private val inFlightLoads = HashMap<GraphCacheKey, InFlightLoad>()
 
     /**
      * Clears cached [RaptorGraph] snapshots (all regions, or only [regionId] when specified).
@@ -52,6 +67,14 @@ class LocalRaptorRoutingEngine(
                 }
             }
         }
+    }
+
+    override suspend fun invalidateCache(regionId: String?) {
+        clearCache(regionId)
+    }
+
+    override suspend fun preload(regionId: String, serviceDate: LocalDate) {
+        preloadGraph(regionId, serviceDate)
     }
 
     /**
@@ -77,59 +100,61 @@ class LocalRaptorRoutingEngine(
                 minWalkMeters = maxOf(defaultIndexedWalkMeters, prefs.maxWalkDistanceMeters),
             ) ?: return RoutingResult.RegionNotInstalled(query.regionId)
 
-            if (graph.stopCount == 0 || graph.patternCount == 0) {
-                return RoutingResult.NoRouteFound(
-                    reason = "No active transit timetable data for ${query.serviceDate}",
-                    source = source,
-                )
-            }
+            withContext(computeDispatcher) {
+                if (graph.stopCount == 0 || graph.patternCount == 0) {
+                    return@withContext RoutingResult.NoRouteFound(
+                        reason = "No active transit timetable data for ${query.serviceDate}",
+                        source = source,
+                    )
+                }
 
-            val originStops = resolvePlaceStops(graph, query.origin, prefs, isOrigin = true)
-            if (originStops.isEmpty()) {
-                return RoutingResult.NoRouteFound(
-                    reason = "No reachable origin stops found",
-                    source = source,
-                )
-            }
+                val originStops = resolvePlaceStops(graph, query.origin, prefs, isOrigin = true)
+                if (originStops.isEmpty()) {
+                    return@withContext RoutingResult.NoRouteFound(
+                        reason = "No reachable origin stops found",
+                        source = source,
+                    )
+                }
 
-            val destStops = resolvePlaceStops(graph, query.destination, prefs, isOrigin = false)
-            if (destStops.isEmpty()) {
-                return RoutingResult.NoRouteFound(
-                    reason = "No reachable destination stops found",
-                    source = source,
-                )
-            }
+                val destStops = resolvePlaceStops(graph, query.destination, prefs, isOrigin = false)
+                if (destStops.isEmpty()) {
+                    return@withContext RoutingResult.NoRouteFound(
+                        reason = "No reachable destination stops found",
+                        source = source,
+                    )
+                }
 
-            // Reject trivial identical-stop query only if there's no transit needed.
-            val directOverlap = originStops.any { o ->
-                o.walkMeters == 0 && destStops.any { d -> d.walkMeters == 0 && d.stopIdx == o.stopIdx }
-            }
-            if (directOverlap) {
-                return RoutingResult.NoRouteFound(
-                    reason = "Origin and destination are the same stop",
-                    source = source,
-                )
-            }
+                // Reject trivial identical-stop query only if there's no transit needed.
+                val directOverlap = originStops.any { o ->
+                    o.walkMeters == 0 && destStops.any { d -> d.walkMeters == 0 && d.stopIdx == o.stopIdx }
+                }
+                if (directOverlap) {
+                    return@withContext RoutingResult.NoRouteFound(
+                        reason = "Origin and destination are the same stop",
+                        source = source,
+                    )
+                }
 
-            val maxResults = query.maxItineraries.coerceIn(1, 20)
-            val itineraries = if (query.isArriveBy) {
-                planArriveBy(graph, query, prefs, originStops, destStops, maxResults)
-            } else {
-                planDepartAt(graph, query, prefs, originStops, destStops, maxResults)
-            }
+                val maxResults = query.maxItineraries.coerceIn(1, 20)
+                val itineraries = if (query.isArriveBy) {
+                    planArriveBy(graph, query, prefs, originStops, destStops, maxResults)
+                } else {
+                    planDepartAt(graph, query, prefs, originStops, destStops, maxResults)
+                }
 
-            val elapsedMs = ((System.nanoTime() - startNanos) / 1_000_000L).coerceAtLeast(0L)
-            if (itineraries.isEmpty()) {
-                RoutingResult.NoRouteFound(
-                    reason = "No transit connection found matching your criteria",
-                    source = source,
-                )
-            } else {
-                RoutingResult.Success(
-                    itineraries = itineraries,
-                    source = source,
-                    computeTimeMs = elapsedMs,
-                )
+                val elapsedMs = ((System.nanoTime() - startNanos) / 1_000_000L).coerceAtLeast(0L)
+                if (itineraries.isEmpty()) {
+                    RoutingResult.NoRouteFound(
+                        reason = "No transit connection found matching your criteria",
+                        source = source,
+                    )
+                } else {
+                    RoutingResult.Success(
+                        itineraries = itineraries,
+                        source = source,
+                        computeTimeMs = elapsedMs,
+                    )
+                }
             }
         } catch (e: Exception) {
             RoutingResult.Error(
@@ -145,20 +170,56 @@ class LocalRaptorRoutingEngine(
         minWalkMeters: Int,
     ): RaptorGraph? {
         val key = GraphCacheKey(regionId, serviceDate)
+        var existingDeferred: CompletableDeferred<RaptorGraph?>? = null
+        var ownedDeferred: CompletableDeferred<RaptorGraph?>? = null
+
         cacheMutex.withLock {
             val cached = graphCache[key]
             if (cached != null && cached.maxIndexedWalkMeters >= minWalkMeters) {
                 return cached
             }
+            val inFlight = inFlightLoads[key]
+            if (inFlight != null && inFlight.minWalkMeters >= minWalkMeters) {
+                existingDeferred = inFlight.deferred
+            } else {
+                val created = CompletableDeferred<RaptorGraph?>()
+                inFlightLoads[key] = InFlightLoad(minWalkMeters, created)
+                ownedDeferred = created
+            }
         }
 
-        val data = dataProvider.loadTimetableData(regionId, serviceDate) ?: return null
-        val built = RaptorGraphBuilder.build(data, maxIndexedWalkMeters = minWalkMeters)
-
-        cacheMutex.withLock {
-            graphCache[key] = built
+        if (existingDeferred != null) {
+            return existingDeferred!!.await()
         }
-        return built
+
+        val deferred = ownedDeferred!!
+        return try {
+            val built = dataProvider.loadRaptorGraph(regionId, serviceDate, minWalkMeters)
+                ?: dataProvider.loadTimetableData(regionId, serviceDate)?.let { data ->
+                    withContext(computeDispatcher) {
+                        RaptorGraphBuilder.build(data, maxIndexedWalkMeters = minWalkMeters)
+                    }
+                }
+
+            cacheMutex.withLock {
+                if (built != null) {
+                    graphCache[key] = built
+                }
+                if (inFlightLoads[key]?.deferred === deferred) {
+                    inFlightLoads.remove(key)
+                }
+            }
+            deferred.complete(built)
+            built
+        } catch (t: Throwable) {
+            cacheMutex.withLock {
+                if (inFlightLoads[key]?.deferred === deferred) {
+                    inFlightLoads.remove(key)
+                }
+            }
+            deferred.completeExceptionally(t)
+            throw t
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -374,7 +435,10 @@ class LocalRaptorRoutingEngine(
                 val radius = prefs.maxWalkDistanceMeters.coerceAtLeast(100).toDouble()
                 val label = place.label?.takeIf { it.isNotBlank() }
                     ?: if (isOrigin) "Start" else "Cieľ"
-                for ((nearIdx, dist) in graph.findNearbyStops(place.lat, place.lon, radius)) {
+                val nearby = graph.findNearbyStops(place.lat, place.lon, radius)
+                val limit = minOf(nearby.size, MAX_COORDINATE_ACCESS_STOPS)
+                for (i in 0 until limit) {
+                    val (nearIdx, dist) = nearby[i]
                     val walkSec = GeoUtils.walkDurationSec(dist, prefs.walkSpeedMps)
                     offer(
                         AccessStop(
@@ -399,6 +463,47 @@ class LocalRaptorRoutingEngine(
     // Multi-Departure Window Sweep (Forward RAPTOR)
     // -------------------------------------------------------------------------
 
+    private class ForwardRaptorScratch(
+        stopCount: Int,
+        patternCount: Int,
+        val maxRounds: Int,
+    ) {
+        val tauTransitArr = Array(maxRounds + 1) { IntArray(stopCount) }
+        val tauArr = Array(maxRounds + 1) { IntArray(stopCount) }
+        val tauBoard = Array(maxRounds + 1) { IntArray(stopCount) }
+        val bestArr = IntArray(stopCount)
+        val bestBoard = IntArray(stopCount)
+        val originAccessAtStop = arrayOfNulls<AccessStop>(stopCount)
+        val transitParent = Array(maxRounds + 1) { arrayOfNulls<ForwardTransitParent>(stopCount) }
+        val arrTransferParent = Array(maxRounds + 1) { arrayOfNulls<ForwardTransferParent>(stopCount) }
+        val boardTransferParent = Array(maxRounds + 1) { arrayOfNulls<ForwardTransferParent>(stopCount) }
+        var markedStops = IntArray(stopCount)
+        val isMarked = BooleanArray(stopCount)
+        val patternMinPos = IntArray(patternCount) { INF }
+        val touchedPatterns = IntArray(patternCount)
+        val transitMarkedStops = IntArray(stopCount)
+        val isTransitMarked = BooleanArray(stopCount)
+        var nextMarkedStops = IntArray(stopCount)
+        val isNextMarked = BooleanArray(stopCount)
+
+        fun resetForSweep() {
+            for (r in 0..maxRounds) {
+                Arrays.fill(tauTransitArr[r], INF)
+                Arrays.fill(tauArr[r], INF)
+                Arrays.fill(tauBoard[r], INF)
+                Arrays.fill(transitParent[r], null)
+                Arrays.fill(arrTransferParent[r], null)
+                Arrays.fill(boardTransferParent[r], null)
+            }
+            Arrays.fill(bestArr, INF)
+            Arrays.fill(bestBoard, INF)
+            Arrays.fill(originAccessAtStop, null)
+            Arrays.fill(isMarked, false)
+            Arrays.fill(isTransitMarked, false)
+            Arrays.fill(isNextMarked, false)
+        }
+    }
+
     private fun planDepartAt(
         graph: RaptorGraph,
         query: RouteQuery,
@@ -407,16 +512,25 @@ class LocalRaptorRoutingEngine(
         destStops: List<AccessStop>,
         maxResults: Int,
     ): List<Itinerary> {
-        val destByStop = HashMap<Int, AccessStop>(destStops.size * 2)
-        for (d in destStops) destByStop[d.stopIdx] = d
+        val stopCount = graph.stopCount
+        val maxRounds = prefs.maxTransfers.coerceIn(0, 8) + 1
+        val destAccessAtStop = arrayOfNulls<AccessStop>(stopCount)
+        val destStopIndices = IntArray(destStops.size)
+        for (i in destStops.indices) {
+            val d = destStops[i]
+            destAccessAtStop[d.stopIdx] = d
+            destStopIndices[i] = d.stopIdx
+        }
 
+        val scratch = ForwardRaptorScratch(stopCount, graph.patternCount, maxRounds)
         val collected = ArrayList<Itinerary>(maxResults * 3)
         val seenSignatures = HashSet<String>()
         val searchHorizonEnd = query.departureTimeSec + MAX_DEPARTURE_WINDOW_SEC
-        val maxSweeps = (maxResults * 4).coerceIn(8, 32)
+        val maxSweeps = (maxResults * 2 + 4).coerceIn(8, 16)
 
         var currentDepSec = query.departureTimeSec
         var sweeps = 0
+        var consecutiveEmptySweeps = 0
 
         while (sweeps < maxSweeps && currentDepSec <= searchHorizonEnd) {
             sweeps++
@@ -425,12 +539,16 @@ class LocalRaptorRoutingEngine(
                 query = query,
                 prefs = prefs,
                 originStops = originStops,
-                destByStop = destByStop,
+                destAccessAtStop = destAccessAtStop,
+                destStopIndices = destStopIndices,
                 departureTimeSec = currentDepSec,
+                scratch = scratch,
             )
             if (batch.isEmpty()) break
 
             var earliestDepartureInBatch = Int.MAX_VALUE
+            var earliestNewDeparture = Int.MAX_VALUE
+            var addedInSweep = 0
             for (itinerary in batch) {
                 if (itinerary.departureTimeSec < earliestDepartureInBatch) {
                     earliestDepartureInBatch = itinerary.departureTimeSec
@@ -438,15 +556,27 @@ class LocalRaptorRoutingEngine(
                 val sig = itinerarySignature(itinerary)
                 if (seenSignatures.add(sig)) {
                     collected.add(itinerary)
+                    addedInSweep++
+                    if (itinerary.departureTimeSec < earliestNewDeparture) {
+                        earliestNewDeparture = itinerary.departureTimeSec
+                    }
                 }
             }
 
+            if (addedInSweep == 0) {
+                consecutiveEmptySweeps++
+            } else {
+                consecutiveEmptySweeps = 0
+            }
+
             val paretoNow = pruneParetoDominated(collected)
-            if (paretoNow.size >= maxResults && sweeps >= maxResults) {
+            if (paretoNow.size >= maxResults && (sweeps >= maxResults || consecutiveEmptySweeps >= 2)) {
                 break
             }
 
-            val nextDep = maxOf(currentDepSec + 1, earliestDepartureInBatch + 1)
+            val minStep = if (addedInSweep == 0) 60 else 1
+            val anchorDep = if (earliestNewDeparture != Int.MAX_VALUE) earliestNewDeparture else earliestDepartureInBatch
+            val nextDep = maxOf(currentDepSec + minStep, anchorDep + 1)
             if (nextDep <= currentDepSec) break
             currentDepSec = nextDep
         }
@@ -488,28 +618,27 @@ class LocalRaptorRoutingEngine(
         query: RouteQuery,
         prefs: RoutingPreferences,
         originStops: List<AccessStop>,
-        destByStop: Map<Int, AccessStop>,
+        destAccessAtStop: Array<AccessStop?>,
+        destStopIndices: IntArray,
         departureTimeSec: Int,
+        scratch: ForwardRaptorScratch,
     ): List<Itinerary> {
-        val stopCount = graph.stopCount
-        val patternCount = graph.patternCount
-        val maxRounds = prefs.maxTransfers.coerceIn(0, 8) + 1
+        val maxRounds = scratch.maxRounds
+        scratch.resetForSweep()
 
-        val tauTransitArr = Array(maxRounds + 1) { IntArray(stopCount) { INF } }
-        val tauArr = Array(maxRounds + 1) { IntArray(stopCount) { INF } }
-        val tauBoard = Array(maxRounds + 1) { IntArray(stopCount) { INF } }
+        val tauTransitArr = scratch.tauTransitArr
+        val tauArr = scratch.tauArr
+        val tauBoard = scratch.tauBoard
+        val bestArr = scratch.bestArr
+        val bestBoard = scratch.bestBoard
+        val originAccessAtStop = scratch.originAccessAtStop
+        val transitParent = scratch.transitParent
+        val arrTransferParent = scratch.arrTransferParent
+        val boardTransferParent = scratch.boardTransferParent
 
-        val bestArr = IntArray(stopCount) { INF }
-        val bestBoard = IntArray(stopCount) { INF }
-
-        val originAccessAtStop = arrayOfNulls<AccessStop>(stopCount)
-        val transitParent = Array(maxRounds + 1) { arrayOfNulls<ForwardTransitParent>(stopCount) }
-        val arrTransferParent = Array(maxRounds + 1) { arrayOfNulls<ForwardTransferParent>(stopCount) }
-        val boardTransferParent = Array(maxRounds + 1) { arrayOfNulls<ForwardTransferParent>(stopCount) }
-
-        var markedStops = IntArray(stopCount)
+        var markedStops = scratch.markedStops
         var markedCount = 0
-        val isMarked = BooleanArray(stopCount)
+        val isMarked = scratch.isMarked
 
         // Round 0: seed initial origin stop set.
         for (o in originStops) {
@@ -527,12 +656,12 @@ class LocalRaptorRoutingEngine(
             }
         }
 
-        val patternMinPos = IntArray(patternCount) { INF }
-        val touchedPatterns = IntArray(patternCount)
-        val transitMarkedStops = IntArray(stopCount)
-        val isTransitMarked = BooleanArray(stopCount)
-        val nextMarkedStops = IntArray(stopCount)
-        val isNextMarked = BooleanArray(stopCount)
+        val patternMinPos = scratch.patternMinPos
+        val touchedPatterns = scratch.touchedPatterns
+        val transitMarkedStops = scratch.transitMarkedStops
+        val isTransitMarked = scratch.isTransitMarked
+        var nextMarkedStops = scratch.nextMarkedStops
+        val isNextMarked = scratch.isNextMarked
 
         var bestDestArrival = INF
         val roundItineraries = ArrayList<Itinerary>(maxRounds)
@@ -643,7 +772,7 @@ class LocalRaptorRoutingEngine(
                                     transitMarkedStops[transitMarkedCount++] = s
                                 }
 
-                                val dest = destByStop[s]
+                                val dest = destAccessAtStop[s]
                                 if (dest != null) {
                                     val totalArr = arrTime + dest.walkSec
                                     if (totalArr < bestDestArrival) {
@@ -741,7 +870,7 @@ class LocalRaptorRoutingEngine(
                             bestArr[v] = arrAtV
                             curArr[v] = arrAtV
                             curArrTransfer[v] = transferLabel
-                            val dest = destByStop[v]
+                            val dest = destAccessAtStop[v]
                             // Avoid chaining a footpath transfer with a second egress walk.
                             if (dest != null && !dest.needsWalkLeg) {
                                 val totalArr = arrAtV + dest.walkSec
@@ -768,7 +897,9 @@ class LocalRaptorRoutingEngine(
             var bestRoundArr = INF
             var bestRoundViaTransfer = false
 
-            for ((dIdx, dest) in destByStop) {
+            for (di in destStopIndices.indices) {
+                val dIdx = destStopIndices[di]
+                val dest = destAccessAtStop[dIdx] ?: continue
                 val directTransitArr = curTransitArr[dIdx]
                 if (directTransitArr < INF) {
                     val totalArr = directTransitArr + dest.walkSec
@@ -794,7 +925,7 @@ class LocalRaptorRoutingEngine(
                     query = query,
                     round = k,
                     destStopIdx = bestDestStopIdx,
-                    destAccess = destByStop.getValue(bestDestStopIdx),
+                    destAccess = destAccessAtStop[bestDestStopIdx]!!,
                     destViaTransfer = bestRoundViaTransfer,
                     originAccessAtStop = originAccessAtStop,
                     transitParent = transitParent,
@@ -802,19 +933,19 @@ class LocalRaptorRoutingEngine(
                 )?.let { roundItineraries.add(it) }
             }
 
-            // Swap marked buffers for next round.
+            // O(1) swap marked buffers for next round (zero copyOf() allocation!).
             val tmp = markedStops
-            markedStops = nextMarkedStops.copyOf()
+            markedStops = nextMarkedStops
+            nextMarkedStops = tmp
             markedCount = nextMarkedCount
             for (i in 0 until nextMarkedCount) {
-                val s = nextMarkedStops[i]
+                val s = markedStops[i]
                 isNextMarked[s] = false
                 isMarked[s] = true
             }
-            // Keep reference clean.
-            @Suppress("UNUSED_VALUE")
-            tmp
         }
+        scratch.markedStops = markedStops
+        scratch.nextMarkedStops = nextMarkedStops
 
         return roundItineraries
     }
@@ -974,6 +1105,47 @@ class LocalRaptorRoutingEngine(
     // Multi-Arrival Window Sweep (Reverse-RAPTOR for isArriveBy = true)
     // -------------------------------------------------------------------------
 
+    private class ReverseRaptorScratch(
+        stopCount: Int,
+        patternCount: Int,
+        val maxRounds: Int,
+    ) {
+        val tauTransitDep = Array(maxRounds + 1) { IntArray(stopCount) }
+        val tauDep = Array(maxRounds + 1) { IntArray(stopCount) }
+        val tauAlightBy = Array(maxRounds + 1) { IntArray(stopCount) }
+        val bestDep = IntArray(stopCount)
+        val bestAlightBy = IntArray(stopCount)
+        val destAccessAtStop = arrayOfNulls<AccessStop>(stopCount)
+        val transitParent = Array(maxRounds + 1) { arrayOfNulls<BackwardTransitParent>(stopCount) }
+        val depTransferParent = Array(maxRounds + 1) { arrayOfNulls<BackwardTransferParent>(stopCount) }
+        val alightTransferParent = Array(maxRounds + 1) { arrayOfNulls<BackwardTransferParent>(stopCount) }
+        var markedStops = IntArray(stopCount)
+        val isMarked = BooleanArray(stopCount)
+        val patternMaxPos = IntArray(patternCount) { -1 }
+        val touchedPatterns = IntArray(patternCount)
+        val transitMarkedStops = IntArray(stopCount)
+        val isTransitMarked = BooleanArray(stopCount)
+        var nextMarkedStops = IntArray(stopCount)
+        val isNextMarked = BooleanArray(stopCount)
+
+        fun resetForSweep() {
+            for (r in 0..maxRounds) {
+                Arrays.fill(tauTransitDep[r], NEG_INF)
+                Arrays.fill(tauDep[r], NEG_INF)
+                Arrays.fill(tauAlightBy[r], NEG_INF)
+                Arrays.fill(transitParent[r], null)
+                Arrays.fill(depTransferParent[r], null)
+                Arrays.fill(alightTransferParent[r], null)
+            }
+            Arrays.fill(bestDep, NEG_INF)
+            Arrays.fill(bestAlightBy, NEG_INF)
+            Arrays.fill(destAccessAtStop, null)
+            Arrays.fill(isMarked, false)
+            Arrays.fill(isTransitMarked, false)
+            Arrays.fill(isNextMarked, false)
+        }
+    }
+
     private fun planArriveBy(
         graph: RaptorGraph,
         query: RouteQuery,
@@ -982,16 +1154,25 @@ class LocalRaptorRoutingEngine(
         destStops: List<AccessStop>,
         maxResults: Int,
     ): List<Itinerary> {
-        val originByStop = HashMap<Int, AccessStop>(originStops.size * 2)
-        for (o in originStops) originByStop[o.stopIdx] = o
+        val stopCount = graph.stopCount
+        val maxRounds = prefs.maxTransfers.coerceIn(0, 8) + 1
+        val originAccessAtStop = arrayOfNulls<AccessStop>(stopCount)
+        val originStopIndices = IntArray(originStops.size)
+        for (i in originStops.indices) {
+            val o = originStops[i]
+            originAccessAtStop[o.stopIdx] = o
+            originStopIndices[i] = o.stopIdx
+        }
 
+        val scratch = ReverseRaptorScratch(stopCount, graph.patternCount, maxRounds)
         val collected = ArrayList<Itinerary>(maxResults * 3)
         val seenSignatures = HashSet<String>()
         val earliestTargetHorizon = (query.departureTimeSec - MAX_DEPARTURE_WINDOW_SEC).coerceAtLeast(-GtfsDaySec)
-        val maxSweeps = (maxResults * 4).coerceIn(8, 32)
+        val maxSweeps = (maxResults * 2 + 4).coerceIn(8, 16)
 
         var currentTargetArrSec = query.departureTimeSec
         var sweeps = 0
+        var consecutiveEmptySweeps = 0
 
         while (sweeps < maxSweeps && currentTargetArrSec >= earliestTargetHorizon) {
             sweeps++
@@ -999,13 +1180,17 @@ class LocalRaptorRoutingEngine(
                 graph = graph,
                 query = query,
                 prefs = prefs,
-                originByStop = originByStop,
+                originAccessAtStop = originAccessAtStop,
+                originStopIndices = originStopIndices,
                 destStops = destStops,
                 targetArrivalSec = currentTargetArrSec,
+                scratch = scratch,
             )
             if (batch.isEmpty()) break
 
             var latestArrivalInBatch = NEG_INF
+            var latestNewArrival = NEG_INF
+            var addedInSweep = 0
             for (itinerary in batch) {
                 if (itinerary.arrivalTimeSec <= query.departureTimeSec) {
                     if (itinerary.arrivalTimeSec > latestArrivalInBatch) {
@@ -1014,17 +1199,29 @@ class LocalRaptorRoutingEngine(
                     val sig = itinerarySignature(itinerary)
                     if (seenSignatures.add(sig)) {
                         collected.add(itinerary)
+                        addedInSweep++
+                        if (itinerary.arrivalTimeSec > latestNewArrival) {
+                            latestNewArrival = itinerary.arrivalTimeSec
+                        }
                     }
                 }
             }
             if (latestArrivalInBatch == NEG_INF) break
 
+            if (addedInSweep == 0) {
+                consecutiveEmptySweeps++
+            } else {
+                consecutiveEmptySweeps = 0
+            }
+
             val paretoNow = pruneParetoDominated(collected)
-            if (paretoNow.size >= maxResults && sweeps >= maxResults) {
+            if (paretoNow.size >= maxResults && (sweeps >= maxResults || consecutiveEmptySweeps >= 2)) {
                 break
             }
 
-            val nextTarget = minOf(currentTargetArrSec - 1, latestArrivalInBatch - 1)
+            val minStep = if (addedInSweep == 0) 60 else 1
+            val anchorArr = if (latestNewArrival != NEG_INF) latestNewArrival else latestArrivalInBatch
+            val nextTarget = minOf(currentTargetArrSec - minStep, anchorArr - 1)
             if (nextTarget >= currentTargetArrSec) break
             currentTargetArrSec = nextTarget
         }
@@ -1065,29 +1262,28 @@ class LocalRaptorRoutingEngine(
         graph: RaptorGraph,
         query: RouteQuery,
         prefs: RoutingPreferences,
-        originByStop: Map<Int, AccessStop>,
+        originAccessAtStop: Array<AccessStop?>,
+        originStopIndices: IntArray,
         destStops: List<AccessStop>,
         targetArrivalSec: Int,
+        scratch: ReverseRaptorScratch,
     ): List<Itinerary> {
-        val stopCount = graph.stopCount
-        val patternCount = graph.patternCount
-        val maxRounds = prefs.maxTransfers.coerceIn(0, 8) + 1
+        val maxRounds = scratch.maxRounds
+        scratch.resetForSweep()
 
-        val tauTransitDep = Array(maxRounds + 1) { IntArray(stopCount) { NEG_INF } }
-        val tauDep = Array(maxRounds + 1) { IntArray(stopCount) { NEG_INF } }
-        val tauAlightBy = Array(maxRounds + 1) { IntArray(stopCount) { NEG_INF } }
+        val tauTransitDep = scratch.tauTransitDep
+        val tauDep = scratch.tauDep
+        val tauAlightBy = scratch.tauAlightBy
+        val bestDep = scratch.bestDep
+        val bestAlightBy = scratch.bestAlightBy
+        val destAccessAtStop = scratch.destAccessAtStop
+        val transitParent = scratch.transitParent
+        val depTransferParent = scratch.depTransferParent
+        val alightTransferParent = scratch.alightTransferParent
 
-        val bestDep = IntArray(stopCount) { NEG_INF }
-        val bestAlightBy = IntArray(stopCount) { NEG_INF }
-
-        val destAccessAtStop = arrayOfNulls<AccessStop>(stopCount)
-        val transitParent = Array(maxRounds + 1) { arrayOfNulls<BackwardTransitParent>(stopCount) }
-        val depTransferParent = Array(maxRounds + 1) { arrayOfNulls<BackwardTransferParent>(stopCount) }
-        val alightTransferParent = Array(maxRounds + 1) { arrayOfNulls<BackwardTransferParent>(stopCount) }
-
-        var markedStops = IntArray(stopCount)
+        var markedStops = scratch.markedStops
         var markedCount = 0
-        val isMarked = BooleanArray(stopCount)
+        val isMarked = scratch.isMarked
 
         // Round 0: seed destination stop set backwards from targetArrivalSec.
         for (d in destStops) {
@@ -1105,12 +1301,12 @@ class LocalRaptorRoutingEngine(
             }
         }
 
-        val patternMaxPos = IntArray(patternCount) { -1 }
-        val touchedPatterns = IntArray(patternCount)
-        val transitMarkedStops = IntArray(stopCount)
-        val isTransitMarked = BooleanArray(stopCount)
-        val nextMarkedStops = IntArray(stopCount)
-        val isNextMarked = BooleanArray(stopCount)
+        val patternMaxPos = scratch.patternMaxPos
+        val touchedPatterns = scratch.touchedPatterns
+        val transitMarkedStops = scratch.transitMarkedStops
+        val isTransitMarked = scratch.isTransitMarked
+        var nextMarkedStops = scratch.nextMarkedStops
+        val isNextMarked = scratch.isNextMarked
 
         var bestOriginDeparture = NEG_INF
         val roundItineraries = ArrayList<Itinerary>(maxRounds)
@@ -1219,7 +1415,7 @@ class LocalRaptorRoutingEngine(
                                     transitMarkedStops[transitMarkedCount++] = s
                                 }
 
-                                val orig = originByStop[s]
+                                val orig = originAccessAtStop[s]
                                 if (orig != null) {
                                     val totalDep = depTime - orig.walkSec
                                     if (totalDep > bestOriginDeparture) {
@@ -1316,7 +1512,7 @@ class LocalRaptorRoutingEngine(
                             bestDep[u] = depFromU
                             curDep[u] = depFromU
                             curDepTransfer[u] = trLabel
-                            val orig = originByStop[u]
+                            val orig = originAccessAtStop[u]
                             if (orig != null && !orig.needsWalkLeg) {
                                 val totalDep = depFromU - orig.walkSec
                                 if (totalDep > bestOriginDeparture) {
@@ -1342,7 +1538,9 @@ class LocalRaptorRoutingEngine(
             var bestRoundDep = NEG_INF
             var bestRoundViaTransfer = false
 
-            for ((oIdx, orig) in originByStop) {
+            for (oi in originStopIndices.indices) {
+                val oIdx = originStopIndices[oi]
+                val orig = originAccessAtStop[oIdx] ?: continue
                 val directDep = curTransitDep[oIdx]
                 if (directDep > NEG_INF) {
                     val totalDep = directDep - orig.walkSec
@@ -1368,7 +1566,7 @@ class LocalRaptorRoutingEngine(
                     query = query,
                     round = k,
                     originStopIdx = bestOrigStopIdx,
-                    originAccess = originByStop.getValue(bestOrigStopIdx),
+                    originAccess = originAccessAtStop[bestOrigStopIdx]!!,
                     originViaTransfer = bestRoundViaTransfer,
                     destAccessAtStop = destAccessAtStop,
                     transitParent = transitParent,
@@ -1376,14 +1574,18 @@ class LocalRaptorRoutingEngine(
                 )?.let { roundItineraries.add(it) }
             }
 
-            markedStops = nextMarkedStops.copyOf()
+            val tmp = markedStops
+            markedStops = nextMarkedStops
+            nextMarkedStops = tmp
             markedCount = nextMarkedCount
             for (i in 0 until nextMarkedCount) {
-                val s = nextMarkedStops[i]
+                val s = markedStops[i]
                 isNextMarked[s] = false
                 isMarked[s] = true
             }
         }
+        scratch.markedStops = markedStops
+        scratch.nextMarkedStops = nextMarkedStops
 
         return roundItineraries
     }
@@ -1783,5 +1985,6 @@ class LocalRaptorRoutingEngine(
         private const val NEG_INF = Int.MIN_VALUE / 4
         private const val GtfsDaySec = 86_400
         private const val MAX_DEPARTURE_WINDOW_SEC = 6 * 3600
+        private const val MAX_COORDINATE_ACCESS_STOPS = 24
     }
 }

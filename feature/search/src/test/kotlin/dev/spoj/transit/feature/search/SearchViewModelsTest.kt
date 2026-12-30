@@ -94,6 +94,7 @@ class SearchViewModelsTest {
         var routeResult: RoutingResult = RoutingResult.NoRouteFound("none", RoutingSource.LOCAL_RAPTOR)
         var liveVehicles: List<VehiclePosition> = emptyList()
         var alerts: List<ServiceAlert> = emptyList()
+        val preloadedRegions = mutableListOf<Pair<String, LocalDate>>()
         var addressResult: GeocoderResult = GeocoderResult.Success(
             listOf(GeocodedAddress("Náměstí Svobody 1, Brno", lat = 49.1951, lon = 16.6068, source = GeocoderSource.PHOTON))
         )
@@ -196,6 +197,9 @@ class SearchViewModelsTest {
 
         override suspend fun loadServiceAlerts(regionId: String) = Result.success(alerts)
         override suspend fun planRoute(query: RouteQuery): RoutingResult = routeResult
+        override suspend fun preloadRoutingGraph(regionId: String, serviceDate: LocalDate) {
+            preloadedRegions.add(regionId to serviceDate)
+        }
     }
 
     @Before
@@ -498,5 +502,21 @@ class SearchViewModelsTest {
         assertEquals("Česká", banner!!.stopName)
         assertEquals(2, banner.delayMinutes)
         assertTrue(banner.isLiveGps)
+    }
+
+    @Test
+    fun `HomeSearchViewModel eagerly preloads routing graph when active region loads`() = runTest {
+        val repo = FakeSearchRepository()
+        val vm = HomeSearchViewModel(
+            repository = repo,
+            locationProvider = object : UserLocationProvider {
+                override suspend fun getLastKnownLocation(): LocationSnapshot? = null
+            },
+            clock = fixedClock,
+            defaultZoneId = pragueZone,
+        )
+        advanceUntilIdle()
+
+        assertEquals(listOf("cz_brno_jmk" to LocalDate.of(2026, 12, 30)), repo.preloadedRegions)
     }
 }

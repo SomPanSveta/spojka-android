@@ -307,6 +307,254 @@ class RealSqliteRaptorIntegrationTest {
                 )
             }
         }
+
+        override suspend fun loadRaptorGraph(
+            regionId: String,
+            serviceDate: LocalDate,
+            maxIndexedWalkMeters: Int,
+        ): RaptorGraph? {
+            if (!isRegionAvailable(regionId)) return null
+            DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
+                var timezone = "Europe/Prague"
+                conn.createStatement().use { st ->
+                    st.executeQuery("SELECT key, value FROM feed_meta WHERE key = 'timezone'").use { rs ->
+                        if (rs.next()) timezone = rs.getString(2) ?: timezone
+                    }
+                }
+                val stops = ArrayList<Stop>(12_000)
+                conn.createStatement().use { st ->
+                    st.executeQuery(
+                        """
+                        SELECT stop_id, stop_name, stop_name_ascii, stop_lat, stop_lon,
+                               location_type, parent_station, platform_code, zone_id, wheelchair_boarding
+                        FROM stops
+                        """.trimIndent()
+                    ).use { rs ->
+                        while (rs.next()) {
+                            stops.add(
+                                Stop(
+                                    stopId = rs.getString(1),
+                                    stopName = rs.getString(2),
+                                    stopNameAscii = rs.getString(3),
+                                    lat = rs.getDouble(4),
+                                    lon = rs.getDouble(5),
+                                    locationType = rs.getInt(6),
+                                    parentStation = rs.getString(7),
+                                    platformCode = rs.getString(8),
+                                    zoneId = rs.getString(9),
+                                    wheelchairBoarding = rs.getInt(10),
+                                )
+                            )
+                        }
+                    }
+                }
+                val routes = ArrayList<Route>(512)
+                conn.createStatement().use { st ->
+                    st.executeQuery(
+                        """
+                        SELECT route_id, agency_id, route_short_name, route_long_name,
+                               route_type, route_color, route_text_color
+                        FROM routes
+                        """.trimIndent()
+                    ).use { rs ->
+                        while (rs.next()) {
+                            val rawType = rs.getInt(5)
+                            routes.add(
+                                Route(
+                                    routeId = rs.getString(1),
+                                    agencyId = rs.getString(2),
+                                    shortName = rs.getString(3),
+                                    longName = rs.getString(4),
+                                    routeType = RouteType.fromGtfsCode(rawType),
+                                    rawRouteType = rawType,
+                                    color = rs.getString(6),
+                                    textColor = rs.getString(7),
+                                )
+                            )
+                        }
+                    }
+                }
+                val transfers = ArrayList<Transfer>(10_000)
+                conn.createStatement().use { st ->
+                    st.executeQuery(
+                        "SELECT from_stop_id, to_stop_id, transfer_type, min_transfer_time FROM transfers"
+                    ).use { rs ->
+                        while (rs.next()) {
+                            val minRaw = rs.getObject(4)
+                            transfers.add(
+                                Transfer(
+                                    fromStopId = rs.getString(1),
+                                    toStopId = rs.getString(2),
+                                    transferType = rs.getInt(3),
+                                    minTransferTimeSec = (minRaw as? Number)?.toInt(),
+                                )
+                            )
+                        }
+                    }
+                }
+
+                val builder = RaptorGraphBuilder.StreamingBuilder(
+                    regionId = regionId,
+                    serviceDate = serviceDate,
+                    timezone = timezone,
+                    stopsList = stops,
+                    routesList = routes,
+                    transfers = transfers,
+                    maxIndexedWalkMeters = maxIndexedWalkMeters,
+                )
+
+                val calendars = ArrayList<ServiceCalendar>()
+                conn.createStatement().use { st ->
+                    st.executeQuery(
+                        """
+                        SELECT service_id, monday, tuesday, wednesday, thursday, friday, saturday, sunday,
+                               start_date, end_date
+                        FROM calendar
+                        """.trimIndent()
+                    ).use { rs ->
+                        while (rs.next()) {
+                            calendars.add(
+                                ServiceCalendar(
+                                    serviceId = rs.getString(1),
+                                    monday = rs.getInt(2) == 1,
+                                    tuesday = rs.getInt(3) == 1,
+                                    wednesday = rs.getInt(4) == 1,
+                                    thursday = rs.getInt(5) == 1,
+                                    friday = rs.getInt(6) == 1,
+                                    saturday = rs.getInt(7) == 1,
+                                    sunday = rs.getInt(8) == 1,
+                                    startDate = rs.getInt(9),
+                                    endDate = rs.getInt(10),
+                                )
+                            )
+                        }
+                    }
+                }
+                val todayInt = GtfsDate.toInt(serviceDate)
+                val yesterdayInt = GtfsDate.toInt(serviceDate.minusDays(1))
+                val exceptions = ArrayList<CalendarDateException>()
+                conn.prepareStatement(
+                    "SELECT service_id, date, exception_type FROM calendar_dates WHERE date IN (?, ?)"
+                ).use { ps ->
+                    ps.setInt(1, todayInt)
+                    ps.setInt(2, yesterdayInt)
+                    ps.executeQuery().use { rs ->
+                        while (rs.next()) {
+                            exceptions.add(
+                                CalendarDateException(
+                                    serviceId = rs.getString(1),
+                                    date = rs.getInt(2),
+                                    exceptionType = rs.getInt(3),
+                                )
+                            )
+                        }
+                    }
+                }
+                val todayServices = ServiceCalendarResolver.resolveActiveServiceIds(todayInt, calendars, exceptions)
+                val yesterdayServices = ServiceCalendarResolver.resolveActiveServiceIds(yesterdayInt, calendars, exceptions)
+                if (todayServices.isEmpty() && yesterdayServices.isEmpty()) return builder.build()
+
+                data class CompactTrip(
+                    val tripId: String,
+                    val routeId: String,
+                    val serviceId: String,
+                    val headsign: String?,
+                    val shapeId: String?,
+                    val wheelchair: Boolean,
+                    val bikes: Boolean,
+                )
+
+                val tripsById = HashMap<String, CompactTrip>(24_000)
+                val svcList = (todayServices + yesterdayServices).toList()
+                val placeholders = svcList.joinToString(",") { "?" }
+                conn.prepareStatement(
+                    "SELECT trip_id, route_id, service_id, trip_headsign, shape_id, wheelchair_accessible, bikes_allowed " +
+                        "FROM trips WHERE service_id IN ($placeholders)"
+                ).use { ps ->
+                    svcList.forEachIndexed { idx, svc -> ps.setString(idx + 1, svc) }
+                    ps.executeQuery().use { rs ->
+                        while (rs.next()) {
+                            val tid = rs.getString(1)
+                            tripsById[tid] = CompactTrip(
+                                tripId = tid,
+                                routeId = rs.getString(2),
+                                serviceId = rs.getString(3),
+                                headsign = rs.getString(4),
+                                shapeId = rs.getString(5),
+                                wheelchair = rs.getInt(6) == 1,
+                                bikes = rs.getInt(7) == 1,
+                            )
+                        }
+                    }
+                }
+
+                var scratchStops = IntArray(64)
+                var scratchArrs = IntArray(64)
+                var scratchDeps = IntArray(64)
+                var scratchFlags = ByteArray(64)
+
+                fun flush(t: CompactTrip?, count: Int) {
+                    if (t == null || count < 2) return
+                    if (t.serviceId in todayServices) {
+                        builder.addTrip(t.tripId, t.routeId, t.headsign, t.shapeId, t.wheelchair, t.bikes, scratchStops, scratchArrs, scratchDeps, scratchFlags, count, 0)
+                    }
+                    if (t.serviceId in yesterdayServices && scratchArrs[count - 1] >= GtfsTime.SECONDS_PER_DAY) {
+                        builder.addTrip("${t.tripId}#prev", t.routeId, t.headsign, t.shapeId, t.wheelchair, t.bikes, scratchStops, scratchArrs, scratchDeps, scratchFlags, count, -GtfsTime.SECONDS_PER_DAY)
+                    }
+                }
+
+                val tripIdList = ArrayList<String>(tripsById.keys)
+                tripIdList.sort()
+                var offset = 0
+                while (offset < tripIdList.size) {
+                    val end = minOf(offset + 300, tripIdList.size)
+                    val chunkSize = end - offset
+                    val ph = (0 until chunkSize).joinToString(",") { "?" }
+                    var curTid: String? = null
+                    var curTrip: CompactTrip? = null
+                    var count = 0
+                    conn.prepareStatement(
+                        "SELECT trip_id, stop_id, arrival_sec, departure_sec, pickup_type, drop_off_type " +
+                            "FROM stop_times WHERE trip_id IN ($ph)"
+                    ).use { ps ->
+                        for (i in 0 until chunkSize) ps.setString(i + 1, tripIdList[offset + i])
+                        ps.executeQuery().use { rs ->
+                            while (rs.next()) {
+                                val tid = rs.getString(1)
+                                if (tid != curTid) {
+                                    flush(curTrip, count)
+                                    curTid = tid
+                                    curTrip = tripsById[tid]
+                                    count = 0
+                                }
+                                if (curTrip == null) continue
+                                val sIdx = builder.resolveStopIndex(rs.getString(2))
+                                if (sIdx < 0) continue
+                                if (count == scratchStops.size) {
+                                    val nc = scratchStops.size * 2
+                                    scratchStops = scratchStops.copyOf(nc)
+                                    scratchArrs = scratchArrs.copyOf(nc)
+                                    scratchDeps = scratchDeps.copyOf(nc)
+                                    scratchFlags = scratchFlags.copyOf(nc)
+                                }
+                                scratchStops[count] = sIdx
+                                scratchArrs[count] = rs.getInt(3)
+                                scratchDeps[count] = rs.getInt(4)
+                                var f = 0
+                                if (rs.getInt(5) == 1) f = f or RaptorPattern.FLAG_NO_PICKUP
+                                if (rs.getInt(6) == 1) f = f or RaptorPattern.FLAG_NO_DROPOFF
+                                scratchFlags[count] = f.toByte()
+                                count++
+                            }
+                        }
+                    }
+                    flush(curTrip, count)
+                    offset = end
+                }
+
+                return builder.build()
+            }
+        }
     }
 
     private fun pickValidWeekday(dbFile: File): LocalDate {
@@ -479,5 +727,83 @@ class RealSqliteRaptorIntegrationTest {
         )
         assertTrue("Expected real Trenčín arrive-by route, got $arriveByRes", arriveByRes is RoutingResult.Success)
         assertTrue((arriveByRes as RoutingResult.Success).itineraries.all { it.arrivalTimeSec <= lastArr + 300 })
+    }
+
+    @Test
+    fun `benchmark real Brno address-to-address routing breakdown`() = runTest {
+        val dbFile = resolveSqliteDbFile("region_cz_brno_jmk.db")
+        assumeTrue("Brno SQLite DB not present in $pipelineOutDir; skipping benchmark", dbFile != null)
+        val file = dbFile!!
+
+        val serviceDate = pickValidWeekday(file)
+        val provider = JdbcRegionRoutingDataProvider("cz_brno_jmk", file)
+
+        val t0 = System.nanoTime()
+        val data = provider.loadTimetableData("cz_brno_jmk", serviceDate)!!
+        val t1 = System.nanoTime()
+        val graph = RaptorGraphBuilder.build(data)
+        val t2 = System.nanoTime()
+
+        val engine = LocalRaptorRoutingEngine(provider)
+        val coldStart = System.nanoTime()
+        val addrRes1 = engine.planRoute(
+            RouteQuery(
+                regionId = "cz_brno_jmk",
+                origin = RoutePlace.CoordinatePlace(49.1951, 16.6068, "Náměstí Svobody, Brno"),
+                destination = RoutePlace.CoordinatePlace(49.2286, 16.5784, "Technologický park, Brno"),
+                serviceDate = serviceDate,
+                departureTimeSec = GtfsTime.parseToSeconds("08:15:00"),
+                maxItineraries = 6,
+            )
+        )
+        val coldEnd = System.nanoTime()
+
+        val warmStart1 = System.nanoTime()
+        val addrRes2 = engine.planRoute(
+            RouteQuery(
+                regionId = "cz_brno_jmk",
+                origin = RoutePlace.CoordinatePlace(49.1951, 16.6068, "Náměstí Svobody, Brno"),
+                destination = RoutePlace.CoordinatePlace(49.2286, 16.5784, "Technologický park, Brno"),
+                serviceDate = serviceDate,
+                departureTimeSec = GtfsTime.parseToSeconds("14:30:00"),
+                maxItineraries = 6,
+            )
+        )
+        val warmEnd1 = System.nanoTime()
+
+        val warmStart2 = System.nanoTime()
+        val addrRes3 = engine.planRoute(
+            RouteQuery(
+                regionId = "cz_brno_jmk",
+                origin = RoutePlace.CoordinatePlace(49.1905, 16.6129, "Křenová, Brno"),
+                destination = RoutePlace.CoordinatePlace(49.2178, 16.6335, "Lesná, Brno"),
+                serviceDate = serviceDate,
+                departureTimeSec = GtfsTime.parseToSeconds("09:05:00"),
+                maxItineraries = 6,
+            )
+        )
+        val warmEnd2 = System.nanoTime()
+
+        val loadMs = (t1 - t0) / 1_000_000L
+        val buildMs = (t2 - t1) / 1_000_000L
+        val coldMs = (coldEnd - coldStart) / 1_000_000L
+        val warm1Ms = (warmEnd1 - warmStart1) / 1_000_000L
+        val warm2Ms = (warmEnd2 - warmStart2) / 1_000_000L
+
+        println(
+            "BENCHMARK_BRNO: loadTimetable=${loadMs}ms, buildGraph=${buildMs}ms " +
+                "(stops=${graph.stopCount}, patterns=${graph.patternCount}, fwdEdges=${graph.forwardFootpaths.neighborStops.size}), " +
+                "coldAddrQuery=${coldMs}ms, warmAddr1=${warm1Ms}ms, warmAddr2=${warm2Ms}ms"
+        )
+        assertTrue("Expected addrRes1 success, got $addrRes1", addrRes1 is RoutingResult.Success)
+        assertTrue("Expected addrRes2 success, got $addrRes2", addrRes2 is RoutingResult.Success)
+        assertTrue("Expected addrRes3 success, got $addrRes3", addrRes3 is RoutingResult.Success)
+        val its1 = (addrRes1 as RoutingResult.Success).itineraries
+        val its2 = (addrRes2 as RoutingResult.Success).itineraries
+        val its3 = (addrRes3 as RoutingResult.Success).itineraries
+        println("BENCHMARK_RESULTS: r1=${its1.size} (first=${its1.first().totalDurationSec / 60}m), r2=${its2.size} (first=${its2.first().totalDurationSec / 60}m), r3=${its3.size} (first=${its3.first().totalDurationSec / 60}m)")
+        assertTrue(its1.size >= 3)
+        assertTrue(its2.size >= 3)
+        assertTrue(its3.size >= 3)
     }
 }

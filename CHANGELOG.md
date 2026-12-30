@@ -5,6 +5,15 @@ All notable changes to **Spoj** (`dev.spoj.transit`) will be documented in this 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.1] - 2026-12-30
+
+### Performance
+- **Dramatically Faster Address-to-Address Connection Search (`:data:gtfs`, `:core:routing`, `:feature:search`, `:app`):**
+  - **Eager Background Graph Preloading + Cache Invalidation:** `HomeSearchViewModel` now warms up the active region's offline RAPTOR graph in the background as soon as the app opens (with in-flight deduplication in `LocalRaptorRoutingEngine` so concurrent preload + search never duplicate work, and automatic invalidation in `SpojApplication` whenever a region database is atomically swapped).
+  - **Eliminated Android SQLite `CursorWindow` Re-Scan Bottleneck (`RegionRoutingDataProvider`):** Replaced the unfiltered 1.2M-row full-table `stop_times` scan with SQL `WHERE service_id IN (...)` filtering (using `idx_trips_service`, skipping ~70% of inactive trips/rows), `EXISTS`-filtered yesterday/tomorrow spillover queries, and sorted 300-trip `WITHOUT ROWID` primary-key chunks so every cursor fits inside a single 2 MB Android `CursorWindow` without quadratic re-scans.
+  - **Zero-`StopTime`-Allocation Streaming Graph Builder (`RaptorGraphBuilder.StreamingBuilder`):** Streams SQLite `stop_times` rows directly into compact primitive `IntArray`/`ByteArray` pattern tables with unboxed `IntArrayPatternKey` and fast equirectangular footpath pre-filtering (36% fewer footpath edges, dramatically lower ART GC pressure).
+  - **Off-Main-Thread Execution & Reusable RAPTOR Scratch Buffers (`LocalRaptorRoutingEngine`):** Moved graph construction and forward/reverse RAPTOR sweeps onto `Dispatchers.Default`, reused per-query primitive scratch buffers with O(1) marked-stop buffer swaps (zero `copyOf()` per round), switched inner-loop destination/origin lookups from `HashMap` to flat arrays, capped dense city-center `CoordinatePlace` access stops to the 24 closest stops, and eliminated wasted 1-second walk-jitter sweeps.
+
 ## [0.4.0] - 2026-12-30
 
 ### Added

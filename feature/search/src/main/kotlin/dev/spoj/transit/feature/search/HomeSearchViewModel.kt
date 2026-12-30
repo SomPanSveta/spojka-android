@@ -98,6 +98,7 @@ class HomeSearchViewModel(
     private var favoritesJob: Job? = null
     private var historyJob: Job? = null
     private var pinnedRoutesJob: Job? = null
+    private var preloadGraphJob: Job? = null
     private var userClearedOrigin: Boolean = false
 
     init {
@@ -143,10 +144,17 @@ class HomeSearchViewModel(
                 if (region != null) {
                     observeFavoritesAndHistory(region.regionId, zone)
                     refreshLocationAndNearby(region.regionId, zone)
+                    // Eagerly warm the offline RAPTOR timetable graph in the background so
+                    // A->B searches feel instant once the user picks origin & destination.
+                    preloadGraphJob?.cancel()
+                    preloadGraphJob = viewModelScope.launch {
+                        runCatching { repository.preloadRoutingGraph(region.regionId, today) }
+                    }
                 } else {
                     favoritesJob?.cancel()
                     historyJob?.cancel()
                     pinnedRoutesJob?.cancel()
+                    preloadGraphJob?.cancel()
                     _uiState.update {
                         it.copy(
                             pinnedRoutes = emptyList(),

@@ -15,6 +15,8 @@ import dev.spoj.transit.data.realtime.ActiveTripDataSource
 import dev.spoj.transit.data.realtime.BrnoRealtimeVehicleProvider
 import dev.spoj.transit.data.realtime.BrnoServiceAlertProvider
 import dev.spoj.transit.data.realtime.GtfsRtRealtimeProvider
+import dev.spoj.transit.data.realtime.GtfsRtTripMeta
+import dev.spoj.transit.data.realtime.GtfsRtTripStop
 import dev.spoj.transit.data.realtime.RealtimeRegistry
 import dev.spoj.transit.data.realtime.RealtimeVehicleProvider
 import dev.spoj.transit.data.realtime.ScheduleInterpolatedVehicleProvider
@@ -125,6 +127,7 @@ val dataRealtimeModule = module {
         }
         val estimatedByRegion = estimatedProviders.associateBy { it.regionId }
 
+        val regionDatabaseManager: RegionDatabaseManager = get()
         val gtfsRtProviders = registry.enabledRegions().mapNotNull { region ->
             val rt = region.definition.realtimeSource ?: return@mapNotNull null
             if (rt.gtfsRtVehiclePositionsUrl.isNullOrBlank() &&
@@ -133,6 +136,7 @@ val dataRealtimeModule = module {
             ) {
                 return@mapNotNull null
             }
+            val regionTz = ZoneId.of(region.definition.timezone)
             GtfsRtRealtimeProvider(
                 httpClient = httpClient,
                 regionId = region.id,
@@ -140,12 +144,40 @@ val dataRealtimeModule = module {
                 tripUpdatesUrl = rt.gtfsRtTripUpdatesUrl,
                 alertsUrl = rt.gtfsRtAlertsUrl,
                 fallbackEstimatedProvider = estimatedByRegion[region.id],
+                timezone = regionTz,
+                tripMetadataResolver = { tripIds ->
+                    regionDatabaseManager.withRegionDao(region.id) { dao ->
+                        dao.getTripsWithStopsBatch(tripIds).mapValues { (_, batch) ->
+                            GtfsRtTripMeta(
+                                tripId = batch.tripId,
+                                routeId = batch.routeId,
+                                routeShortName = batch.routeShortName,
+                                routeType = batch.routeType,
+                                headsign = batch.headsign,
+                                wheelchairAccessible = batch.wheelchairAccessible,
+                                stops = batch.stops.map { s ->
+                                    GtfsRtTripStop(
+                                        stopSequence = s.stopSequence,
+                                        stopId = s.stopId,
+                                        arrivalSec = s.arrivalSec,
+                                        departureSec = s.departureSec,
+                                        lat = s.lat,
+                                        lon = s.lon,
+                                    )
+                                },
+                            )
+                        }
+                    }.orEmpty()
+                },
             )
         }
 
+        val gtfsRtRegions = gtfsRtProviders.map { it.regionId }.toSet()
         val liveVehicleProviders: List<RealtimeVehicleProvider> = buildList {
-            add(BrnoRealtimeVehicleProvider(httpClient = httpClient))
             addAll(gtfsRtProviders)
+            if (RegionRegistry.REGION_BRNO_JMK !in gtfsRtRegions) {
+                add(BrnoRealtimeVehicleProvider(httpClient = httpClient))
+            }
         }
         val alertProviders: List<ServiceAlertProvider> = buildList {
             add(BrnoServiceAlertProvider(httpClient = httpClient))

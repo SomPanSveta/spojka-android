@@ -83,6 +83,25 @@ data class StopTimetableGrid(
     val headsign: String?,
 )
 
+data class BatchTripStopInfo(
+    val stopSequence: Int,
+    val stopId: String,
+    val arrivalSec: Int,
+    val departureSec: Int,
+    val lat: Double,
+    val lon: Double,
+)
+
+data class BatchTripMeta(
+    val tripId: String,
+    val routeId: String,
+    val routeShortName: String,
+    val routeType: RouteType,
+    val headsign: String?,
+    val wheelchairAccessible: Boolean,
+    val stops: List<BatchTripStopInfo>,
+)
+
 /**
  * Pure SQL query layer over a single per-region SQLite GTFS database (`region_<id>.db`).
  */
@@ -936,6 +955,81 @@ class RegionDao(
                 }
             }
         }
+    }
+
+    /**
+     * Batch-loads trip/route metadata and ordered stop_times + coordinates for live GTFS-RT
+     * trip enrichment and GPS-based real-time delay calculation.
+     */
+    fun getTripsWithStopsBatch(tripIds: Collection<String>): Map<String, BatchTripMeta> {
+        val uniqueIds = tripIds.filter { it.isNotBlank() }.distinct()
+        if (uniqueIds.isEmpty()) return emptyMap()
+
+        val result = LinkedHashMap<String, BatchTripMeta>(uniqueIds.size)
+        for (chunk in uniqueIds.chunked(400)) {
+            val placeholders = chunk.joinToString(",") { "?" }
+            val args = chunk.toTypedArray()
+
+            val headers = LinkedHashMap<String, Array<Any?>>(chunk.size)
+            val tripSql = """
+                SELECT t.trip_id, t.route_id, r.route_short_name, r.route_type,
+                       t.trip_headsign, t.wheelchair_accessible
+                FROM trips t
+                JOIN routes r ON r.route_id = t.route_id
+                WHERE t.trip_id IN ($placeholders)
+            """.trimIndent()
+            db.rawQuery(tripSql, args).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val tid = cursor.getString(0) ?: continue
+                    headers[tid] = arrayOf(
+                        cursor.getString(1).orEmpty(),
+                        cursor.getString(2).orEmpty(),
+                        RouteType.fromGtfsCode(cursor.getInt(3)),
+                        cursor.getString(4),
+                        cursor.getInt(5) == 1,
+                    )
+                }
+            }
+            if (headers.isEmpty()) continue
+
+            val stopsByTrip = LinkedHashMap<String, MutableList<BatchTripStopInfo>>(headers.size)
+            val stopSql = """
+                SELECT st.trip_id, st.stop_sequence, st.stop_id,
+                       st.arrival_sec, st.departure_sec, s.stop_lat, s.stop_lon
+                FROM stop_times st
+                JOIN stops s ON s.stop_id = st.stop_id
+                WHERE st.trip_id IN ($placeholders)
+                ORDER BY st.trip_id ASC, st.stop_sequence ASC
+            """.trimIndent()
+            db.rawQuery(stopSql, args).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val tid = cursor.getString(0) ?: continue
+                    stopsByTrip.getOrPut(tid) { mutableListOf() }.add(
+                        BatchTripStopInfo(
+                            stopSequence = cursor.getInt(1),
+                            stopId = cursor.getString(2).orEmpty(),
+                            arrivalSec = cursor.getInt(3),
+                            departureSec = cursor.getInt(4),
+                            lat = cursor.getDouble(5),
+                            lon = cursor.getDouble(6),
+                        )
+                    )
+                }
+            }
+
+            for ((tid, h) in headers) {
+                result[tid] = BatchTripMeta(
+                    tripId = tid,
+                    routeId = h[0] as String,
+                    routeShortName = h[1] as String,
+                    routeType = h[2] as RouteType,
+                    headsign = h[3] as String?,
+                    wheelchairAccessible = h[4] as Boolean,
+                    stops = stopsByTrip[tid].orEmpty(),
+                )
+            }
+        }
+        return result
     }
 
     private fun areSameStationProximity(a: Stop, b: Stop): Boolean {

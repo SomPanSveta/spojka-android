@@ -9,13 +9,43 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.statement.readRawBytes
 import io.ktor.http.isSuccess
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.time.Instant
+import java.time.ZoneId
+import kotlin.math.roundToInt
+
+data class GtfsRtTripStop(
+    val stopSequence: Int,
+    val stopId: String,
+    val arrivalSec: Int,
+    val departureSec: Int,
+    val lat: Double,
+    val lon: Double,
+)
+
+data class GtfsRtTripMeta(
+    val tripId: String,
+    val routeId: String,
+    val routeShortName: String,
+    val routeType: RouteType,
+    val headsign: String?,
+    val wheelchairAccessible: Boolean = false,
+    val stops: List<GtfsRtTripStop> = emptyList(),
+)
 
 /**
  * Unified GTFS-Realtime provider implementing both [RealtimeVehicleProvider] and [ServiceAlertProvider]
  * over standard binary Protobuf feeds using [GtfsRtProtoDecoder].
  *
- * When a vehicle endpoint is unconfigured, fails, or returns an empty list, automatically falls back
- * to [fallbackEstimatedProvider] (backed by [SchedulePositionInterpolator]) if supplied.
+ * Supports:
+ * - Resolving route short name, route type, headsign, and stop schedule from `trip_id` via
+ *   [tripMetadataResolver] (essential for feeds like KORDIS JMK `gtfsReal.dat` that omit `route_id`).
+ * - Computing real-time delays from `TripUpdate` feeds OR directly from live GPS `VehiclePosition`
+ *   (`lat`, `lon`, `stop_id`, `current_status`, `timestamp`) projected onto the trip's `stop_times`.
+ * - Short in-memory feed cache (10s) so Departure Boards, Home Favorites, Results, and Map share
+ *   one live download without hammering upstream.
+ * - Automatic fallback to [fallbackEstimatedProvider] on failure or empty feed.
  */
 class GtfsRtRealtimeProvider(
     private val httpClient: HttpClient,
@@ -24,11 +54,17 @@ class GtfsRtRealtimeProvider(
     private val tripUpdatesUrl: String? = null,
     private val alertsUrl: String? = null,
     private val fallbackEstimatedProvider: RealtimeVehicleProvider? = null,
+    private val timezone: ZoneId = ZoneId.of("Europe/Prague"),
+    private val tripMetadataResolver: (suspend (tripIds: Set<String>) -> Map<String, GtfsRtTripMeta>)? = null,
     private val routeShortNameResolver: (routeId: String?) -> String? = { it },
     private val routeTypeResolver: (routeId: String?) -> RouteType = { RouteType.BUS },
+    private val cacheTtlMs: Long = 10_000L,
 ) : RealtimeVehicleProvider, ServiceAlertProvider {
 
     override val source: VehiclePositionSource = VehiclePositionSource.LIVE_GPS
+
+    private val feedCacheMutex = Mutex()
+    private val feedCache = HashMap<String, Pair<Long, GtfsRtFeedMessage>>()
 
     override suspend fun fetchVehicles(
         bbox: BoundingBox?,
@@ -41,22 +77,28 @@ class GtfsRtRealtimeProvider(
         }
 
         val liveResult = runCatching {
-            val bytes = fetchBytes(url)
-            val feed = GtfsRtProtoDecoder.decodeFeed(bytes)
-            val delaysByTripId = loadTripDelaysSafe()
+            val feed = fetchFeedCached(url)
+            val delaysByTripId = loadTripDelaysSafe(feed, url)
             val nowMs = System.currentTimeMillis()
 
-            feed.vehiclePositions.mapNotNull { vp ->
-                if (!SchedulePositionInterpolator.isValidCoordinate(vp.lat, vp.lon)) {
-                    return@mapNotNull null
-                }
-                if (bbox != null && !bbox.contains(vp.lat, vp.lon)) {
-                    return@mapNotNull null
-                }
+            val candidatePositions = feed.vehiclePositions.filter { vp ->
+                SchedulePositionInterpolator.isValidCoordinate(vp.lat, vp.lon) &&
+                    (bbox == null || bbox.contains(vp.lat, vp.lon))
+            }
 
-                val shortName = routeShortNameResolver(vp.routeId)
-                    ?.trim()
-                    ?.takeIf { it.isNotEmpty() }
+            val tripIds = candidatePositions.mapNotNull { it.tripId?.takeIf(String::isNotBlank) }.toSet()
+            val resolver = tripMetadataResolver
+            val tripMetaById = if (tripIds.isNotEmpty() && resolver != null) {
+                runCatching { resolver.invoke(tripIds) }.getOrDefault(emptyMap())
+            } else {
+                emptyMap()
+            }
+
+            candidatePositions.mapNotNull { vp ->
+                val meta = vp.tripId?.let { tripMetaById[it] }
+
+                val shortName = meta?.routeShortName?.takeIf { it.isNotBlank() }
+                    ?: routeShortNameResolver(vp.routeId)?.trim()?.takeIf { it.isNotEmpty() }
                     ?: vp.routeId?.takeIf { it.isNotBlank() }
                     ?: vp.vehicleLabel?.takeIf { it.isNotBlank() }
                     ?: return@mapNotNull null
@@ -65,20 +107,30 @@ class GtfsRtRealtimeProvider(
                     return@mapNotNull null
                 }
 
+                val explicitDelay = vp.tripId?.let { delaysByTripId[it] }
+                val computedDelay = explicitDelay
+                    ?: if (meta != null && meta.stops.isNotEmpty()) {
+                        estimateDelayFromGps(vp = vp, stops = meta.stops, timezone = timezone)
+                    } else {
+                        null
+                    }
+
                 VehiclePosition(
                     vehicleId = vp.vehicleId ?: vp.entityId.ifBlank { "${shortName}_${vp.tripId ?: nowMs}" },
                     regionId = regionId,
                     routeShortName = shortName,
-                    routeId = vp.routeId,
-                    routeType = routeTypeResolver(vp.routeId),
+                    routeId = meta?.routeId ?: vp.routeId,
+                    routeType = meta?.routeType ?: routeTypeResolver(vp.routeId),
                     tripId = vp.tripId,
+                    headsign = meta?.headsign,
                     lat = vp.lat,
                     lon = vp.lon,
                     bearing = vp.bearing,
                     speedMps = vp.speedMps,
-                    delaySeconds = vp.tripId?.let { delaysByTripId[it] },
+                    delaySeconds = computedDelay,
                     lastStopId = vp.stopId,
                     isAtStop = vp.isAtStop,
+                    isLowFloor = meta?.wheelchairAccessible ?: false,
                     source = VehiclePositionSource.LIVE_GPS,
                     timestampEpochMs = vp.timestampEpochSec?.let { it * 1_000L } ?: nowMs,
                 )
@@ -101,14 +153,12 @@ class GtfsRtRealtimeProvider(
 
     suspend fun fetchTripUpdates(): Result<List<GtfsRtTripUpdate>> = runCatching {
         val url = tripUpdatesUrl?.takeIf { it.isNotBlank() } ?: return@runCatching emptyList()
-        val bytes = fetchBytes(url)
-        GtfsRtProtoDecoder.decodeFeed(bytes).tripUpdates
+        fetchFeedCached(url).tripUpdates
     }
 
     override suspend fun fetchAlerts(): Result<List<ServiceAlert>> = runCatching {
         val url = alertsUrl?.takeIf { it.isNotBlank() } ?: return@runCatching emptyList()
-        val bytes = fetchBytes(url)
-        val feed = GtfsRtProtoDecoder.decodeFeed(bytes)
+        val feed = fetchFeedCached(url)
 
         feed.alerts.map { alert ->
             val firstPeriod = alert.activePeriods.firstOrNull()
@@ -128,16 +178,29 @@ class GtfsRtRealtimeProvider(
         }
     }
 
-    private suspend fun loadTripDelaysSafe(): Map<String, Int> {
-        if (tripUpdatesUrl.isNullOrBlank()) return emptyMap()
-        return fetchTripUpdates()
-            .getOrDefault(emptyList())
-            .mapNotNull { tu ->
-                val tid = tu.tripId ?: return@mapNotNull null
-                val delay = tu.delaySeconds ?: return@mapNotNull null
-                tid to delay
-            }
-            .toMap()
+    private suspend fun loadTripDelaysSafe(primaryFeed: GtfsRtFeedMessage, primaryUrl: String): Map<String, Int> {
+        val updates = when {
+            tripUpdatesUrl.isNullOrBlank() -> primaryFeed.tripUpdates
+            tripUpdatesUrl == primaryUrl -> primaryFeed.tripUpdates
+            else -> fetchTripUpdates().getOrDefault(emptyList())
+        }
+        return updates.mapNotNull { tu ->
+            val tid = tu.tripId ?: return@mapNotNull null
+            val delay = tu.delaySeconds ?: return@mapNotNull null
+            tid to delay
+        }.toMap()
+    }
+
+    private suspend fun fetchFeedCached(url: String): GtfsRtFeedMessage = feedCacheMutex.withLock {
+        val now = System.currentTimeMillis()
+        val cached = feedCache[url]
+        if (cached != null && cacheTtlMs > 0L && (now - cached.first) < cacheTtlMs) {
+            return@withLock cached.second
+        }
+        val bytes = fetchBytes(url)
+        val decoded = GtfsRtProtoDecoder.decodeFeed(bytes)
+        feedCache[url] = now to decoded
+        decoded
     }
 
     private suspend fun fetchBytes(url: String): ByteArray {
@@ -146,5 +209,95 @@ class GtfsRtRealtimeProvider(
             "GTFS-RT feed $url returned HTTP ${response.status.value}"
         }
         return response.readRawBytes()
+    }
+
+    companion object {
+        private val KORDIS_STOP_ID_REGEX = Regex("^U0*(\\d+)Z0*(\\d+)$")
+
+        /**
+         * Normalizes zero-padded KORDIS stop IDs (`U01664Z01` -> `U1664Z1`) so GTFS-RT stop_ids
+         * match static GTFS `stop_times.stop_id` rows.
+         */
+        fun normalizeStopId(stopId: String): String {
+            val match = KORDIS_STOP_ID_REGEX.matchEntire(stopId.trim()) ?: return stopId.trim()
+            return "U${match.groupValues[1]}Z${match.groupValues[2]}"
+        }
+
+        /**
+         * Estimates real-time delay in seconds by comparing a vehicle's live GPS fix & target `stop_id`
+         * against the trip's scheduled `stop_times`.
+         */
+        fun estimateDelayFromGps(
+            vp: GtfsRtVehiclePosition,
+            stops: List<GtfsRtTripStop>,
+            timezone: ZoneId,
+        ): Int? {
+            if (stops.isEmpty()) return null
+            val tsSec = vp.timestampEpochSec ?: return null
+            val zoned = Instant.ofEpochSecond(tsSec).atZone(timezone)
+            var nowSec = zoned.hour * 3600 + zoned.minute * 60 + zoned.second
+
+            // Adjust for post-midnight trips (>= 24:00:00 in GTFS)
+            val firstDep = stops.first().departureSec
+            if (firstDep >= 86_400 && nowSec < 6 * 3600) {
+                nowSec += 86_400
+            }
+
+            val rawStopId = vp.stopId?.trim()
+            val normalizedTarget = rawStopId?.let(::normalizeStopId)
+            val matchedIndex = if (!rawStopId.isNullOrEmpty()) {
+                stops.indexOfFirst { s ->
+                    s.stopId == rawStopId || normalizeStopId(s.stopId) == normalizedTarget
+                }.takeIf { it >= 0 }
+            } else {
+                null
+            }
+
+            val idx = matchedIndex ?: findClosestStopIndex(vp.lat, vp.lon, stops) ?: return null
+            val cur = stops[idx]
+
+            val expectedSec: Double = when {
+                idx == 0 -> {
+                    // Vehicle is still at starting terminus before departure -> on time (0s)
+                    if (nowSec <= cur.departureSec) return 0
+                    cur.departureSec.toDouble()
+                }
+                vp.isAtStop -> cur.arrivalSec.toDouble()
+                else -> {
+                    val prev = stops[idx - 1]
+                    val dx = cur.lat - prev.lat
+                    val dy = cur.lon - prev.lon
+                    val denom = dx * dx + dy * dy
+                    val frac = if (denom > 1e-12) {
+                        (((vp.lat - prev.lat) * dx + (vp.lon - prev.lon) * dy) / denom).coerceIn(0.0, 1.0)
+                    } else {
+                        0.5
+                    }
+                    prev.departureSec + frac * (cur.arrivalSec - prev.departureSec)
+                }
+            }
+
+            val delaySec = (nowSec - expectedSec).roundToInt()
+            // Ignore obvious stale/mismatched trips (e.g. > 90 min late or > 10 min early)
+            if (delaySec < -600 || delaySec > 5_400) return null
+            return delaySec
+        }
+
+        private fun findClosestStopIndex(lat: Double, lon: Double, stops: List<GtfsRtTripStop>): Int? {
+            var bestIdx = -1
+            var bestDistSq = Double.MAX_VALUE
+            for (i in stops.indices) {
+                val s = stops[i]
+                if (!SchedulePositionInterpolator.isValidCoordinate(s.lat, s.lon)) continue
+                val dLat = s.lat - lat
+                val dLon = s.lon - lon
+                val dSq = dLat * dLat + dLon * dLon
+                if (dSq < bestDistSq) {
+                    bestDistSq = dSq
+                    bestIdx = i
+                }
+            }
+            return bestIdx.takeIf { it >= 0 }
+        }
     }
 }

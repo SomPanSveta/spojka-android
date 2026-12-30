@@ -87,6 +87,8 @@ class RegionRegistry(
                     realtimeSource = RealtimeSourceConfig(
                         vehiclePositionsUrl = "https://gis.brno.cz/ags1/rest/services/ODAE/ODAE_public_transit_positional_feature_service/FeatureServer/0/query?where=1%3D1&outFields=*&f=json",
                         serviceAlertsUrl = "https://gis.brno.cz/ags1/rest/services/Hosted/IDS_JMK_v%C3%BDluky_a_odklony_zdroj_GeoJSON/FeatureServer/0/query?where=isvalid%3D%27-1%27&outFields=*&f=pjson",
+                        gtfsRtVehiclePositionsUrl = "https://kordis-jmk.cz/gtfs/gtfsReal.dat",
+                        gtfsRtAlertsUrl = "https://kordis-jmk.cz/gtfs/gtfsReal.dat",
                         pollIntervalSeconds = 15,
                         attribution = "OpenDataBrno / KORDIS JMK / DPMB (CC BY 4.0)",
                     ),

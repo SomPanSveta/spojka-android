@@ -5,6 +5,13 @@ All notable changes to **Spoj** (`dev.spoj.transit`) will be documented in this 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.4] - 2026-12-30
+
+### Added
+- **Live Brno / IDS JMK GPS vehicle positions & real-time delays (`https://kordis-jmk.cz/gtfs/gtfsReal.dat`):**
+  - Connected `cz_brno_jmk` to the official, unauthenticated KORDIS JMK GTFS-Realtime Protobuf feed (CC BY 4.0, ~1,780 live vehicles + alerts).
+  - Enhanced `GtfsRtRealtimeProvider` with batch SQLite `trip_id` enrichment (`RegionDao.getTripsWithStopsBatch`), 10-second in-memory feed caching, KORDIS stop ID normalization (`U01664Z01` ↔ `U1664Z1`), and live GPS-to-schedule delay calculation (`estimateDelayFromGps`) so Brno trams, trolleybuses, buses, and regional lines now display live delays (`+2 min`, `Načas`, `-1 min`) on Departure Boards, Home Favorites, Connection Results, and live GPS markers on the Map.
+
 ## [0.2.3] - 2026-12-30
 
 ### Added

@@ -360,6 +360,38 @@ class GtfsRtProtoDecoderTest {
         fun toByteArray(): ByteArray = out.toByteArray()
     }
 
+    @Test
+    fun `GtfsRtRealtimeProvider normalizes KORDIS stop IDs and computes live GPS delay`() {
+        assertEquals("U1664Z1", GtfsRtRealtimeProvider.normalizeStopId("U01664Z01"))
+        assertEquals("U1266Z2", GtfsRtRealtimeProvider.normalizeStopId("U01266Z02"))
+        assertEquals("STOP_A", GtfsRtRealtimeProvider.normalizeStopId("STOP_A"))
+
+        val tz = java.time.ZoneId.of("Europe/Prague")
+        // 2026-12-30 15:02:30 CET = 15*3600 + 2*60 + 30 = 54150s
+        val tsMidwayLate = java.time.ZonedDateTime.of(2026, 12, 30, 15, 2, 30, 0, tz).toEpochSecond()
+        val stops = listOf(
+            GtfsRtTripStop(1, "U1256Z2", arrivalSec = 54_000, departureSec = 54_000, lat = 49.176, lon = 16.620),
+            GtfsRtTripStop(2, "U1266Z2", arrivalSec = 54_060, departureSec = 54_060, lat = 49.180, lon = 16.620),
+        )
+        // Vehicle is halfway between stop 1 (15:00:00) and stop 2 (15:01:00) -> expected 15:00:30 -> actual 15:02:30 => +120s (+2 min)
+        val vpMidway = GtfsRtVehiclePosition(
+            entityId = "v1",
+            tripId = "34157",
+            routeId = null,
+            lat = 49.178,
+            lon = 16.620,
+            stopId = "U01266Z02",
+            isAtStop = false,
+            timestampEpochSec = tsMidwayLate,
+        )
+        assertEquals(120, GtfsRtRealtimeProvider.estimateDelayFromGps(vpMidway, stops, tz))
+
+        // Vehicle waiting at starting terminus before departure -> 0s (on time)
+        val tsTerminusEarly = java.time.ZonedDateTime.of(2026, 12, 30, 14, 55, 0, 0, tz).toEpochSecond()
+        val vpTerminus = vpMidway.copy(stopId = "U01256Z02", lat = 49.176, timestampEpochSec = tsTerminusEarly)
+        assertEquals(0, GtfsRtRealtimeProvider.estimateDelayFromGps(vpTerminus, stops, tz))
+    }
+
     private fun protoMessage(block: ProtoBuilder.() -> Unit): ByteArray =
         ProtoBuilder().apply(block).toByteArray()
 }

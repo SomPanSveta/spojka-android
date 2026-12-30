@@ -5,6 +5,12 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.5] - 2026-12-30
+
+### Fixed
+- **Eliminated Duplicate Physical Vehicles on Map (`VehiclePosition`, `GtfsRtRealtimeProvider`, `MapViewModel`):**
+  - Propagated `vehicleLabel` (physical fleet number, e.g. `"2042"`) from GTFS-RT `VehicleDescriptor` so KORDIS's split-calendar duplicate entities (`20420`, `20421`, `20150..20153`) collapse cleanly into **1 single marker per physical vehicle** on the map (cutting ~670 duplicate KORDIS markers down to the ~350 real buses/trams while preserving all `trip_id` mappings for departure and routing delay lookups).
+
 ## [0.12.4] - 2026-12-30
 
 ### Fixed

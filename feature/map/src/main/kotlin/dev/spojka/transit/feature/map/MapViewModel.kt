@@ -750,17 +750,32 @@ class MapViewModel(
 
         result.fold(
             onSuccess = { fetched ->
-                // Deduplicate physical vehicles by vehicleId (e.g. KORDIS emits paired FeedEntities
-                // for split urban/regional calendar trips on the same bus), preferring entries
-                // with a resolved delay and the freshest timestamp.
+                // Deduplicate physical vehicles for the map: KORDIS emits 2-4 FeedEntities per
+                // physical bus with suffixed vehicleIds ("20150", "20151", "20152") sharing the
+                // same fleet `vehicleLabel` ("2015") and GPS coordinates across split calendar trips.
+                // Prefer entries with a resolved delay, then freshest timestamp, then lowest vehicleId
+                // for deterministic marker identity across polls.
                 val validVehicles = fetched
                     .asSequence()
                     .filter { MapGeoJsonBuilder.isValidCoordinate(it.lat, it.lon) }
                     .sortedWith(
                         compareByDescending<VehiclePosition> { it.delaySeconds != null }
                             .thenByDescending { it.timestampEpochMs }
+                            .thenBy { it.vehicleId }
                     )
-                    .distinctBy { it.vehicleId }
+                    .distinctBy { v ->
+                        val fleetLabel = v.vehicleLabel?.trim()?.takeIf { it.isNotEmpty() }
+                        if (fleetLabel != null) {
+                            "${v.regionId}|${v.routeShortName}|$fleetLabel"
+                        } else {
+                            v.vehicleId
+                        }
+                    }
+                    .distinctBy { v ->
+                        val latBucket = kotlin.math.round(v.lat * 10_000.0).toLong()
+                        val lonBucket = kotlin.math.round(v.lon * 10_000.0).toLong()
+                        "${v.regionId}|${v.routeShortName}|${v.headsign.orEmpty()}|$latBucket|$lonBucket"
+                    }
                     .toList()
                 val now = clock()
                 var autoSelectVehicleId: String? = null

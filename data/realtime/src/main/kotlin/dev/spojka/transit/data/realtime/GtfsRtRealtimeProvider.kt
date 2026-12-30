@@ -156,6 +156,7 @@ class GtfsRtRealtimeProvider(
                     source = VehiclePositionSource.LIVE_GPS,
                     timestampEpochMs = vp.timestampEpochSec?.let { it * 1_000L } ?: nowMs,
                     occupancyStatus = vp.occupancyStatus,
+                    vehicleLabel = vp.vehicleLabel?.trim()?.takeIf { it.isNotEmpty() },
                 )
             }
         }

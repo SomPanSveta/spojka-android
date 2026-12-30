@@ -62,6 +62,7 @@ data class VehiclePosition(
     val source: VehiclePositionSource,
     val timestampEpochMs: Long,
     val occupancyStatus: OccupancyStatus = OccupancyStatus.UNKNOWN,
+    val vehicleLabel: String? = null,
 )
 
 @Serializable

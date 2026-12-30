@@ -41,6 +41,13 @@ interface MapDataRepository {
 
     suspend fun getStopById(regionId: String, stopId: String): Stop?
 
+    suspend fun findNearestStop(
+        regionId: String,
+        lat: Double,
+        lon: Double,
+        radiusMeters: Double,
+    ): Stop? = null
+
     suspend fun getStopPlatforms(regionId: String, stop: Stop): List<Stop>
 
     suspend fun getStopDepartures(
@@ -128,6 +135,15 @@ class DefaultMapDataRepository(
         regionDatabaseManager.withRegionDao(regionId) { dao ->
             dao.getStopById(stopId)
         }
+
+    override suspend fun findNearestStop(
+        regionId: String,
+        lat: Double,
+        lon: Double,
+        radiusMeters: Double,
+    ): Stop? = regionDatabaseManager.withRegionDao(regionId) { dao ->
+        dao.getNearbyStops(lat, lon, radiusMeters, limit = 1).firstOrNull()?.stop
+    }
 
     override suspend fun getStopPlatforms(regionId: String, stop: Stop): List<Stop> {
         return regionDatabaseManager.withRegionDao(regionId) { dao ->

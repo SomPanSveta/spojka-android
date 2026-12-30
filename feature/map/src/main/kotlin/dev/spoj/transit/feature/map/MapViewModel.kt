@@ -249,11 +249,48 @@ class MapViewModel(
                 delay(viewportDebounceMs)
             }
             val regionId = _uiState.value.activeRegionId
-            val limit = if (zoom >= 14.0) 600 else 350
-            val stops = repository.getStopsInBounds(regionId, bbox, limit = limit)
+            val limit = if (zoom >= 13.5) 2500 else 1200
+            val rawStops = repository.getStopsInBounds(regionId, bbox, limit = limit)
                 .filter { MapGeoJsonBuilder.isValidCoordinate(it.lat, it.lon) }
+            // When zoomed out, prefer station nodes & standalone stops to reduce visual clutter
+            // while keeping every stop in the viewport tappable.
+            val stops = if (zoom < 14.2 && rawStops.size > 400) {
+                val stationLevel = rawStops.filter { it.locationType == 1 || it.parentStation.isNullOrBlank() }
+                if (stationLevel.size >= 40) stationLevel else rawStops
+            } else {
+                rawStops
+            }
             _uiState.update { state ->
                 state.copy(visibleStops = stops)
+            }
+        }
+    }
+
+    /**
+     * Handles a map tap at `(lat, lon)` when no vehicle or rendered stop symbol was directly hit
+     * (for instance, tapping OpenFreeMap's own transit stop icon/label or tapping near a stop dot).
+     * Snaps to the nearest GTFS stop within a zoom-appropriate radius, or dismisses open sheets.
+     */
+    fun onMapCoordinateClicked(lat: Double, lon: Double, zoom: Double) {
+        if (!MapGeoJsonBuilder.isValidCoordinate(lat, lon)) {
+            onDismissBottomSheet()
+            return
+        }
+        val snapRadiusMeters = snapRadiusForZoom(zoom)
+        if (snapRadiusMeters <= 0.0) {
+            onDismissBottomSheet()
+            return
+        }
+
+        val regionId = _uiState.value.activeRegionId
+        stopSelectionJob?.cancel()
+        stopSelectionJob = viewModelScope.launch {
+            val nearest = repository.findNearestStop(regionId, lat, lon, snapRadiusMeters)
+                ?: findNearestInMemory(_uiState.value.visibleStops, lat, lon, snapRadiusMeters)
+            if (nearest != null) {
+                onStopClicked(nearest.stopId, focusCamera = false)
+            } else {
+                onDismissBottomSheet()
             }
         }
     }
@@ -297,7 +334,7 @@ class MapViewModel(
                 stopIds = allStopIds,
                 serviceDate = serviceDate,
                 nowSec = nowSec,
-                limit = 12,
+                limit = 20,
             )
 
             val liveDepartures = overlayLiveDelays(scheduledDepartures, _uiState.value.allVehicles)
@@ -553,6 +590,17 @@ class MapViewModel(
                         val refreshed = validVehicles.firstOrNull { it.vehicleId == sel.vehicle.vehicleId }
                         if (refreshed != null) sel.copy(vehicle = refreshed) else sel
                     }
+                    val (_, refreshedNowSec) = currentServiceDateTime(regionId)
+                    val updatedSelectedStop = state.selectedStop?.let { sel ->
+                        if (sel.isLoading || sel.departures.isEmpty()) {
+                            sel
+                        } else {
+                            sel.copy(
+                                departures = overlayLiveDelays(sel.departures, validVehicles),
+                                currentTimeSec = refreshedNowSec,
+                            )
+                        }
+                    }
 
                     val tracked = pendingTrackTripId
                     if (tracked != null) {
@@ -570,6 +618,7 @@ class MapViewModel(
                         filteredVehicles = filtered,
                         liveVehicleCount = filtered.count { it.source == VehiclePositionSource.LIVE_GPS },
                         estimatedVehicleCount = filtered.count { it.source == VehiclePositionSource.SCHEDULE_ESTIMATED },
+                        selectedStop = updatedSelectedStop,
                         selectedVehicle = updatedSelectedVehicle,
                         lastVehicleUpdateEpochMs = now,
                         isPollingVehicles = false,
@@ -632,6 +681,39 @@ class MapViewModel(
         const val STOP_FOCUS_ZOOM = 16.0
         const val VEHICLE_FOCUS_ZOOM = 15.0
         const val USER_LOCATION_ZOOM = 15.5
+
+        internal fun snapRadiusForZoom(zoom: Double): Double = when {
+            zoom >= 16.0 -> 50.0
+            zoom >= 14.5 -> 75.0
+            zoom >= 13.0 -> 115.0
+            zoom >= 11.8 -> 170.0
+            else -> 0.0
+        }
+
+        private fun findNearestInMemory(
+            stops: List<Stop>,
+            lat: Double,
+            lon: Double,
+            radiusMeters: Double,
+        ): Stop? {
+            if (stops.isEmpty()) return null
+            val cosLat = kotlin.math.cos(Math.toRadians(lat)).coerceAtLeast(0.1)
+            val mPerDegLat = 111_320.0
+            val mPerDegLon = mPerDegLat * cosLat
+            val maxSq = radiusMeters * radiusMeters
+            var best: Stop? = null
+            var bestSq = Double.MAX_VALUE
+            for (stop in stops) {
+                val dy = (stop.lat - lat) * mPerDegLat
+                val dx = (stop.lon - lon) * mPerDegLon
+                val dSq = dx * dx + dy * dy
+                if (dSq <= maxSq && dSq < bestSq) {
+                    bestSq = dSq
+                    best = stop
+                }
+            }
+            return best
+        }
 
         internal fun overlayLiveDelays(
             departures: List<Departure>,

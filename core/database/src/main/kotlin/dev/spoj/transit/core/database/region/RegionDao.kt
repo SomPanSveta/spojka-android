@@ -295,7 +295,8 @@ class RegionDao(
 
     /**
      * Returns stops within the visible map viewport bounding box, strictly excluding sentinel
-     * coordinates (`stop_lat <= 1.0 OR stop_lon <= 1.0`).
+     * coordinates (`stop_lat <= 1.0 OR stop_lon <= 1.0`), ordered by proximity to the viewport
+     * center so central stops are never truncated alphabetically.
      */
     fun getStopsInBounds(
         minLat: Double,
@@ -304,6 +305,8 @@ class RegionDao(
         maxLon: Double,
         limit: Int = 500,
     ): List<Stop> {
+        val centerLat = (minLat + maxLat) / 2.0
+        val centerLon = (minLon + maxLon) / 2.0
         val sql = """
             SELECT stop_id, stop_name, stop_name_ascii, stop_lat, stop_lon,
                    location_type, parent_station, platform_code, zone_id, wheelchair_boarding
@@ -311,14 +314,20 @@ class RegionDao(
             WHERE stop_lat > 1.0 AND stop_lon > 1.0
               AND stop_lat BETWEEN ? AND ?
               AND stop_lon BETWEEN ? AND ?
-            ORDER BY location_type DESC, stop_name ASC
+            ORDER BY ((stop_lat - ?) * (stop_lat - ?) + (stop_lon - ?) * (stop_lon - ?)) ASC
             LIMIT ?
         """.trimIndent()
+        val cLat = centerLat.toString()
+        val cLon = centerLon.toString()
         val args = arrayOf(
             minLat.toString(),
             maxLat.toString(),
             minLon.toString(),
             maxLon.toString(),
+            cLat,
+            cLat,
+            cLon,
+            cLon,
             limit.toString(),
         )
         return db.rawQuery(sql, args).use { cursor ->

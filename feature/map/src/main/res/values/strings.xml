@@ -22,6 +22,7 @@
 
     <!-- Stop Bottom Sheet -->
     <string name="map_stop_platform">Nástupište %1$s</string>
+    <string name="map_stop_platform_short">Nást. %1$s</string>
     <string name="map_stop_action_from">Odtiaľto</string>
     <string name="map_stop_action_to">Navigovať sem</string>
     <string name="map_stop_action_departures">Všetky odchody</string>

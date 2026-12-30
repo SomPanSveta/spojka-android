@@ -5,6 +5,15 @@ All notable changes to **Spoj** (`dev.spoj.transit`) will be documented in this 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.2] - 2026-12-30
+
+### Fixed & Improved
+- **Reliable Tap-on-Stop Live Departures on the Interactive Map (`:core:database`, `:feature:map`):**
+  - **Viewport-Center Stop Ordering (`RegionDao.getStopsInBounds`):** Replaced alphabetical `stop_name ASC` ordering (which dropped stops H–Ž like `Hlavní nádraží` and `Mendlovo náměstí` on dense city maps) with viewport-center distance ordering and raised viewport stop limits (`1,200`–`2,500`) + immediate initial viewport load on map style ready.
+  - **OpenFreeMap Liberty Font Fix & Visible Tappable Stop Pins (`MapLibreHost`):** Fixed missing cluster counts and stop labels by setting OpenFreeMap Liberty's `Noto Sans Bold` / `Noto Sans Regular` font stack, lowered `clusterMaxZoom` to `12`, enlarged tappable stop markers (`7dp` / `9dp` favorite), added a primary highlight ring for the selected stop, and widened tap hit-testing to `28dp`.
+  - **Tap Any Basemap Stop Fallback (`MapViewModel.onMapCoordinateClicked`):** Tapping directly on OpenFreeMap's own transit stop icons/labels (or near any stop, or on a zoomed-in cluster at zoom ≥ 13.5) snaps via `RegionDao.getNearbyStops` to the nearest GTFS stop and immediately opens its live departures.
+  - **Departure-First `StopDetailBottomSheet` (`MapBottomSheets`):** Moved **Najbližšie odchody** (up to 12 live departures with countdowns, live delays, and 6-second auto-refresh) directly below the stop header, added horizontal platform filter chips (`Všetky`, `Nást. 1`, `Nást. 2`…) when a stop has multiple platforms, and made departure rows tap through to the full departure board.
+
 ## [0.4.1] - 2026-12-30
 
 ### Performance

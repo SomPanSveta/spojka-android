@@ -64,6 +64,10 @@ private object MapLayerIds {
     const val STOPS_UNCLUSTERED_CIRCLE_LAYER = "spoj-stops-unclustered-circle"
     const val STOPS_UNCLUSTERED_LABEL_LAYER = "spoj-stops-unclustered-label"
 
+    const val SELECTED_STOP_SOURCE = "spoj-selected-stop-source"
+    const val SELECTED_STOP_HALO_LAYER = "spoj-selected-stop-halo"
+    const val SELECTED_STOP_DOT_LAYER = "spoj-selected-stop-dot"
+
     const val VEHICLES_SOURCE = "spoj-vehicles-source"
     const val VEHICLES_BEARING_LAYER = "spoj-vehicles-bearing-layer"
     const val VEHICLES_BADGE_LAYER = "spoj-vehicles-badge-layer"
@@ -86,6 +90,7 @@ fun MapLibreTransitHost(
     isDarkTheme: Boolean,
     stops: List<Stop>,
     favoriteStopIds: Set<String>,
+    selectedStop: Stop?,
     vehicles: List<VehiclePosition>,
     selectedVehicleId: String?,
     highlightedPolyline: List<GeoPoint>,
@@ -95,7 +100,7 @@ fun MapLibreTransitHost(
     onViewportChanged: (BoundingBox, Double) -> Unit,
     onStopClick: (String) -> Unit,
     onVehicleClick: (String) -> Unit,
-    onEmptyMapClick: () -> Unit,
+    onMapCoordinateClick: (lat: Double, lon: Double, zoom: Double) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -105,7 +110,7 @@ fun MapLibreTransitHost(
     val latestOnViewportChanged by rememberUpdatedState(onViewportChanged)
     val latestOnStopClick by rememberUpdatedState(onStopClick)
     val latestOnVehicleClick by rememberUpdatedState(onVehicleClick)
-    val latestOnEmptyMapClick by rememberUpdatedState(onEmptyMapClick)
+    val latestOnMapCoordinateClick by rememberUpdatedState(onMapCoordinateClick)
 
     val markerRenderer = remember(density) { VehicleMarkerRenderer(density = density.coerceIn(1.5f, 3.5f)) }
     val motionAnimator = remember { VehicleMotionAnimator() }
@@ -168,6 +173,17 @@ fun MapLibreTransitHost(
                 isDarkTheme = isDarkTheme,
             )
             loadedStyle = style
+            // Immediately query stops for the initial visible viewport without requiring a manual pan
+            val bounds = map.projection.visibleRegion.latLngBounds
+            latestOnViewportChanged(
+                BoundingBox(
+                    minLat = bounds.latitudeSouth,
+                    minLon = bounds.longitudeWest,
+                    maxLat = bounds.latitudeNorth,
+                    maxLon = bounds.longitudeEast,
+                ),
+                map.cameraPosition.zoom,
+            )
         }
     }
 
@@ -195,6 +211,20 @@ fun MapLibreTransitHost(
         val style = loadedStyle ?: return@LaunchedEffect
         val source = style.getSourceAs<GeoJsonSource>(MapLayerIds.STOPS_SOURCE) ?: return@LaunchedEffect
         source.setGeoJson(MapGeoJsonBuilder.buildStopsFeatureCollection(stops, favoriteStopIds))
+    }
+
+    // Update highlighted selected stop ring on the map
+    LaunchedEffect(loadedStyle, selectedStop) {
+        val style = loadedStyle ?: return@LaunchedEffect
+        val source = style.getSourceAs<GeoJsonSource>(MapLayerIds.SELECTED_STOP_SOURCE) ?: return@LaunchedEffect
+        val fc = if (selectedStop != null && MapGeoJsonBuilder.isValidCoordinate(selectedStop.lat, selectedStop.lon)) {
+            FeatureCollection.fromFeature(
+                org.maplibre.geojson.Feature.fromGeometry(Point.fromLngLat(selectedStop.lon, selectedStop.lat))
+            )
+        } else {
+            FeatureCollection.fromFeatures(emptyList())
+        }
+        source.setGeoJson(fc)
     }
 
     // Update selected route polyline GeoJsonSource + route color
@@ -298,16 +328,16 @@ fun MapLibreTransitHost(
 
                 map.addOnMapClickListener { latLng ->
                     val screenPt = map.projection.toScreenLocation(latLng)
-                    val tapRadiusPx = 18f * density
-                    val hitBox = RectF(
-                        screenPt.x - tapRadiusPx,
-                        screenPt.y - tapRadiusPx,
-                        screenPt.x + tapRadiusPx,
-                        screenPt.y + tapRadiusPx,
+                    val vehicleTapRadiusPx = 22f * density
+                    val vehicleHitBox = RectF(
+                        screenPt.x - vehicleTapRadiusPx,
+                        screenPt.y - vehicleTapRadiusPx,
+                        screenPt.x + vehicleTapRadiusPx,
+                        screenPt.y + vehicleTapRadiusPx,
                     )
 
                     // 1. Prioritize live/estimated vehicle marker clicks
-                    val vehicleHits = map.queryRenderedFeatures(hitBox, MapLayerIds.VEHICLES_BADGE_LAYER)
+                    val vehicleHits = map.queryRenderedFeatures(vehicleHitBox, MapLayerIds.VEHICLES_BADGE_LAYER)
                     val hitVehicleId = vehicleHits.firstOrNull()
                         ?.getStringProperty(MapGeoJsonBuilder.PROP_VEHICLE_ID)
                     if (!hitVehicleId.isNullOrBlank()) {
@@ -315,24 +345,17 @@ fun MapLibreTransitHost(
                         return@addOnMapClickListener true
                     }
 
-                    // 2. Expand stop cluster on tap
-                    val clusterHits = map.queryRenderedFeatures(hitBox, MapLayerIds.STOPS_CLUSTER_CIRCLE_LAYER)
-                    val clusterGeometry = clusterHits.firstOrNull()?.geometry() as? Point
-                    if (clusterGeometry != null) {
-                        val nextZoom = (map.cameraPosition.zoom + 2.2).coerceAtMost(16.5)
-                        map.animateCamera(
-                            CameraUpdateFactory.newLatLngZoom(
-                                LatLng(clusterGeometry.latitude(), clusterGeometry.longitude()),
-                                nextZoom,
-                            ),
-                            400,
-                        )
-                        return@addOnMapClickListener true
-                    }
+                    val stopTapRadiusPx = 28f * density
+                    val stopHitBox = RectF(
+                        screenPt.x - stopTapRadiusPx,
+                        screenPt.y - stopTapRadiusPx,
+                        screenPt.x + stopTapRadiusPx,
+                        screenPt.y + stopTapRadiusPx,
+                    )
 
-                    // 3. Individual stop click -> open Stop Bottom Sheet
+                    // 2. Individual stop click -> open Stop Departures Bottom Sheet immediately
                     val stopHits = map.queryRenderedFeatures(
-                        hitBox,
+                        stopHitBox,
                         MapLayerIds.STOPS_UNCLUSTERED_CIRCLE_LAYER,
                         MapLayerIds.STOPS_UNCLUSTERED_LABEL_LAYER,
                     )
@@ -343,8 +366,33 @@ fun MapLibreTransitHost(
                         return@addOnMapClickListener true
                     }
 
-                    latestOnEmptyMapClick()
-                    false
+                    // 3. Stop cluster tap: open departures directly when already zoomed in, else expand cluster
+                    val clusterHits = map.queryRenderedFeatures(stopHitBox, MapLayerIds.STOPS_CLUSTER_CIRCLE_LAYER)
+                    val clusterGeometry = clusterHits.firstOrNull()?.geometry() as? Point
+                    if (clusterGeometry != null) {
+                        val zoom = map.cameraPosition.zoom
+                        if (zoom >= 13.5) {
+                            latestOnMapCoordinateClick(
+                                clusterGeometry.latitude(),
+                                clusterGeometry.longitude(),
+                                zoom,
+                            )
+                        } else {
+                            val nextZoom = (zoom + 2.2).coerceAtMost(15.5)
+                            map.animateCamera(
+                                CameraUpdateFactory.newLatLngZoom(
+                                    LatLng(clusterGeometry.latitude(), clusterGeometry.longitude()),
+                                    nextZoom,
+                                ),
+                                400,
+                            )
+                        }
+                        return@addOnMapClickListener true
+                    }
+
+                    // 4. Coordinate-snap fallback (e.g. tapping OpenFreeMap's own stop icon/label)
+                    latestOnMapCoordinateClick(latLng.latitude, latLng.longitude, map.cameraPosition.zoom)
+                    true
                 }
 
                 mapLibreMap = map
@@ -394,8 +442,8 @@ private fun installTransitLayers(
     // 2. Dynamic Clustered Stops source & layers
     val clusterOptions = GeoJsonOptions()
         .withCluster(true)
-        .withClusterRadius(50)
-        .withClusterMaxZoom(13)
+        .withClusterRadius(42)
+        .withClusterMaxZoom(12)
     style.addSource(GeoJsonSource(MapLayerIds.STOPS_SOURCE, clusterOptions))
 
     val clusterColor = if (isDarkTheme) "#3B82F6" else "#0B57D0"
@@ -431,6 +479,7 @@ private fun installTransitLayers(
             .withFilter(Expression.has("point_count"))
             .withProperties(
                 PropertyFactory.textField(Expression.toString(Expression.get("point_count"))),
+                PropertyFactory.textFont(arrayOf("Noto Sans Bold")),
                 PropertyFactory.textSize(12f),
                 PropertyFactory.textColor(AndroidColor.WHITE),
                 PropertyFactory.textAllowOverlap(true),
@@ -438,7 +487,7 @@ private fun installTransitLayers(
             )
     )
 
-    // Unclustered individual stop/platform circles (visible zoomed in >= 14 or unclustered points)
+    // Unclustered individual stop/platform circles (crisp & clearly tappable from zoom 13+)
     style.addLayer(
         CircleLayer(MapLayerIds.STOPS_UNCLUSTERED_CIRCLE_LAYER, MapLayerIds.STOPS_SOURCE)
             .withFilter(Expression.not(Expression.has("point_count")))
@@ -446,8 +495,8 @@ private fun installTransitLayers(
                 PropertyFactory.circleRadius(
                     Expression.switchCase(
                         Expression.eq(Expression.get(MapGeoJsonBuilder.PROP_IS_FAVORITE), Expression.literal(true)),
-                        Expression.literal(7.5f),
-                        Expression.literal(5.5f),
+                        Expression.literal(9.0f),
+                        Expression.literal(7.0f),
                     )
                 ),
                 PropertyFactory.circleColor(
@@ -457,25 +506,44 @@ private fun installTransitLayers(
                         Expression.literal(if (isDarkTheme) "#93C5FD" else "#0B57D0"),
                     )
                 ),
-                PropertyFactory.circleStrokeWidth(2.0f),
+                PropertyFactory.circleStrokeWidth(2.4f),
                 PropertyFactory.circleStrokeColor(if (isDarkTheme) "#111318" else "#FFFFFF"),
             )
     )
 
-    // Stop name + platform code labels when zoomed close (>= 14)
+    // Stop name + platform code labels using OpenFreeMap Liberty's Noto Sans font stack
     val stopLabelLayer = SymbolLayer(MapLayerIds.STOPS_UNCLUSTERED_LABEL_LAYER, MapLayerIds.STOPS_SOURCE)
         .withFilter(Expression.not(Expression.has("point_count")))
         .withProperties(
             PropertyFactory.textField(Expression.get(MapGeoJsonBuilder.PROP_DISPLAY_LABEL)),
+            PropertyFactory.textFont(arrayOf("Noto Sans Regular")),
             PropertyFactory.textSize(11.5f),
             PropertyFactory.textOffset(arrayOf(0f, 1.35f)),
             PropertyFactory.textAnchor(Property.TEXT_ANCHOR_TOP),
             PropertyFactory.textColor(if (isDarkTheme) "#E2E2E9" else "#1A1C1E"),
             PropertyFactory.textHaloColor(if (isDarkTheme) "#111318" else "#FFFFFF"),
-            PropertyFactory.textHaloWidth(1.5f),
+            PropertyFactory.textHaloWidth(1.6f),
         )
     stopLabelLayer.minZoom = 14.0f
     style.addLayer(stopLabelLayer)
+
+    // Selected stop highlight ring so the active stop stands out immediately on the map
+    style.addSource(GeoJsonSource(MapLayerIds.SELECTED_STOP_SOURCE))
+    style.addLayer(
+        CircleLayer(MapLayerIds.SELECTED_STOP_HALO_LAYER, MapLayerIds.SELECTED_STOP_SOURCE).withProperties(
+            PropertyFactory.circleRadius(18f),
+            PropertyFactory.circleColor("#0B57D0"),
+            PropertyFactory.circleOpacity(0.24f),
+        )
+    )
+    style.addLayer(
+        CircleLayer(MapLayerIds.SELECTED_STOP_DOT_LAYER, MapLayerIds.SELECTED_STOP_SOURCE).withProperties(
+            PropertyFactory.circleRadius(10f),
+            PropertyFactory.circleColor("#0B57D0"),
+            PropertyFactory.circleStrokeWidth(3.0f),
+            PropertyFactory.circleStrokeColor("#FFFFFF"),
+        )
+    )
 
     // 3. User location indicator
     style.addSource(GeoJsonSource(MapLayerIds.USER_LOCATION_SOURCE))

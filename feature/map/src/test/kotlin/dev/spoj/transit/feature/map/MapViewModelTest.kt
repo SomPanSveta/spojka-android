@@ -52,6 +52,7 @@ class MapViewModelTest {
         val favoritesFlow = MutableStateFlow<Set<String>>(emptySet())
 
         var stopsInBounds: List<Stop> = emptyList()
+        var nearestStop: Stop? = null
         var departuresByStop: List<Departure> = emptyList()
         var vehicles: List<VehiclePosition> = emptyList()
         var alerts: List<ServiceAlert> = emptyList()
@@ -70,7 +71,14 @@ class MapViewModelTest {
             stopsInBounds
 
         override suspend fun getStopById(regionId: String, stopId: String): Stop? =
-            stopsInBounds.firstOrNull { it.stopId == stopId }
+            stopsInBounds.firstOrNull { it.stopId == stopId } ?: nearestStop?.takeIf { it.stopId == stopId }
+
+        override suspend fun findNearestStop(
+            regionId: String,
+            lat: Double,
+            lon: Double,
+            radiusMeters: Double,
+        ): Stop? = nearestStop
 
         override suspend fun getStopPlatforms(regionId: String, stop: Stop): List<Stop> =
             listOf(stop)
@@ -376,5 +384,68 @@ class MapViewModelTest {
         vm.onSwitchRegion(RegionRegistry.REGION_TRENCIN_TSK)
         advanceUntilIdle()
         assertFalse(vm.uiState.value.isRegionInstalled)
+    }
+
+    @Test
+    fun `tapping map near a stop opens its departures and tapping empty space dismisses sheet`() = runTest {
+        val repo = FakeMapDataRepository()
+        val ceska = Stop("stop_ceska", "Česká", "ceska", 49.1976, 16.6056, platformCode = "1")
+        repo.nearestStop = ceska
+        repo.departuresByStop = listOf(
+            Departure(
+                tripId = "trip_12",
+                routeId = "r12",
+                routeShortName = "12",
+                routeType = RouteType.TRAM,
+                headsign = "Technologický park",
+                stopId = "stop_ceska",
+                platformCode = "1",
+                scheduledDepartureSec = 8 * 3600 + 34 * 60,
+                serviceDate = 20260415,
+                effectiveTimeSec = 8 * 3600 + 34 * 60,
+            )
+        )
+
+        val vm = createViewModel(repo)
+        advanceUntilIdle()
+
+        // Tap near Česká on the basemap at zoom 15.0 -> snaps & loads departures
+        vm.onMapCoordinateClicked(49.1977, 16.6057, zoom = 15.0)
+        advanceUntilIdle()
+
+        val selected = vm.uiState.value.selectedStop
+        assertNotNull(selected)
+        assertEquals("Česká", selected!!.stop.stopName)
+        assertEquals(1, selected.departures.size)
+        assertEquals("12", selected.departures.first().routeShortName)
+
+        // Subsequent vehicle poll refreshes live delay on the open stop departure sheet
+        repo.vehicles = listOf(
+            VehiclePosition(
+                vehicleId = "veh_12",
+                regionId = RegionRegistry.REGION_BRNO_JMK,
+                routeShortName = "12",
+                routeType = RouteType.TRAM,
+                tripId = "trip_12",
+                headsign = "Technologický park",
+                lat = 49.196,
+                lon = 16.606,
+                delaySeconds = 120,
+                source = VehiclePositionSource.LIVE_GPS,
+                timestampEpochMs = 16_000L,
+            )
+        )
+        vm.refreshVehiclesOnce()
+        advanceUntilIdle()
+
+        val refreshedDep = vm.uiState.value.selectedStop!!.departures.first()
+        assertEquals(120, refreshedDep.delaySeconds)
+        assertTrue(refreshedDep.isRealtime)
+
+        // Tapping empty space with no nearby stop dismisses the bottom sheet
+        repo.nearestStop = null
+        vm.onMapCoordinateClicked(49.1500, 16.5000, zoom = 15.0)
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.selectedStop)
     }
 }

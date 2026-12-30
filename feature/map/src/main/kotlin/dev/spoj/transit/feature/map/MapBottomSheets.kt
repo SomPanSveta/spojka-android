@@ -1,6 +1,8 @@
 package dev.spoj.transit.feature.map
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,6 +31,7 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,6 +40,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -137,7 +145,112 @@ fun StopDetailBottomSheet(
                 }
             }
 
-            // Primary action buttons: "Odtiaľto" / "Navigovať sem" / "Všetky odchody"
+            // Contextual service alerts
+            if (detail.alerts.isNotEmpty()) {
+                ServiceAlertBanner(alerts = detail.alerts)
+            }
+
+            // Optional platform filter chips when the stop has multiple numbered platforms
+            val distinctPlatforms = remember(detail.stop.stopId, detail.departures) {
+                detail.departures
+                    .mapNotNull { it.platformCode?.trim()?.takeIf { p -> p.isNotEmpty() } }
+                    .distinct()
+                    .sorted()
+            }
+            var selectedPlatform by remember(detail.stop.stopId) { mutableStateOf<String?>(null) }
+
+            // Live next departures header (prominently placed right below header)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(R.string.map_stop_next_departures),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = stringResource(R.string.map_stop_action_departures),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onOpenDepartures(detail.stop) }
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                )
+            }
+
+            if (distinctPlatforms.size > 1) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    FilterChip(
+                        selected = selectedPlatform == null,
+                        onClick = { selectedPlatform = null },
+                        label = { Text(stringResource(R.string.map_filter_all)) },
+                    )
+                    distinctPlatforms.forEach { platform ->
+                        FilterChip(
+                            selected = selectedPlatform == platform,
+                            onClick = {
+                                selectedPlatform = if (selectedPlatform == platform) null else platform
+                            },
+                            label = { Text(stringResource(R.string.map_stop_platform_short, platform)) },
+                        )
+                    }
+                }
+            }
+
+            val displayedDepartures = remember(detail.departures, selectedPlatform) {
+                if (selectedPlatform == null) {
+                    detail.departures
+                } else {
+                    detail.departures.filter { it.platformCode?.trim() == selectedPlatform }
+                }
+            }
+
+            when {
+                detail.isLoading -> {
+                    SkeletonList(itemCount = 3)
+                }
+                displayedDepartures.isEmpty() -> {
+                    Text(
+                        text = stringResource(R.string.map_stop_no_departures),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                }
+                else -> {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 260.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        items(
+                            items = displayedDepartures.take(12),
+                            key = { "${it.tripId}_${it.stopId}_${it.scheduledDepartureSec}" },
+                        ) { dep ->
+                            StopDepartureRow(
+                                departure = dep,
+                                currentTimeSec = detail.currentTimeSec,
+                                onClick = { onOpenDepartures(detail.stop) },
+                            )
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+            // Compact action buttons: "Odtiaľto" / "Navigovať sem"
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -177,64 +290,6 @@ fun StopDetailBottomSheet(
                     )
                 }
             }
-
-            OutlinedButton(
-                onClick = { onOpenDepartures(detail.stop) },
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Schedule,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(text = stringResource(R.string.map_stop_action_departures))
-            }
-
-            // Contextual service alerts
-            if (detail.alerts.isNotEmpty()) {
-                ServiceAlertBanner(alerts = detail.alerts)
-            }
-
-            // Live next departures section
-            Text(
-                text = stringResource(R.string.map_stop_next_departures),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            when {
-                detail.isLoading -> {
-                    SkeletonList(itemCount = 3)
-                }
-                detail.departures.isEmpty() -> {
-                    Text(
-                        text = stringResource(R.string.map_stop_no_departures),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 8.dp),
-                    )
-                }
-                else -> {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 230.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(
-                            items = detail.departures.take(8),
-                            key = { "${it.tripId}_${it.stopId}_${it.scheduledDepartureSec}" },
-                        ) { dep ->
-                            StopDepartureRow(
-                                departure = dep,
-                                currentTimeSec = detail.currentTimeSec,
-                            )
-                        }
-                    }
-                }
-            }
         }
     }
 }
@@ -243,6 +298,7 @@ fun StopDetailBottomSheet(
 private fun StopDepartureRow(
     departure: Departure,
     currentTimeSec: Int,
+    onClick: () -> Unit,
 ) {
     val liveSec = departure.effectiveTimeSec + (departure.delaySeconds ?: 0)
     val minutesUntil = max(0, (liveSec - currentTimeSec) / 60)
@@ -250,7 +306,9 @@ private fun StopDepartureRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 2.dp),
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {

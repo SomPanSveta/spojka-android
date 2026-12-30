@@ -12,8 +12,8 @@ android {
         applicationId = "dev.spoj.transit"
         minSdk = 26
         targetSdk = 36
-        versionCode = 12
-        versionName = "0.4.1"
+        versionCode = 13
+        versionName = "0.4.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

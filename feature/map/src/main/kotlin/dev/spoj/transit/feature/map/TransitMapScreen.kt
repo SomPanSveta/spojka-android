@@ -138,6 +138,7 @@ fun TransitMapScreen(
             isDarkTheme = isDarkTheme,
             stops = filteredStops,
             favoriteStopIds = uiState.favoriteStopIds,
+            selectedStop = uiState.selectedStop?.stop,
             vehicles = uiState.filteredVehicles,
             selectedVehicleId = uiState.selectedVehicle?.vehicle?.vehicleId,
             highlightedPolyline = uiState.highlightedPolyline,
@@ -147,7 +148,7 @@ fun TransitMapScreen(
             onViewportChanged = viewModel::onViewportChanged,
             onStopClick = { stopId -> viewModel.onStopClicked(stopId) },
             onVehicleClick = { vehicleId -> viewModel.onVehicleClicked(vehicleId) },
-            onEmptyMapClick = viewModel::onDismissBottomSheet,
+            onMapCoordinateClick = viewModel::onMapCoordinateClicked,
             modifier = Modifier.fillMaxSize(),
         )
 

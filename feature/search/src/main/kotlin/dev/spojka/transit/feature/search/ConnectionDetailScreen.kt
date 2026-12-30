@@ -108,8 +108,6 @@ fun ConnectionDetailScreen(
     val isTrackingThis = companionState != null && companionState?.itinerary == itinerary
     val expandedIntermediates = remember { mutableStateMapOf<Int, Boolean>() }
     var showSmsSheet by remember { mutableStateOf(false) }
-    var scheduledReminderLeadMin by remember(itinerary, serviceDate) { mutableStateOf<Int?>(null) }
-    var reminderFeedbackText by remember(itinerary, serviceDate) { mutableStateOf<String?>(null) }
     val summaryLocale = if (Locale.getDefault().language.startsWith("cs", ignoreCase = true)) {
         SummaryLocale.CS
     } else {
@@ -266,7 +264,54 @@ fun ConnectionDetailScreen(
                 }
             }
 
-            // Top Interactive MapLibre Mini-Map
+            // Step-by-step legs first so actual buses, transfers, and times are visible immediately
+            val hasTransfers = itinerary.transitLegs.size > 1
+            val firstTransitIdx = itinerary.legs.indexOfFirst { it is ItineraryLeg.TransitLeg }
+            itemsIndexed(itinerary.legs, key = { idx, _ -> "leg_$idx" }) { idx, leg ->
+                when (leg) {
+                    is ItineraryLeg.WalkLeg -> Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        WalkLegCard(leg)
+                    }
+                    is ItineraryLeg.TransferLeg -> Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        TransferLegCard(
+                            leg = leg,
+                            onNavigateToStop = { lat, lon, name ->
+                                openExternalMapsForStop(context, lat, lon, name)
+                            },
+                        )
+                    }
+                    is ItineraryLeg.TransitLeg -> {
+                        val isDirectSameStopTransfer = idx > 0 &&
+                            itinerary.legs[idx - 1] is ItineraryLeg.TransitLeg
+                        val showBoardingCompass = (idx == firstTransitIdx || idx > firstTransitIdx) &&
+                            leg.fromLat > 1.0 && leg.fromLon > 1.0
+                        val noticeForThisLeg = legShiftNotice?.takeIf { it.legIndex == idx }
+                        val carouselItems = legCarouselOptions[idx].orEmpty().ifEmpty { listOf(leg) }
+                        TransitLegCarousel(
+                            activeLeg = leg,
+                            carouselLegs = carouselItems,
+                            liveVehicleStops = liveVehicleStops,
+                            expanded = expandedIntermediates[idx] == true,
+                            isShifting = shiftingLegIndex == idx,
+                            showSwipeHint = hasTransfers,
+                            showSameStopTransferBanner = isDirectSameStopTransfer && leg.transferMarginSec != null,
+                            showBoardingCompass = showBoardingCompass,
+                            shiftNotice = noticeForThisLeg,
+                            onSelectCarouselLeg = { chosen -> onSelectCarouselLeg(idx, chosen) },
+                            onFallbackShiftEarlier = { onShiftTransitLeg(idx, -1) },
+                            onFallbackShiftLater = { onShiftTransitLeg(idx, +1) },
+                            onToggleExpanded = {
+                                expandedIntermediates[idx] = !(expandedIntermediates[idx] == true)
+                            },
+                            onNavigateToStop = { lat, lon, name ->
+                                openExternalMapsForStop(context, lat, lon, name)
+                            },
+                        )
+                    }
+                }
+            }
+
+            // Interactive MapLibre Mini-Map below the itinerary legs
             item(key = "mini_map_preview") {
                 Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                     ItineraryMiniMap(
@@ -276,7 +321,7 @@ fun ConnectionDetailScreen(
                 }
             }
 
-            // "Idem týmto spojom" Trip Companion CTA
+            // "Idem týmto spojom" Trip Companion CTA below the map
             item(key = "trip_companion_cta") {
                 Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                     if (isTrackingThis) {
@@ -330,95 +375,6 @@ fun ConnectionDetailScreen(
                 }
             }
 
-            // Departure Reminder ("Pripomenúť" 5 min / 10 min before departure)
-            if (itinerary.transitLegs.isNotEmpty()) {
-                item(key = "departure_reminder_row") {
-                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                        DepartureReminderCard(
-                            selectedLeadMinutes = scheduledReminderLeadMin,
-                            feedbackText = reminderFeedbackText,
-                            onSelectLeadMinutes = { leadMin ->
-                                if (scheduledReminderLeadMin == leadMin) {
-                                    DepartureReminderScheduler.cancel(context, itinerary, serviceDate, leadMin)
-                                    scheduledReminderLeadMin = null
-                                    reminderFeedbackText = context.getString(R.string.detail_reminder_cancelled)
-                                } else {
-                                    scheduledReminderLeadMin?.let { prev ->
-                                        DepartureReminderScheduler.cancel(context, itinerary, serviceDate, prev)
-                                    }
-                                    when (DepartureReminderScheduler.schedule(context, itinerary, serviceDate, leadMin)) {
-                                        is ReminderScheduleOutcome.Scheduled -> {
-                                            scheduledReminderLeadMin = leadMin
-                                            reminderFeedbackText = context.getString(
-                                                R.string.detail_reminder_scheduled,
-                                                leadMin,
-                                            )
-                                        }
-                                        ReminderScheduleOutcome.DepartureTooSoon -> {
-                                            scheduledReminderLeadMin = null
-                                            reminderFeedbackText = context.getString(R.string.detail_reminder_too_soon)
-                                        }
-                                        ReminderScheduleOutcome.NoTransitLeg,
-                                        is ReminderScheduleOutcome.Failed,
-                                        -> {
-                                            scheduledReminderLeadMin = null
-                                            reminderFeedbackText = null
-                                        }
-                                    }
-                                }
-                            },
-                        )
-                    }
-                }
-            }
-
-            // Step-by-step legs
-            val hasTransfers = itinerary.transitLegs.size > 1
-            val firstTransitIdx = itinerary.legs.indexOfFirst { it is ItineraryLeg.TransitLeg }
-            itemsIndexed(itinerary.legs, key = { idx, _ -> "leg_$idx" }) { idx, leg ->
-                when (leg) {
-                    is ItineraryLeg.WalkLeg -> Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                        WalkLegCard(leg)
-                    }
-                    is ItineraryLeg.TransferLeg -> Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                        TransferLegCard(
-                            leg = leg,
-                            onNavigateToStop = { lat, lon, name ->
-                                openExternalMapsForStop(context, lat, lon, name)
-                            },
-                        )
-                    }
-                    is ItineraryLeg.TransitLeg -> {
-                        val isDirectSameStopTransfer = idx > 0 &&
-                            itinerary.legs[idx - 1] is ItineraryLeg.TransitLeg
-                        val showBoardingCompass = (idx == firstTransitIdx || idx > firstTransitIdx) &&
-                            leg.fromLat > 1.0 && leg.fromLon > 1.0
-                        val noticeForThisLeg = legShiftNotice?.takeIf { it.legIndex == idx }
-                        val carouselItems = legCarouselOptions[idx].orEmpty().ifEmpty { listOf(leg) }
-                        TransitLegCarousel(
-                            activeLeg = leg,
-                            carouselLegs = carouselItems,
-                            liveVehicleStops = liveVehicleStops,
-                            expanded = expandedIntermediates[idx] == true,
-                            isShifting = shiftingLegIndex == idx,
-                            showSwipeHint = hasTransfers,
-                            showSameStopTransferBanner = isDirectSameStopTransfer && leg.transferMarginSec != null,
-                            showBoardingCompass = showBoardingCompass,
-                            shiftNotice = noticeForThisLeg,
-                            onSelectCarouselLeg = { chosen -> onSelectCarouselLeg(idx, chosen) },
-                            onFallbackShiftEarlier = { onShiftTransitLeg(idx, -1) },
-                            onFallbackShiftLater = { onShiftTransitLeg(idx, +1) },
-                            onToggleExpanded = {
-                                expandedIntermediates[idx] = !(expandedIntermediates[idx] == true)
-                            },
-                            onNavigateToStop = { lat, lon, name ->
-                                openExternalMapsForStop(context, lat, lon, name)
-                            },
-                        )
-                    }
-                }
-            }
-
             // Bottom SMS ticket & Official Carrier App CTA (whenever either is configured on region)
             if (smsTickets.isNotEmpty() || carrierApps.isNotEmpty()) {
                 item(key = "sms_ticket_cta") {
@@ -439,32 +395,6 @@ fun ConnectionDetailScreen(
                                     R.string.detail_tickets_and_apps
                                 }
                             )
-                        )
-                    }
-                }
-            }
-
-            item(key = "share_calendar_row") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = { shareItinerary(context, itinerary, summaryLocale) },
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp),
-                    ) {
-                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.detail_share),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }

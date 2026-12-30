@@ -5,6 +5,14 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.3] - 2026-12-30
+
+### Improved
+- **Streamlined Connection Detail Layout (`ConnectionDetailScreen`):**
+  - Moved the itinerary steps (walking, transit legs, transfers) right to the top so departures and buses are visible immediately without scrolling.
+  - Moved the interactive mini-map and **Idem týmto spojom** button below the itinerary legs.
+  - Removed the **Pripomenúť** card and the duplicate bottom **Zdieľať** button (sharing remains accessible via the top-right share icon).
+
 ## [0.12.2] - 2026-12-30
 
 ### Improved

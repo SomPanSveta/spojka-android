@@ -5,6 +5,12 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.2] - 2026-12-30
+
+### Improved
+- **Full-Screen Expandable Map Bottom Sheet (`TransitMapScreen`, `MapBottomSheets`):** Upgraded Stop and Vehicle bottom sheets to a 3-state sheet (`Half` ↔ `Full Screen`, `Half` → `Dismissed`). Swiping up (or tapping the drag handle) expands the sheet to full screen so the full stop timeline / departure list fills the screen; swiping down collapses back to half-screen or dismisses.
+- **Free Map Panning While Vehicle Detail Is Open (`MapLibreHost`, `TransitMapScreen`):** Touching/panning the map with a finger (`REASON_API_GESTURE`) now immediately unlocks vehicle center-tracking (`isFollowingSelectedVehicle = false`) so the user can freely inspect the route without the camera snapping back to the vehicle.
+
 ## [0.12.1] - 2026-12-30
 
 ### Improved

@@ -15,12 +15,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -104,10 +106,16 @@ fun StopDetailBottomSheet(
     onNavigateToStop: (Stop) -> Unit,
     onOpenDepartures: (Stop) -> Unit,
     onDismiss: () -> Unit,
+    isExpanded: Boolean = false,
+    onToggleExpand: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = if (isExpanded) {
+            modifier.fillMaxSize().statusBarsPadding()
+        } else {
+            modifier.fillMaxWidth()
+        },
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         tonalElevation = 6.dp,
@@ -115,21 +123,27 @@ fun StopDetailBottomSheet(
         color = MaterialTheme.colorScheme.surface,
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
+            modifier = (if (isExpanded) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // Drag handle
+            // Drag handle (tap toggles half <-> full screen)
             Box(
                 modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .width(36.dp)
-                    .height(4.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.outlineVariant)
-            )
+                    .fillMaxWidth()
+                    .clickable(onClick = onToggleExpand)
+                    .padding(vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(40.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.outlineVariant)
+                )
+            }
 
             // Header row: Stop name + platform code + favorite toggle + close
             Row(
@@ -267,9 +281,11 @@ fun StopDetailBottomSheet(
                 }
                 else -> {
                     LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 260.dp),
+                        modifier = if (isExpanded) {
+                            Modifier.fillMaxWidth().weight(1f)
+                        } else {
+                            Modifier.fillMaxWidth().heightIn(max = 260.dp)
+                        },
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         items(
@@ -428,6 +444,8 @@ fun VehicleDetailBottomSheet(
     detail: SelectedVehicleDetail,
     onFilterThisLine: (String) -> Unit,
     onDismiss: () -> Unit,
+    isExpanded: Boolean = false,
+    onToggleExpand: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val vehicle = detail.vehicle
@@ -438,7 +456,11 @@ fun VehicleDetailBottomSheet(
     )
 
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = if (isExpanded) {
+            modifier.fillMaxSize().statusBarsPadding()
+        } else {
+            modifier.fillMaxWidth()
+        },
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         tonalElevation = 6.dp,
@@ -446,20 +468,26 @@ fun VehicleDetailBottomSheet(
         color = MaterialTheme.colorScheme.surface,
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
+            modifier = (if (isExpanded) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .width(36.dp)
-                    .height(4.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.outlineVariant)
-            )
+                    .fillMaxWidth()
+                    .clickable(onClick = onToggleExpand)
+                    .padding(vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(40.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.outlineVariant)
+                )
+            }
 
             // Header: LineBadge + Headsign + Filter button + Close
             Row(
@@ -583,9 +611,11 @@ fun VehicleDetailBottomSheet(
 
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 220.dp),
+                        modifier = if (isExpanded) {
+                            Modifier.fillMaxWidth().weight(1f)
+                        } else {
+                            Modifier.fillMaxWidth().heightIn(max = 220.dp)
+                        },
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         items(

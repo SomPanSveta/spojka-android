@@ -262,10 +262,23 @@ fun TransitMapScreen(
     val hasBottomSheet = uiState.selectedStop != null ||
         uiState.selectedVehicle != null ||
         uiState.selectedBikeshareStation != null
+    val canExpandSheet = uiState.selectedStop != null || uiState.selectedVehicle != null
+    var isBottomSheetExpanded by remember { mutableStateOf(false) }
+    var isFollowingSelectedVehicle by remember { mutableStateOf(false) }
     var topOverlayHeightPx by remember { mutableIntStateOf(0) }
     var bottomSheetHeightPx by remember { mutableIntStateOf(0) }
-    LaunchedEffect(hasBottomSheet) {
-        if (!hasBottomSheet) bottomSheetHeightPx = 0
+
+    val selectedVehicleId = uiState.selectedVehicle?.vehicle?.vehicleId
+    LaunchedEffect(selectedVehicleId) {
+        isFollowingSelectedVehicle = selectedVehicleId != null
+    }
+    LaunchedEffect(hasBottomSheet, canExpandSheet) {
+        if (!hasBottomSheet) {
+            bottomSheetHeightPx = 0
+            isBottomSheetExpanded = false
+        } else if (!canExpandSheet) {
+            isBottomSheetExpanded = false
+        }
     }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -276,7 +289,7 @@ fun TransitMapScreen(
             favoriteStopIds = uiState.favoriteStopIds,
             selectedStop = uiState.selectedStop?.stop,
             vehicles = uiState.filteredVehicles,
-            selectedVehicleId = uiState.selectedVehicle?.vehicle?.vehicleId,
+            selectedVehicleId = selectedVehicleId,
             highlightedPolyline = uiState.highlightedPolyline,
             highlightedPolylineColorHex = uiState.highlightedPolylineColorHex,
             selectedVehicleStops = uiState.selectedVehicle?.stops.orEmpty(),
@@ -286,14 +299,18 @@ fun TransitMapScreen(
             userLocation = uiState.userLocation,
             showBikeshareLayer = uiState.showBikeshareLayer,
             bikeshareStations = uiState.bikeshareStations,
-            followSelectedVehicle = uiState.selectedVehicle != null,
+            followSelectedVehicle = isFollowingSelectedVehicle && selectedVehicleId != null,
             topCameraPaddingPx = topOverlayHeightPx,
             bottomCameraPaddingPx = if (hasBottomSheet) bottomSheetHeightPx else 0,
             onViewportChanged = viewModel::onViewportChanged,
             onStopClick = { stopId -> viewModel.onStopClicked(stopId) },
-            onVehicleClick = { vehicleId -> viewModel.onVehicleClicked(vehicleId, focusCamera = true) },
+            onVehicleClick = { vehicleId ->
+                isFollowingSelectedVehicle = true
+                viewModel.onVehicleClicked(vehicleId, focusCamera = true)
+            },
             onBikeshareStationClick = { stationId -> viewModel.onBikeshareStationClicked(stationId) },
             onMapCoordinateClick = viewModel::onMapCoordinateClicked,
+            onUserMapGesture = { isFollowingSelectedVehicle = false },
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -411,12 +428,20 @@ fun TransitMapScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .onGloballyPositioned { coords ->
-                    if (hasBottomSheet) bottomSheetHeightPx = coords.size.height
+                    if (hasBottomSheet && !isBottomSheetExpanded) {
+                        bottomSheetHeightPx = coords.size.height
+                    }
                 },
         ) {
-            SwipeDownToDismissSheetContainer(
+            ExpandableDismissibleSheetContainer(
                 sheetKey = sheetKey,
-                onDismiss = viewModel::onDismissBottomSheet,
+                canExpand = canExpandSheet,
+                isExpanded = isBottomSheetExpanded,
+                onExpandedChange = { isBottomSheetExpanded = it },
+                onDismiss = {
+                    isBottomSheetExpanded = false
+                    viewModel.onDismissBottomSheet()
+                },
             ) {
                 AnimatedContent(
                     targetState = Triple(
@@ -441,18 +466,31 @@ fun TransitMapScreen(
                             onNavigateFromStop = { stop -> onNavigateFromStop(uiState.activeRegionId, stop) },
                             onNavigateToStop = { stop -> onNavigateToStop(uiState.activeRegionId, stop) },
                             onOpenDepartures = { stop -> onOpenDepartures(uiState.activeRegionId, stop) },
-                            onDismiss = viewModel::onDismissBottomSheet,
+                            onDismiss = {
+                                isBottomSheetExpanded = false
+                                viewModel.onDismissBottomSheet()
+                            },
+                            isExpanded = isBottomSheetExpanded,
+                            onToggleExpand = { isBottomSheetExpanded = !isBottomSheetExpanded },
                         )
                         selectedVehicle != null -> VehicleDetailBottomSheet(
                             detail = selectedVehicle,
                             onFilterThisLine = { line ->
                                 viewModel.onSelectRouteFilter(line)
                             },
-                            onDismiss = viewModel::onDismissBottomSheet,
+                            onDismiss = {
+                                isBottomSheetExpanded = false
+                                viewModel.onDismissBottomSheet()
+                            },
+                            isExpanded = isBottomSheetExpanded,
+                            onToggleExpand = { isBottomSheetExpanded = !isBottomSheetExpanded },
                         )
                         selectedBikeshare != null -> BikeshareStationBottomSheet(
                             station = selectedBikeshare,
-                            onDismiss = viewModel::onDismissBottomSheet,
+                            onDismiss = {
+                                isBottomSheetExpanded = false
+                                viewModel.onDismissBottomSheet()
+                            },
                         )
                     }
                 }
@@ -801,19 +839,28 @@ private fun readBestLastKnownLocation(context: Context): GeoPoint? {
 }
 
 /**
- * Non-modal bottom sheet wrapper that supports smooth 1:1 swipe-down-to-dismiss both when
- * dragging the top handle/header and when pulling down past the top of an inner LazyColumn,
- * while keeping the interactive map above fully touchable.
+ * Non-modal 3-state bottom sheet wrapper (`Half` <-> `Full Screen`, and `Half` -> `Dismissed`):
+ * - Drag UP from half-screen (or tap the handle) to expand to full screen.
+ * - Drag DOWN from full screen to collapse back to half-screen (or drag far down to dismiss).
+ * - Drag DOWN from half-screen to smoothly dismiss.
+ * Keeps the interactive map above fully touchable in half-screen mode and cooperates seamlessly
+ * with inner `LazyColumn` scrolling via [NestedScrollConnection].
  */
 @Composable
-private fun SwipeDownToDismissSheetContainer(
+private fun ExpandableDismissibleSheetContainer(
     sheetKey: Any,
+    canExpand: Boolean,
+    isExpanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
+    val expandDistancePx = with(density) { 56.dp.toPx() }
+    val collapseDistancePx = with(density) { 72.dp.toPx() }
     val dismissDistancePx = with(density) { 88.dp.toPx() }
+    val expandVelocityPx = with(density) { 700.dp.toPx() }
     val dismissVelocityPx = with(density) { 850.dp.toPx() }
     val coroutineScope = rememberCoroutineScope()
     val offsetY = remember { Animatable(0f) }
@@ -827,33 +874,72 @@ private fun SwipeDownToDismissSheetContainer(
         }
     }
 
-    fun settleOrDismiss(velocityY: Float) {
+    fun settleOrTransition(velocityY: Float) {
         if (dismissed) return
-        val dynamicThreshold = if (sheetHeightPx > 0) {
-            minOf(dismissDistancePx, sheetHeightPx * 0.28f)
-        } else {
-            dismissDistancePx
-        }
-        val shouldDismiss = offsetY.value > dynamicThreshold || velocityY > dismissVelocityPx
-        coroutineScope.launch {
-            if (shouldDismiss) {
-                dismissed = true
-                val targetY = (sheetHeightPx.takeIf { it > 0 } ?: 1000).toFloat()
-                offsetY.animateTo(
-                    targetValue = targetY,
-                    animationSpec = tween(durationMillis = 150),
-                )
-                onDismiss()
+        if (!isExpanded) {
+            // Dragged UP from half-screen -> expand to full screen
+            if (canExpand && (offsetY.value < -expandDistancePx || velocityY < -expandVelocityPx)) {
+                coroutineScope.launch {
+                    onExpandedChange(true)
+                    offsetY.snapTo(0f)
+                }
+                return
+            }
+            // Dragged DOWN from half-screen -> dismiss
+            val dynamicThreshold = if (sheetHeightPx > 0) {
+                minOf(dismissDistancePx, sheetHeightPx * 0.28f)
             } else {
-                offsetY.animateTo(
-                    targetValue = 0f,
-                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                )
+                dismissDistancePx
+            }
+            val shouldDismiss = offsetY.value > dynamicThreshold || velocityY > dismissVelocityPx
+            coroutineScope.launch {
+                if (shouldDismiss) {
+                    dismissed = true
+                    val targetY = (sheetHeightPx.takeIf { it > 0 } ?: 1000).toFloat()
+                    offsetY.animateTo(
+                        targetValue = targetY,
+                        animationSpec = tween(durationMillis = 150),
+                    )
+                    onDismiss()
+                } else {
+                    offsetY.animateTo(
+                        targetValue = 0f,
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                    )
+                }
+            }
+        } else {
+            // Dragged DOWN from full-screen -> dismiss directly if pulled very far, else collapse to half
+            val directDismissThreshold = if (sheetHeightPx > 0) sheetHeightPx * 0.48f else dismissDistancePx * 3f
+            val shouldDirectDismiss = offsetY.value > directDismissThreshold
+            val shouldCollapse = offsetY.value > collapseDistancePx || velocityY > expandVelocityPx
+            coroutineScope.launch {
+                when {
+                    shouldDirectDismiss -> {
+                        dismissed = true
+                        val targetY = (sheetHeightPx.takeIf { it > 0 } ?: 1200).toFloat()
+                        offsetY.animateTo(
+                            targetValue = targetY,
+                            animationSpec = tween(durationMillis = 150),
+                        )
+                        onDismiss()
+                    }
+                    shouldCollapse -> {
+                        onExpandedChange(false)
+                        offsetY.snapTo(0f)
+                    }
+                    else -> {
+                        offsetY.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        )
+                    }
+                }
             }
         }
     }
 
-    val nestedScrollConnection = remember(dismissDistancePx, dismissVelocityPx) {
+    val nestedScrollConnection = remember(isExpanded, canExpand, expandDistancePx, dismissDistancePx) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (available.y < 0f && offsetY.value > 0f) {
@@ -870,7 +956,8 @@ private fun SwipeDownToDismissSheetContainer(
                 available: Offset,
                 source: NestedScrollSource,
             ): Offset {
-                if (available.y > 0f && source == NestedScrollSource.UserInput) {
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                if (available.y > 0f) {
                     val newOffset = (offsetY.value + available.y).coerceAtLeast(0f)
                     coroutineScope.launch { offsetY.snapTo(newOffset) }
                     return Offset(0f, available.y)
@@ -879,16 +966,16 @@ private fun SwipeDownToDismissSheetContainer(
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (offsetY.value > 0f) {
-                    settleOrDismiss(available.y)
+                if (offsetY.value != 0f) {
+                    settleOrTransition(available.y)
                     return available
                 }
                 return Velocity.Zero
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (offsetY.value > 0f) {
-                    settleOrDismiss(available.y)
+                if (offsetY.value != 0f) {
+                    settleOrTransition(available.y)
                     return available
                 }
                 return Velocity.Zero
@@ -896,9 +983,10 @@ private fun SwipeDownToDismissSheetContainer(
         }
     }
 
+    val minOffset = if (!isExpanded && canExpand) -expandDistancePx * 2.2f else 0f
     val draggableState = rememberDraggableState { delta ->
         if (dismissed) return@rememberDraggableState
-        val next = (offsetY.value + delta).coerceAtLeast(0f)
+        val next = (offsetY.value + delta).coerceAtLeast(minOffset)
         coroutineScope.launch { offsetY.snapTo(next) }
     }
 
@@ -910,7 +998,7 @@ private fun SwipeDownToDismissSheetContainer(
             .draggable(
                 state = draggableState,
                 orientation = Orientation.Vertical,
-                onDragStopped = { velocity -> settleOrDismiss(velocity) },
+                onDragStopped = { velocity -> settleOrTransition(velocity) },
             ),
     ) {
         content()

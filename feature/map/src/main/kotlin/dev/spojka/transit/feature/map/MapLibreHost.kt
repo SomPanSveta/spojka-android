@@ -128,6 +128,7 @@ fun MapLibreTransitHost(
     onVehicleClick: (String) -> Unit,
     onBikeshareStationClick: (String) -> Unit = {},
     onMapCoordinateClick: (lat: Double, lon: Double, zoom: Double) -> Unit,
+    onUserMapGesture: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -139,6 +140,7 @@ fun MapLibreTransitHost(
     val latestOnVehicleClick by rememberUpdatedState(onVehicleClick)
     val latestOnBikeshareStationClick by rememberUpdatedState(onBikeshareStationClick)
     val latestOnMapCoordinateClick by rememberUpdatedState(onMapCoordinateClick)
+    val latestOnUserMapGesture by rememberUpdatedState(onUserMapGesture)
     val latestShowBikeshareLayer by rememberUpdatedState(showBikeshareLayer)
 
     val markerRenderer = remember(density) { VehicleMarkerRenderer(density = density.coerceIn(1.5f, 2.25f)) }
@@ -554,6 +556,7 @@ fun MapLibreTransitHost(
                 map.addOnCameraMoveStartedListener { reason ->
                     if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
                         isUserDraggingCamera = true
+                        latestOnUserMapGesture()
                     }
                 }
 

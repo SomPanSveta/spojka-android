@@ -543,4 +543,76 @@ class SearchLogicAndCompanionTest {
         assertEquals("2", t2.nextPlatformCode)
         assertEquals(dev.spojka.transit.core.routing.TransferRisk.MISSED, t2.risk)
     }
+
+    @Test
+    fun `QuickSuggestionsBuilder deduplicates sibling platforms and overlapping favorites vs nearby stops`() {
+        val fav1 = FavoriteStopCardUiModel(
+            favorite = dev.spojka.transit.core.model.FavoriteStop(
+                regionId = "cz_brno_jmk",
+                stopId = "U1664Z1",
+                stopName = "Česká",
+                lat = 49.1976,
+                lon = 16.6056,
+            ),
+            nextDepartures = emptyList(),
+        )
+        val favDuplicatePlatform = FavoriteStopCardUiModel(
+            favorite = dev.spojka.transit.core.model.FavoriteStop(
+                regionId = "cz_brno_jmk",
+                stopId = "U1664Z2",
+                stopName = "Česká",
+                lat = 49.1977,
+                lon = 16.6057,
+            ),
+            nextDepartures = emptyList(),
+        )
+        val nearbySameAsFavDifferentPlatform = NearbyStopCardUiModel(
+            stop = dev.spojka.transit.core.model.Stop(
+                stopId = "U1664Z3",
+                stopName = "Ceska", // Different diacritics/platform ID — still same stop!
+                stopNameAscii = "ceska",
+                lat = 49.1975,
+                lon = 16.6055,
+            ),
+            distanceMeters = 50,
+            bearingDegrees = 0f,
+            compassLabel = "S",
+            nextDepartures = emptyList(),
+        )
+        val nearbyGrouped = NearbyStopCardUiModel(
+            stop = dev.spojka.transit.core.model.Stop(
+                stopId = "U1122Z1",
+                stopName = "Hlavní nádraží",
+                stopNameAscii = "hlavni nadrazi",
+                lat = 49.1905,
+                lon = 16.6122,
+                parentStation = "U1122",
+            ),
+            distanceMeters = 120,
+            bearingDegrees = 90f,
+            compassLabel = "V",
+            nextDepartures = emptyList(),
+            siblingStopIds = listOf("U1122Z1", "U1122Z2", "U1122Z3"),
+        )
+        val nearbyDuplicateGrouped = nearbyGrouped.copy(
+            stop = nearbyGrouped.stop.copy(stopId = "U1122Z4"),
+            siblingStopIds = listOf("U1122Z4"),
+        )
+
+        val chips = QuickSuggestionsBuilder.build(
+            favoriteCards = listOf(fav1, favDuplicatePlatform),
+            nearbyStops = listOf(nearbySameAsFavDifferentPlatform, nearbyGrouped, nearbyDuplicateGrouped),
+            maxItems = 6,
+        )
+
+        assertEquals(2, chips.size)
+        assertEquals("Česká", chips[0].first)
+        assertEquals("Hlavní nádraží", chips[1].first)
+        val secondPlace = chips[1].second
+        assertTrue(secondPlace is RoutePlace.StationGroupPlace)
+        assertEquals(
+            listOf("U1122Z1", "U1122Z2", "U1122Z3"),
+            (secondPlace as RoutePlace.StationGroupPlace).stopIds,
+        )
+    }
 }

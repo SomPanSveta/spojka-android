@@ -637,35 +637,11 @@ private fun HomeQuickStartContent(
 
                     // Inline live suggestions right below Odkiaľ / Kam (zero modal bottom sheet!)
                     val quickPlaces = remember(state.favoriteCards, state.nearbyStops) {
-                        val list = mutableListOf<Pair<String, RoutePlace>>()
-                        val seenIds = mutableSetOf<String>()
-                        state.favoriteCards.take(4).forEach { fav ->
-                            val f = fav.favorite
-                            if (seenIds.add(f.stopId)) {
-                                list.add(
-                                    f.stopName to RoutePlace.StopPlace(
-                                        stopId = f.stopId,
-                                        stopName = f.stopName,
-                                        lat = f.lat,
-                                        lon = f.lon,
-                                    )
-                                )
-                            }
-                        }
-                        state.nearbyStops.take(4).forEach { nb ->
-                            val s = nb.stop
-                            if (seenIds.add(s.stopId)) {
-                                list.add(
-                                    s.stopName to RoutePlace.StopPlace(
-                                        stopId = s.stopId,
-                                        stopName = s.stopName,
-                                        lat = s.lat,
-                                        lon = s.lon,
-                                    )
-                                )
-                            }
-                        }
-                        list.take(6)
+                        QuickSuggestionsBuilder.build(
+                            favoriteCards = state.favoriteCards,
+                            nearbyStops = state.nearbyStops,
+                            maxItems = 6,
+                        )
                     }
 
                     val showQuickIdleSuggestions = activeInlineField != null &&

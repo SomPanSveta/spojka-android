@@ -5,6 +5,13 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.2] - 2026-12-30
+
+### Fixed
+- **Deduplicated "Rýchly výber" & Nearby Stops (`QuickSuggestionsBuilder`, `HomeSearchViewModel`, `HomeSearchScreen`):**
+  - Eliminated duplicate stop chips in **Rýchly výber** (and duplicate station cards in **Zastávky v okolí**) caused by multi-platform stations (e.g., `U1664Z1`–`U1664Z4` all named `"Česká"`) or overlapping Favorite + Nearby platforms.
+  - Grouped nearby platforms by normalized station name / `parentStation` and preserved all sibling platform `stopId`s as `StationGroupPlace` when picking multi-platform stops from **Rýchly výber**.
+
 ## [0.7.1] - 2026-12-30
 
 ### Improved

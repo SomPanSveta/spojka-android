@@ -1,6 +1,7 @@
 package dev.spojka.transit.feature.search
 
 import dev.spojka.transit.core.model.PinnedRoute
+import dev.spojka.transit.core.model.TextNormalizer
 import dev.spojka.transit.core.routing.Itinerary
 import dev.spojka.transit.core.routing.ItineraryLeg
 import dev.spojka.transit.core.routing.RoutePlace
@@ -451,5 +452,93 @@ object ResultTransferExtractor {
                 )
             }
         }
+    }
+}
+
+/**
+ * Deduplicates favorite and nearby stops into clean, unique quick-pick chips for "Rýchly výber".
+ * Prevents duplicate station chips when a stop has multiple platform IDs (e.g., `U1664Z1`..`U1664Z4`)
+ * or appears in both Favorites and Nearby stops.
+ */
+object QuickSuggestionsBuilder {
+
+    fun stationDedupeKey(stopName: String, parentStation: String? = null): String {
+        val normalizedName = TextNormalizer.toAsciiLowercase(stopName)
+        if (normalizedName.isNotEmpty()) return "name:$normalizedName"
+        val parent = parentStation?.trim().orEmpty()
+        if (parent.isNotEmpty()) return "parent:$parent"
+        return ""
+    }
+
+    fun build(
+        favoriteCards: List<FavoriteStopCardUiModel>,
+        nearbyStops: List<NearbyStopCardUiModel>,
+        maxItems: Int = 6,
+    ): List<Pair<String, RoutePlace>> {
+        val result = mutableListOf<Pair<String, RoutePlace>>()
+        val seenStopIds = mutableSetOf<String>()
+        val seenStationKeys = mutableSetOf<String>()
+
+        fun tryAdd(
+            label: String,
+            stopIds: List<String>,
+            parentStation: String?,
+            place: RoutePlace,
+        ) {
+            if (result.size >= maxItems) return
+            val trimmedLabel = label.trim()
+            if (trimmedLabel.isEmpty()) return
+            val stationKey = stationDedupeKey(trimmedLabel, parentStation)
+            if (stopIds.any { it in seenStopIds }) return
+            if (stationKey.isNotEmpty() && stationKey in seenStationKeys) return
+
+            seenStopIds.addAll(stopIds)
+            if (stationKey.isNotEmpty()) seenStationKeys.add(stationKey)
+            result.add(trimmedLabel to place)
+        }
+
+        favoriteCards.forEach { fav ->
+            val f = fav.favorite
+            tryAdd(
+                label = f.stopName,
+                stopIds = listOf(f.stopId),
+                parentStation = null,
+                place = RoutePlace.StopPlace(
+                    stopId = f.stopId,
+                    stopName = f.stopName,
+                    lat = f.lat,
+                    lon = f.lon,
+                ),
+            )
+        }
+
+        nearbyStops.forEach { nb ->
+            val s = nb.stop
+            val allStopIds = nb.siblingStopIds.ifEmpty { listOf(s.stopId) }
+            val place = if (allStopIds.size > 1) {
+                RoutePlace.StationGroupPlace(
+                    stationName = s.stopName,
+                    stopIds = allStopIds,
+                    parentStationId = s.parentStation?.takeIf { it.isNotBlank() },
+                    lat = s.lat,
+                    lon = s.lon,
+                )
+            } else {
+                RoutePlace.StopPlace(
+                    stopId = s.stopId,
+                    stopName = s.stopName,
+                    lat = s.lat,
+                    lon = s.lon,
+                )
+            }
+            tryAdd(
+                label = s.stopName,
+                stopIds = allStopIds,
+                parentStation = s.parentStation,
+                place = place,
+            )
+        }
+
+        return result
     }
 }

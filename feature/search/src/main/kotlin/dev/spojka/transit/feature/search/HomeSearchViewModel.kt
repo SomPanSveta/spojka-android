@@ -48,6 +48,7 @@ data class NearbyStopCardUiModel(
     val bearingDegrees: Float,
     val compassLabel: String,
     val nextDepartures: List<HomeDepartureSnippet>,
+    val siblingStopIds: List<String> = listOf(stop.stopId),
 )
 
 enum class PlacePickerTarget {
@@ -556,13 +557,29 @@ class HomeSearchViewModel(
                 return@launch
             }
 
-            val nearby = repository.loadNearbyStops(regionId, loc.lat, loc.lon, radiusMeters = 800.0, limit = 6)
+            val rawNearby = repository.loadNearbyStops(regionId, loc.lat, loc.lon, radiusMeters = 800.0, limit = 24)
+            // Group sibling platforms of the same station (e.g. U1664Z1..Z4 "Česká") so nearby stops
+            // and quick suggestions never show duplicate station names.
+            val groupedNearby = rawNearby
+                .groupBy { ns ->
+                    QuickSuggestionsBuilder.stationDedupeKey(ns.stop.stopName, ns.stop.parentStation)
+                        .ifEmpty { ns.stop.stopId }
+                }
+                .values
+                .map { group ->
+                    val closest = group.minBy { it.distanceMeters }
+                    val siblingIds = group.map { it.stop.stopId }.distinct()
+                    closest to siblingIds
+                }
+                .sortedBy { it.first.distanceMeters }
+                .take(6)
+
             val zoned = clock.instant().atZone(zone)
             val today = zoned.toLocalDate()
             val nowSec = zoned.toLocalTime().toSecondOfDay()
             val vehicles = repository.loadRealtimeVehicles(regionId).getOrDefault(emptyList())
 
-            val cards = nearby.map { ns ->
+            val cards = groupedNearby.map { (ns, siblingIds) ->
                 val bearing = CompassHelper.bearingDegrees(loc.lat, loc.lon, ns.stop.lat, ns.stop.lon)
                 val deps = repository.loadDeparturesForStop(regionId, ns.stop.stopId, today, nowSec, limit = 2)
                 NearbyStopCardUiModel(
@@ -571,6 +588,7 @@ class HomeSearchViewModel(
                     bearingDegrees = bearing,
                     compassLabel = CompassHelper.cardinalLabel(bearing),
                     nextDepartures = toSnippets(deps, vehicles, nowSec),
+                    siblingStopIds = siblingIds,
                 )
             }
             _uiState.update { current ->

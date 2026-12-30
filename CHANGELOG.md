@@ -5,6 +5,13 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.0] - 2026-12-30
+
+### Changed
+- **Official Carrier Offline PDF Transit Schematics (`OfflineSchemasScreen`, `TransitSchemasCatalog`):**
+  - Replaced the simplified hand-drawn Canvas schematics with 9 verified official carrier PDF maps (**Brno Nočné DPMB**, **Brno Denné DPMB**, **IDS JMK Celý kraj**, **Praha Metro / Koľajová / Nočná PID**, **Bratislava Denné / Električky / Nočné DPB**).
+  - Implemented native high-resolution Android `PdfRenderer` rendering (up to `2800 px`) with persistent local offline caching (`filesDir/offline_schemas/`), smooth 1×–8× pinch-to-zoom, panning, double-tap zoom, one-tap refresh, and offline copy deletion.
+
 ## [0.11.6] - 2026-12-30
 
 ### Improved

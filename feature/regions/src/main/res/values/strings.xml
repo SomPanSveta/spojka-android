@@ -22,16 +22,21 @@
     <string name="settings_app_update_open_browser">Otvoriť v prehliadači</string>
     <string name="settings_app_update_error">Nepodarilo sa skontrolovať: %1$s</string>
 
-    <string name="schemas_screen_title">Offline schémy MHD</string>
-    <string name="schemas_offline_badge">100 % offline vektorové mapy</string>
+    <string name="schemas_screen_title">Oficiálne schémy MHD</string>
+    <string name="schemas_offline_badge">Oficiálne PDF schémy dopravcov (offline cache)</string>
     <string name="schemas_back">Späť</string>
-    <string name="schemas_canvas_description">Interaktívna vektorová schéma: %1$s</string>
-    <string name="schemas_gesture_hint">Priblíženie prstami · dvojklik reset</string>
+    <string name="schemas_canvas_description">Oficiálna PDF schéma: %1$s</string>
+    <string name="schemas_gesture_hint">Priblíženie prstami · dvojklik zoom</string>
     <string name="schemas_zoom_percent">Priblíženie %1$d %%</string>
     <string name="schemas_zoom_in">Priblížiť schému</string>
     <string name="schemas_zoom_out">Oddialiť schému</string>
     <string name="schemas_zoom_reset">Obnoviť zobrazenie schémy</string>
-    <string name="schemas_legend_title">Legenda liniek</string>
-    <string name="schemas_line_interval">Interval: %1$s</string>
-    <string name="schemas_key_hubs_title">Kľúčové uzly a nadväznosti</string>
+    <string name="schemas_cached_subtitle">Uložené offline · Zdroj: %1$s</string>
+    <string name="schemas_official_subtitle">Oficiálne PDF · %1$s (%2$s)</string>
+    <string name="schemas_refresh_pdf">Aktualizovať schému</string>
+    <string name="schemas_delete_pdf">Zmazať offline kópiu</string>
+    <string name="schemas_deleted_message">Offline kópia bola zmazaná. Klepnutím ju môžete znova stiahnuť.</string>
+    <string name="schemas_downloading">Sťahujem oficiálnu schému %1$s (%2$s)…</string>
+    <string name="schemas_download_error_title">Schému sa nepodarilo načítať</string>
+    <string name="schemas_download_button">Stiahnuť offline (%1$s)</string>
 </resources>

@@ -1,7 +1,13 @@
 package dev.spojka.transit.feature.regions
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color as AndroidColor
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -9,30 +15,27 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CenterFocusStrong
-import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,420 +43,530 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextMeasurer
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import dev.spojka.transit.core.ui.theme.ContrastUtils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
-import kotlin.math.hypot
 import kotlin.math.roundToInt
 
-private const val MIN_SCHEMA_ZOOM = 1f
-private const val MAX_SCHEMA_ZOOM = 3.5f
-private const val ZOOM_STEP = 0.5f
+private sealed interface PdfSchemaUiState {
+    data object Loading : PdfSchemaUiState
+    data class Ready(
+        val bitmap: Bitmap,
+        val imageBitmap: ImageBitmap,
+        val pageCount: Int,
+        val currentPage: Int,
+        val fileSizeBytes: Long,
+    ) : PdfSchemaUiState
+    data class Error(val message: String) : PdfSchemaUiState
+}
 
 /**
- * Interactive 100% offline vector transit network schemas screen.
- * Auto-selects the schema matching [activeRegionId], supports smooth pinch-to-zoom (`1f..3.5f`),
- * pan, double-tap reset, 48dp accessible zoom controls, and a WCAG 2.1 AA high-contrast legend.
+ * Interactive Offline Official PDF Schematic Viewer.
+ *
+ * Downloads official carrier PDF maps (DPMB, IDS JMK, PID, DPB) on first open, caches them
+ * permanently in app storage (`filesDir/offline_schemas/`), and renders high-resolution bitmaps
+ * natively via Android [PdfRenderer] with smooth pinch-to-zoom (1×–8×), panning, and double-tap zoom.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OfflineSchemasScreen(
     activeRegionId: String? = null,
     languageTag: String = Locale.getDefault().language,
-    onBack: (() -> Unit)? = null,
+    onBack: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val schemas = TransitSchemasCatalog.allSchemas
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val localeTag = languageTag.ifBlank { Locale.getDefault().language }
+    val schemas = remember(activeRegionId) { TransitSchemasCatalog.orderedForRegion(activeRegionId) }
     var selectedSchemaId by rememberSaveable(activeRegionId) {
         mutableStateOf(TransitSchemasCatalog.defaultSchemaForRegion(activeRegionId).id)
     }
-    val activeSchema = remember(selectedSchemaId) {
+    val selectedSchema = remember(selectedSchemaId, schemas) {
         TransitSchemasCatalog.findById(selectedSchemaId) ?: schemas.first()
     }
 
-    var scale by remember(activeSchema.id) { mutableFloatStateOf(MIN_SCHEMA_ZOOM) }
-    var panOffset by remember(activeSchema.id) { mutableStateOf(Offset.Zero) }
-    var canvasSize by remember { mutableStateOf(IntSize.Zero) }
-
-    fun clampOffset(candidate: Offset, targetScale: Float, size: IntSize): Offset {
-        if (targetScale <= MIN_SCHEMA_ZOOM || size.width <= 0 || size.height <= 0) {
-            return Offset.Zero
-        }
-        val maxX = ((size.width * (targetScale - 1f)) / 2f).coerceAtLeast(0f)
-        val maxY = ((size.height * (targetScale - 1f)) / 2f).coerceAtLeast(0f)
-        return Offset(
-            x = candidate.x.coerceIn(-maxX, maxX),
-            y = candidate.y.coerceIn(-maxY, maxY),
+    var cacheVersion by remember { mutableIntStateOf(0) }
+    var cachedIds by remember(cacheVersion) {
+        mutableStateOf(
+            schemas.mapNotNull { schema ->
+                schema.id.takeIf { schemaCacheFile(context, schema.id).length() > 1_024L }
+            }.toSet()
         )
     }
 
-    fun updateZoom(newScale: Float) {
-        val clamped = newScale.coerceIn(MIN_SCHEMA_ZOOM, MAX_SCHEMA_ZOOM)
-        scale = clamped
-        panOffset = clampOffset(panOffset, clamped, canvasSize)
+    var currentPage by remember(selectedSchema.id) { mutableIntStateOf(0) }
+    var reloadNonce by remember(selectedSchema.id) { mutableIntStateOf(0) }
+    var forceRedownload by remember(selectedSchema.id) { mutableStateOf(false) }
+    var uiState by remember(selectedSchema.id) { mutableStateOf<PdfSchemaUiState>(PdfSchemaUiState.Loading) }
+
+    var zoom by remember(selectedSchema.id, currentPage) { mutableFloatStateOf(1f) }
+    var panOffset by remember(selectedSchema.id, currentPage) { mutableStateOf(Offset.Zero) }
+    var viewportSize by remember { mutableStateOf(IntSize.Zero) }
+
+    // Recycle previous rendered bitmap cleanly when replaced or when leaving the screen
+    DisposableEffect(uiState) {
+        val bitmapToRecycle = (uiState as? PdfSchemaUiState.Ready)?.bitmap
+        onDispose {
+            if (bitmapToRecycle != null && !bitmapToRecycle.isRecycled) {
+                bitmapToRecycle.recycle()
+            }
+        }
     }
 
-    fun resetViewport() {
-        scale = MIN_SCHEMA_ZOOM
-        panOffset = Offset.Zero
+    LaunchedEffect(selectedSchema.id, currentPage, reloadNonce) {
+        uiState = PdfSchemaUiState.Loading
+        val shouldDownload = forceRedownload
+        forceRedownload = false
+        val targetFile = schemaCacheFile(context, selectedSchema.id)
+
+        val result = withContext(Dispatchers.IO) {
+            runCatching {
+                if (shouldDownload || !isValidCachedPdf(targetFile)) {
+                    downloadOfficialPdf(selectedSchema.pdfUrl, targetFile)
+                }
+                renderPdfPageHighRes(
+                    pdfFile = targetFile,
+                    pageIndex = currentPage,
+                    maxDimensionPx = MAX_PDF_RENDER_PX,
+                )
+            }
+        }
+
+        result.fold(
+            onSuccess = { rendered ->
+                cacheVersion++
+                uiState = PdfSchemaUiState.Ready(
+                    bitmap = rendered.bitmap,
+                    imageBitmap = rendered.bitmap.asImageBitmap(),
+                    pageCount = rendered.pageCount,
+                    currentPage = rendered.pageIndex,
+                    fileSizeBytes = targetFile.length(),
+                )
+            },
+            onFailure = { err ->
+                uiState = PdfSchemaUiState.Error(
+                    err.message?.takeIf { it.isNotBlank() } ?: "Download failed",
+                )
+            },
+        )
     }
 
-    LaunchedEffect(activeSchema.id) {
-        resetViewport()
-    }
-
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
     ) {
-        // Header row
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+        // Top Header Bar
+        Surface(
+            tonalElevation = 2.dp,
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
             ) {
-                if (onBack != null) {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.size(48.dp),
-                    ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = stringResource(R.string.schemas_back),
                         )
                     }
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.Map,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(26.dp),
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.schemas_screen_title),
-                        style = MaterialTheme.typography.headlineSmall,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                    Text(
-                        text = stringResource(R.string.schemas_offline_badge),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-        }
-
-        // Horizontal Material 3 selector chips for all 5 networks
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                schemas.forEach { schema ->
-                    FilterChip(
-                        selected = schema.id == activeSchema.id,
-                        onClick = { selectedSchemaId = schema.id },
-                        label = {
-                            Text(
-                                text = schema.shortTitle.forLocale(languageTag),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                    )
-                }
-            }
-        }
-
-        // Active schema title & subtitle
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = activeSchema.title.forLocale(languageTag),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.semantics { heading() },
-                )
-                Text(
-                    text = activeSchema.subtitle.forLocale(languageTag),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-
-        // Interactive vector schematic Canvas card
-        item {
-            val canvasA11y = stringResource(
-                R.string.schemas_canvas_description,
-                activeSchema.title.forLocale(languageTag),
-            )
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                ),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 340.dp, max = 440.dp)
-                        .height(380.dp)
-                        .clipToBounds()
-                        .background(MaterialTheme.colorScheme.surface)
-                        .onSizeChanged { newSize ->
-                            canvasSize = newSize
-                            panOffset = clampOffset(panOffset, scale, newSize)
-                        }
-                        .semantics { contentDescription = canvasA11y },
-                ) {
-                    TransitSchemaCanvas(
-                        schema = activeSchema,
-                        languageTag = languageTag,
-                        scale = scale,
-                        panOffset = panOffset,
-                        onGestureTransform = { panDelta, zoomFactor ->
-                            val nextScale = (scale * zoomFactor).coerceIn(MIN_SCHEMA_ZOOM, MAX_SCHEMA_ZOOM)
-                            val nextOffset = clampOffset(
-                                candidate = panOffset + panDelta,
-                                targetScale = nextScale,
-                                size = canvasSize,
-                            )
-                            scale = nextScale
-                            panOffset = nextOffset
-                        },
-                        onDoubleTapReset = { resetViewport() },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-
-                    // Top-start zoom level & double-tap hint pill
-                    Surface(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(10.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.92f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    ) {
-                        val zoomPct = (scale * 100f).roundToInt()
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (scale > MIN_SCHEMA_ZOOM + 0.02f) {
-                                stringResource(R.string.schemas_zoom_percent, zoomPct)
+                            text = stringResource(R.string.schemas_screen_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                        val isCached = selectedSchema.id in cachedIds
+                        Text(
+                            text = if (isCached) {
+                                stringResource(
+                                    R.string.schemas_cached_subtitle,
+                                    selectedSchema.carrierAttribution,
+                                )
                             } else {
-                                stringResource(R.string.schemas_gesture_hint)
+                                stringResource(
+                                    R.string.schemas_official_subtitle,
+                                    selectedSchema.carrierAttribution,
+                                    selectedSchema.approximateSizeLabel,
+                                )
                             },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-
-                    // Bottom-end accessible 48dp zoom +/- & reset controls
-                    Surface(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(10.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        shadowElevation = 2.dp,
+                    IconButton(
+                        onClick = {
+                            forceRedownload = true
+                            reloadNonce++
+                        },
+                        enabled = uiState !is PdfSchemaUiState.Loading,
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            IconButton(
-                                onClick = { updateZoom(scale + ZOOM_STEP) },
-                                enabled = scale < MAX_SCHEMA_ZOOM - 0.01f,
-                                modifier = Modifier.size(48.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Add,
-                                    contentDescription = stringResource(R.string.schemas_zoom_in),
-                                )
-                            }
-                            IconButton(
-                                onClick = { updateZoom(scale - ZOOM_STEP) },
-                                enabled = scale > MIN_SCHEMA_ZOOM + 0.01f,
-                                modifier = Modifier.size(48.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Remove,
-                                    contentDescription = stringResource(R.string.schemas_zoom_out),
-                                )
-                            }
-                            IconButton(
-                                onClick = { resetViewport() },
-                                enabled = scale > MIN_SCHEMA_ZOOM + 0.01f || panOffset != Offset.Zero,
-                                modifier = Modifier.size(48.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CenterFocusStrong,
-                                    contentDescription = stringResource(R.string.schemas_zoom_reset),
-                                )
-                            }
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = stringResource(R.string.schemas_refresh_pdf),
+                        )
                     }
-                }
-            }
-        }
-
-        // Info note card (airport connections, night hub timing, etc.)
-        item {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
-            ) {
-                Text(
-                    text = activeSchema.footerNote.forLocale(languageTag),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                )
-            }
-        }
-
-        // Legend heading
-        item {
-            Text(
-                text = stringResource(R.string.schemas_legend_title),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.semantics { heading() },
-            )
-        }
-
-        // Crisp high-contrast line legend entries
-        items(activeSchema.lines, key = { "${activeSchema.id}_${it.id}" }) { line ->
-            SchemaLineLegendRow(
-                line = line,
-                languageTag = languageTag,
-            )
-        }
-
-        // Notable hub notes (e.g. Airport transfers / Night hub)
-        val annotatedStations = activeSchema.stations.filter { it.note != null }
-        if (annotatedStations.isNotEmpty()) {
-            item {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = stringResource(R.string.schemas_key_hubs_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.semantics { heading() },
-                )
-                Spacer(Modifier.height(6.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    annotatedStations.forEach { station ->
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
+                    if (selectedSchema.id in cachedIds) {
+                        IconButton(
+                            onClick = {
+                                coroutineScope.launch {
+                                    withContext(Dispatchers.IO) {
+                                        schemaCacheFile(context, selectedSchema.id).delete()
+                                    }
+                                    cacheVersion++
+                                    forceRedownload = false
+                                    uiState = PdfSchemaUiState.Error(
+                                        context.getString(R.string.schemas_deleted_message),
+                                    )
+                                }
+                            },
                         ) {
-                            Text(
-                                text = "${station.name}: ${station.note?.forLocale(languageTag).orEmpty()}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = stringResource(R.string.schemas_delete_pdf),
                             )
                         }
                     }
                 }
+
+                // Official Schema Selector Chips
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    schemas.forEach { schema ->
+                        val isSelected = schema.id == selectedSchema.id
+                        val isOfflineReady = schema.id in cachedIds
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = {
+                                if (selectedSchemaId != schema.id) {
+                                    selectedSchemaId = schema.id
+                                    currentPage = 0
+                                }
+                            },
+                            label = {
+                                Text(
+                                    text = schema.shortTitle.forLocale(localeTag),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            },
+                            leadingIcon = if (isOfflineReady) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                        )
+                    }
+                }
             }
         }
-    }
-}
 
-@Composable
-private fun SchemaLineLegendRow(
-    line: SchemaLine,
-    languageTag: String,
-) {
-    val badgeBg = Color(line.colorHex)
-    val badgeFg = ContrastUtils.accessibleOnColor(background = badgeBg)
-
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-    ) {
-        Row(
+        // Compact Official Info Strip
+        Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = badgeBg,
+            Column(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
-                    text = line.code,
-                    color = badgeFg,
-                    style = MaterialTheme.typography.labelLarge,
+                    text = selectedSchema.title.forLocale(localeTag),
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = selectedSchema.subtitle.forLocale(localeTag),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = line.description.forLocale(languageTag),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                line.intervalNote?.let { interval ->
-                    Text(
-                        text = stringResource(
-                            R.string.schemas_line_interval,
-                            interval.forLocale(languageTag),
-                        ),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+        }
+
+        // Interactive Full-Screen High-Res PDF Viewport
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .padding(horizontal = 12.dp)
+                .padding(bottom = 12.dp),
+            shape = RoundedCornerShape(18.dp),
+            color = Color.White,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            shadowElevation = 2.dp,
+        ) {
+            val canvasDesc = stringResource(
+                R.string.schemas_canvas_description,
+                selectedSchema.title.forLocale(localeTag),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clipToBounds()
+                    .onSizeChanged { viewportSize = it }
+                    .semantics { contentDescription = canvasDesc },
+            ) {
+                when (val state = uiState) {
+                    is PdfSchemaUiState.Loading -> {
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            CircularProgressIndicator()
+                            Text(
+                                text = stringResource(
+                                    R.string.schemas_downloading,
+                                    selectedSchema.shortTitle.forLocale(localeTag),
+                                    selectedSchema.approximateSizeLabel,
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color(0xFF1F2937),
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+
+                    is PdfSchemaUiState.Error -> {
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CloudDownload,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(44.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.schemas_download_error_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF111827),
+                                textAlign = TextAlign.Center,
+                            )
+                            Text(
+                                text = state.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF4B5563),
+                                textAlign = TextAlign.Center,
+                            )
+                            Button(
+                                onClick = {
+                                    forceRedownload = true
+                                    reloadNonce++
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CloudDownload,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(R.string.schemas_download_button, selectedSchema.approximateSizeLabel))
+                            }
+                        }
+                    }
+
+                    is PdfSchemaUiState.Ready -> {
+                        Image(
+                            bitmap = state.imageBitmap,
+                            contentDescription = canvasDesc,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .pointerInput(selectedSchema.id, currentPage) {
+                                    detectTapGestures(
+                                        onDoubleTap = {
+                                            if (zoom > 1.2f) {
+                                                zoom = 1f
+                                                panOffset = Offset.Zero
+                                            } else {
+                                                zoom = 2.8f
+                                            }
+                                        },
+                                    )
+                                }
+                                .pointerInput(selectedSchema.id, currentPage, viewportSize) {
+                                    detectTransformGestures { _, pan, gestureZoom, _ ->
+                                        val newZoom = (zoom * gestureZoom).coerceIn(MIN_ZOOM, MAX_ZOOM)
+                                        zoom = newZoom
+                                        panOffset = clampPan(
+                                            offset = panOffset + pan,
+                                            zoom = newZoom,
+                                            viewport = viewportSize,
+                                        )
+                                    }
+                                }
+                                .graphicsLayer {
+                                    scaleX = zoom
+                                    scaleY = zoom
+                                    translationX = panOffset.x
+                                    translationY = panOffset.y
+                                },
+                        )
+
+                        // Floating Zoom & Reset Controls
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            SchemaZoomButton(
+                                icon = Icons.Rounded.Add,
+                                contentDescription = stringResource(R.string.schemas_zoom_in),
+                                onClick = {
+                                    val next = (zoom * 1.45f).coerceIn(MIN_ZOOM, MAX_ZOOM)
+                                    zoom = next
+                                    panOffset = clampPan(panOffset, next, viewportSize)
+                                },
+                            )
+                            SchemaZoomButton(
+                                icon = Icons.Rounded.Remove,
+                                contentDescription = stringResource(R.string.schemas_zoom_out),
+                                onClick = {
+                                    val next = (zoom / 1.45f).coerceIn(MIN_ZOOM, MAX_ZOOM)
+                                    zoom = next
+                                    panOffset = clampPan(panOffset, next, viewportSize)
+                                },
+                            )
+                            SchemaZoomButton(
+                                icon = Icons.Rounded.CenterFocusStrong,
+                                contentDescription = stringResource(R.string.schemas_zoom_reset),
+                                onClick = {
+                                    zoom = 1f
+                                    panOffset = Offset.Zero
+                                },
+                            )
+                        }
+
+                        // Zoom + Page Badge
+                        Surface(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(10.dp),
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color(0xD9111827),
+                        ) {
+                            val badgeText = if (state.pageCount > 1) {
+                                "${(zoom * 100).roundToInt()} % · ${state.currentPage + 1}/${state.pageCount}"
+                            } else {
+                                stringResource(R.string.schemas_zoom_percent, (zoom * 100).roundToInt())
+                            }
+                            Text(
+                                text = badgeText,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+
+                        // Multi-page selector pills (if official PDF contains >1 page)
+                        if (state.pageCount > 1) {
+                            Row(
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                for (pageIdx in 0 until state.pageCount) {
+                                    FilterChip(
+                                        selected = pageIdx == state.currentPage,
+                                        onClick = { currentPage = pageIdx },
+                                        label = { Text("${pageIdx + 1}") },
+                                    )
+                                }
+                            }
+                        } else {
+                            // Subtle gesture hint pill
+                            Surface(
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(10.dp),
+                                shape = RoundedCornerShape(999.dp),
+                                color = Color(0xCC111827),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.schemas_gesture_hint),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -461,238 +574,132 @@ private fun SchemaLineLegendRow(
 }
 
 @Composable
-private fun TransitSchemaCanvas(
-    schema: TransitSchemaDefinition,
-    languageTag: String,
-    scale: Float,
-    panOffset: Offset,
-    onGestureTransform: (pan: Offset, zoom: Float) -> Unit,
-    onDoubleTapReset: () -> Unit,
-    modifier: Modifier = Modifier,
+private fun SchemaZoomButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
 ) {
-    val textMeasurer = rememberTextMeasurer()
-    val surfaceColor = MaterialTheme.colorScheme.surface
-    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
-    val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
-    val hubFillColor = MaterialTheme.colorScheme.surface
-    val hubRingColor = MaterialTheme.colorScheme.onSurface
-    val stationMap = remember(schema) { schema.stations.associateBy { it.id } }
-    val lineMap = remember(schema) { schema.lines.associateBy { it.id } }
-
-    Canvas(
-        modifier = modifier
-            .pointerInput(schema.id) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    onGestureTransform(pan, zoom)
-                }
-            }
-            .pointerInput(schema.id) {
-                detectTapGestures(
-                    onDoubleTap = { onDoubleTapReset() },
-                )
-            },
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = Color(0xE6111827),
+        border = BorderStroke(1.dp, Color(0x33FFFFFF)),
+        shadowElevation = 3.dp,
     ) {
-        val w = size.width
-        val h = size.height
-        if (w <= 0f || h <= 0f) return@Canvas
-
-        val center = Offset(w / 2f, h / 2f)
-
-        fun mapPoint(nx: Float, ny: Float): Offset {
-            val base = Offset(nx * w, ny * h)
-            return Offset(
-                x = (base.x - center.x) * scale + center.x + panOffset.x,
-                y = (base.y - center.y) * scale + center.y + panOffset.y,
-            )
-        }
-
-        // Subtle schematic grid
-        val gridSteps = 6
-        for (i in 1 until gridSteps) {
-            val t = i.toFloat() / gridSteps
-            val vStart = mapPoint(t, 0f)
-            val vEnd = mapPoint(t, 1f)
-            drawLine(gridColor, vStart, vEnd, strokeWidth = 1.dp.toPx())
-            val hStart = mapPoint(0f, t)
-            val hEnd = mapPoint(1f, t)
-            drawLine(gridColor, hStart, hEnd, strokeWidth = 1.dp.toPx())
-        }
-
-        val strokeWidthPx = (4.2f * (0.75f + 0.25f * scale)).dp.toPx()
-        val parallelGapPx = (4.6f * (0.75f + 0.25f * scale)).dp.toPx()
-
-        // 1. Draw transit line segments with crisp round caps & parallel corridor offsets
-        schema.segments.forEach { segment ->
-            val from = stationMap[segment.fromStationId] ?: return@forEach
-            val to = stationMap[segment.toStationId] ?: return@forEach
-            val line = lineMap[segment.lineId] ?: return@forEach
-
-            val rawPoints = buildList {
-                add(mapPoint(from.x, from.y))
-                segment.viaPoints.forEach { (vx, vy) -> add(mapPoint(vx, vy)) }
-                add(mapPoint(to.x, to.y))
-            }
-
-            val shiftedPoints = if (segment.offsetIndex != 0 && rawPoints.size >= 2) {
-                val start = rawPoints.first()
-                val end = rawPoints.last()
-                val dx = end.x - start.x
-                val dy = end.y - start.y
-                val len = hypot(dx, dy).coerceAtLeast(1f)
-                val perpX = -dy / len
-                val perpY = dx / len
-                val shift = segment.offsetIndex * parallelGapPx
-                rawPoints.map { pt -> Offset(pt.x + perpX * shift, pt.y + perpY * shift) }
-            } else {
-                rawPoints
-            }
-
-            val path = Path().apply {
-                moveTo(shiftedPoints.first().x, shiftedPoints.first().y)
-                for (i in 1 until shiftedPoints.size) {
-                    lineTo(shiftedPoints[i].x, shiftedPoints[i].y)
-                }
-            }
-
-            drawPath(
-                path = path,
-                color = Color(line.colorHex),
-                style = Stroke(
-                    width = strokeWidthPx,
-                    cap = StrokeCap.Round,
-                    join = StrokeJoin.Round,
-                    pathEffect = if (line.dashed) {
-                        PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
-                    } else {
-                        null
-                    },
-                ),
-            )
-        }
-
-        // 2. Draw station nodes (ringed transfer hubs, bold termini, standard stops)
-        val hubRadius = (7.2f * (0.8f + 0.2f * scale)).dp.toPx()
-        val terminusRadius = (5.8f * (0.8f + 0.2f * scale)).dp.toPx()
-        val stopRadius = (4.2f * (0.8f + 0.2f * scale)).dp.toPx()
-
-        schema.stations.forEach { station ->
-            val pos = mapPoint(station.x, station.y)
-            val primaryLineColor = station.lineCodes.firstOrNull()?.let { code ->
-                schema.lines.firstOrNull { it.code == code }?.colorHex?.let { Color(it) }
-            } ?: hubRingColor
-
-            when {
-                station.isHub -> {
-                    drawCircle(
-                        color = hubRingColor,
-                        radius = hubRadius + 1.5.dp.toPx(),
-                        center = pos,
-                    )
-                    drawCircle(
-                        color = hubFillColor,
-                        radius = hubRadius - 1.2.dp.toPx(),
-                        center = pos,
-                    )
-                    drawCircle(
-                        color = primaryLineColor,
-                        radius = (hubRadius * 0.36f).coerceAtLeast(2.dp.toPx()),
-                        center = pos,
-                    )
-                }
-                station.isTerminus -> {
-                    drawCircle(
-                        color = surfaceColor,
-                        radius = terminusRadius + 2.dp.toPx(),
-                        center = pos,
-                    )
-                    drawCircle(
-                        color = primaryLineColor,
-                        radius = terminusRadius,
-                        center = pos,
-                    )
-                }
-                else -> {
-                    drawCircle(
-                        color = primaryLineColor,
-                        radius = stopRadius + 1.dp.toPx(),
-                        center = pos,
-                    )
-                    drawCircle(
-                        color = surfaceColor,
-                        radius = stopRadius - 1.2.dp.toPx(),
-                        center = pos,
-                    )
-                }
-            }
-        }
-
-        // 3. Draw crisp vector labels with WCAG-safe surface halo pills
-        val baseFontSp = (9.5f + (scale - 1f) * 1.4f).coerceIn(9.5f, 13f)
-        schema.stations.forEach { station ->
-            val pos = mapPoint(station.x, station.y)
-            val labelText = if (station.isTerminus && station.lineCodes.size == 1 && schema.id == TransitSchemasCatalog.SCHEMA_BRNO_NIGHT) {
-                "${station.lineCodes.first()} ${station.name}"
-            } else {
-                station.name
-            }
-            val labelStyle = TextStyle(
-                color = onSurfaceColor,
-                fontSize = baseFontSp.sp,
-                fontWeight = if (station.isHub || station.isTerminus) FontWeight.Bold else FontWeight.Medium,
-            )
-            drawStationLabel(
-                textMeasurer = textMeasurer,
-                text = labelText,
-                style = labelStyle,
-                anchor = pos,
-                alignment = station.labelAlignment,
-                nodeRadius = if (station.isHub) hubRadius else terminusRadius,
-                haloColor = surfaceColor.copy(alpha = 0.90f),
+        Box(
+            modifier = Modifier.size(40.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = Color.White,
+                modifier = Modifier.size(20.dp),
             )
         }
     }
 }
 
-private fun DrawScope.drawStationLabel(
-    textMeasurer: TextMeasurer,
-    text: String,
-    style: TextStyle,
-    anchor: Offset,
-    alignment: SchemaLabelAlignment,
-    nodeRadius: Float,
-    haloColor: Color,
-) {
-    val layout = textMeasurer.measure(text = text, style = style)
-    val tw = layout.size.width.toFloat()
-    val th = layout.size.height.toFloat()
-    val gap = nodeRadius + 4.dp.toPx()
-    val padX = 3.dp.toPx()
-    val padY = 1.5.dp.toPx()
+private data class RenderedPdfPage(
+    val bitmap: Bitmap,
+    val pageCount: Int,
+    val pageIndex: Int,
+)
 
-    val rawTopLeft = when (alignment) {
-        SchemaLabelAlignment.TOP -> Offset(anchor.x - tw / 2f, anchor.y - gap - th)
-        SchemaLabelAlignment.BOTTOM -> Offset(anchor.x - tw / 2f, anchor.y + gap)
-        SchemaLabelAlignment.LEFT -> Offset(anchor.x - gap - tw, anchor.y - th / 2f)
-        SchemaLabelAlignment.RIGHT -> Offset(anchor.x + gap, anchor.y - th / 2f)
-        SchemaLabelAlignment.TOP_LEFT -> Offset(anchor.x - gap * 0.7f - tw, anchor.y - gap * 0.7f - th)
-        SchemaLabelAlignment.TOP_RIGHT -> Offset(anchor.x + gap * 0.7f, anchor.y - gap * 0.7f - th)
-        SchemaLabelAlignment.BOTTOM_LEFT -> Offset(anchor.x - gap * 0.7f - tw, anchor.y + gap * 0.7f)
-        SchemaLabelAlignment.BOTTOM_RIGHT -> Offset(anchor.x + gap * 0.7f, anchor.y + gap * 0.7f)
+private fun schemaCacheFile(context: Context, schemaId: String): File {
+    val dir = File(context.filesDir, "offline_schemas").apply { mkdirs() }
+    return File(dir, "$schemaId.pdf")
+}
+
+private fun isValidCachedPdf(file: File): Boolean {
+    if (!file.exists() || file.length() < 1_024L) return false
+    return runCatching {
+        file.inputStream().use { input ->
+            val header = ByteArray(5)
+            val read = input.read(header)
+            read == 5 && header.decodeToString() == "%PDF-"
+        }
+    }.getOrDefault(false)
+}
+
+private fun downloadOfficialPdf(urlString: String, targetFile: File) {
+    targetFile.parentFile?.mkdirs()
+    val tmpFile = File(targetFile.parentFile, "${targetFile.name}.tmp")
+    try {
+        val connection = (URL(urlString).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            instanceFollowRedirects = true
+            connectTimeout = 15_000
+            readTimeout = 30_000
+            setRequestProperty("User-Agent", "SpojkaTransitAndroid/1.0")
+            setRequestProperty("Accept", "application/pdf, */*")
+        }
+        try {
+            val code = connection.responseCode
+            check(code in 200..299) { "HTTP $code" }
+            connection.inputStream.use { input ->
+                tmpFile.outputStream().use { output ->
+                    input.copyTo(output, bufferSize = 16_384)
+                }
+            }
+        } finally {
+            connection.disconnect()
+        }
+        check(isValidCachedPdf(tmpFile)) { "Invalid PDF file received" }
+        if (targetFile.exists()) targetFile.delete()
+        if (!tmpFile.renameTo(targetFile)) {
+            tmpFile.copyTo(targetFile, overwrite = true)
+            tmpFile.delete()
+        }
+    } catch (t: Throwable) {
+        tmpFile.delete()
+        throw t
     }
+}
 
-    val clampedX = rawTopLeft.x.coerceIn(padX, (size.width - tw - padX).coerceAtLeast(padX))
-    val clampedY = rawTopLeft.y.coerceIn(padY, (size.height - th - padY).coerceAtLeast(padY))
-    val topLeft = Offset(clampedX, clampedY)
+private fun renderPdfPageHighRes(
+    pdfFile: File,
+    pageIndex: Int,
+    maxDimensionPx: Int,
+): RenderedPdfPage {
+    ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+        PdfRenderer(pfd).use { renderer ->
+            val totalPages = renderer.pageCount
+            check(totalPages > 0) { "Empty PDF document" }
+            val safeIndex = pageIndex.coerceIn(0, totalPages - 1)
+            renderer.openPage(safeIndex).use { page ->
+                val rawW = page.width.coerceAtLeast(1)
+                val rawH = page.height.coerceAtLeast(1)
+                val scale = maxDimensionPx.toFloat() / maxOf(rawW, rawH).toFloat()
+                val bmpW = (rawW * scale).roundToInt().coerceAtLeast(1)
+                val bmpH = (rawH * scale).roundToInt().coerceAtLeast(1)
+                val bitmap = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+                Canvas(bitmap).drawColor(AndroidColor.WHITE)
+                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                return RenderedPdfPage(
+                    bitmap = bitmap,
+                    pageCount = totalPages,
+                    pageIndex = safeIndex,
+                )
+            }
+        }
+    }
+}
 
-    drawRoundRect(
-        color = haloColor,
-        topLeft = Offset(topLeft.x - padX, topLeft.y - padY),
-        size = Size(tw + padX * 2f, th + padY * 2f),
-        cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
-    )
-
-    drawText(
-        textLayoutResult = layout,
-        topLeft = topLeft,
+private fun clampPan(
+    offset: Offset,
+    zoom: Float,
+    viewport: IntSize,
+): Offset {
+    if (zoom <= 1f || viewport.width <= 0 || viewport.height <= 0) return Offset.Zero
+    val maxX = viewport.width * (zoom - 1f) * 0.52f
+    val maxY = viewport.height * (zoom - 1f) * 0.52f
+    return Offset(
+        x = offset.x.coerceIn(-maxX, maxX),
+        y = offset.y.coerceIn(-maxY, maxY),
     )
 }
+
+private const val MIN_ZOOM = 1f
+private const val MAX_ZOOM = 8f
+private const val MAX_PDF_RENDER_PX = 2_800

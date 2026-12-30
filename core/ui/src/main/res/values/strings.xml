@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- App & Navigation -->
-    <string name="spoj_app_name">Spoj</string>
+    <string name="spoj_app_name">Spojka</string>
     <string name="nav_search">Spojenie</string>
     <string name="nav_departures">Odchody</string>
     <string name="nav_map">Mapa</string>

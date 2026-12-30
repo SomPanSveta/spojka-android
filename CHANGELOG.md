@@ -1,9 +1,17 @@
 # Changelog
 
-All notable changes to **Spoj** (`dev.spoj.transit`) will be documented in this file.
+All notable changes to **Spojka** (`dev.spoj.transit`) will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.6.0] - 2026-12-30
+
+### Changed
+- **App Rebrand to Spojka (CZ/SK):**
+  - Updated all user-facing brand names across Slovak and Czech localizations to **Spojka** (launcher app name, exit confirmation dialog, onboarding welcome screen `"Vitajte v Spojke"` / `"Vítejte ve Spojce"`, Trip Companion & departure reminder notification channels, and Glance Home Screen widgets).
+  - Updated GitHub Actions release packaging to publish `spojka-vX.Y.Z-arm64-v8a-release.apk` under title `Spojka vX.Y.Z`.
+  - Preserved internal `applicationId` (`dev.spoj.transit`) and signing keystore so existing devices can update seamlessly in-place without uninstalling or losing favorites/regions.
 
 ## [0.5.1] - 2026-12-30
 

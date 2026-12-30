@@ -96,7 +96,7 @@
     <string name="detail_reminder_scheduled">Pripomienka nastavená (%1$d min pred odchodom)</string>
     <string name="detail_reminder_cancelled">Pripomienka zrušená</string>
     <string name="detail_reminder_too_soon">Spoj odchádza príliš skoro na túto pripomienku</string>
-    <string name="reminder_channel_name">Pripomienky odchodu (Spoj)</string>
+    <string name="reminder_channel_name">Pripomienky odchodu (Spojka)</string>
     <string name="reminder_notif_title">Odchod linky %1$s</string>
     <string name="reminder_notif_body">O %1$d min odchádza linka %2$s zo zastávky %3$s</string>
     <string name="detail_navigate_stop_cd">Navigovať na zastávku v mapách</string>
@@ -106,7 +106,7 @@
     <string name="sms_ticket_sheet_title">SMS cestovný lístok</string>
     <string name="sms_ticket_sheet_subtitle">Vyberte si tarifu — otvorí sa vaša SMS aplikácia s predvyplneným kódom.</string>
     <string name="sms_ticket_send_format">SMS %1$s na %2$s</string>
-    <string name="companion_channel_ongoing">Sledovanie cesty (Spoj)</string>
+    <string name="companion_channel_ongoing">Sledovanie cesty (Spojka)</string>
     <string name="companion_channel_alerts">Upozornenia na výstup a prestup</string>
     <string name="companion_notif_title">Linka %1$s → %2$s</string>
     <string name="companion_notif_body">Zostáva %1$d zastávok • Výstup %2$s o %3$d min</string>

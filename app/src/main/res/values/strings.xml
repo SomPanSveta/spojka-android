@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Spoj</string>
+    <string name="app_name">Spojka</string>
     <string name="tab_search">Spojenie</string>
     <string name="tab_departures">Odchody</string>
     <string name="tab_map">Mapa</string>
@@ -16,7 +16,7 @@
     <string name="more_refresh_cd">Obnoviť mimoriadnosti</string>
 
     <string name="exit_dialog_title">Ukončiť aplikáciu?</string>
-    <string name="exit_dialog_message">Naozaj chcete ukončiť aplikáciu Spoj?</string>
+    <string name="exit_dialog_message">Naozaj chcete ukončiť aplikáciu Spojka?</string>
     <string name="exit_dialog_confirm">Ukončiť</string>
     <string name="exit_dialog_cancel">Zostať</string>
 </resources>

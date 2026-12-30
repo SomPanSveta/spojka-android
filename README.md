@@ -1,6 +1,6 @@
-# Spoj — Offline-First Public Transit App for CZ & SK
+# Spojka — Offline-First Public Transit App for CZ & SK
 
-**Spoj** (`dev.spoj.transit`) is a modern, privacy-friendly, offline-first Android public transit application for Czechia & Slovakia (launching with **Brno / IDS JMK** and **Trenčín / IDS TSK**, and architected to scale to national CZ/SK feeds with zero code changes).
+**Spojka** (`dev.spoj.transit`) is a modern, privacy-friendly, offline-first Android public transit application for Czechia & Slovakia (launching with **Brno / IDS JMK** and **Trenčín / IDS TSK**, and architected to scale to national CZ/SK feeds with zero code changes).
 
 ## Architecture & Module Graph
 
@@ -18,7 +18,7 @@
 - **`:feature:departures`** — Pubtran-style Departure Board (instant local schedule + smooth live delay & alert overlay, quick filters, favorite star), vertical Trip Timeline sheet, Classic Line Browser & physical Stop-Pole Timetable Grid.
 - **`:feature:map`** — MapLibre Native interactive map with OpenFreeMap vector tiles (Light/Dark), dynamic stop clustering, 60 FPS `VehicleMotionAnimator`, `LIVE_GPS` vs `SCHEDULE_ESTIMATED` visual distinction, route polylines, and Stop/Vehicle Bottom Sheets.
 - **`:feature:regions`** — Region Manager (download/import progress, validity & 3-day expiry banners, cellular size confirmation, delete) & full App Settings screen.
-- **`:feature:widget`** — Jetpack Glance Home Screen Widget (`NextDeparturesWidget`), per-widget configuration activity, 15-min `WidgetRefreshWorker`, and deep links into Spoj.
+- **`:feature:widget`** — Jetpack Glance Home Screen Widget (`NextDeparturesWidget`), per-widget configuration activity, 15-min `WidgetRefreshWorker`, and deep links into Spojka.
 
 ## Integration with `transit-data-pipeline`
 

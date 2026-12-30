@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="onboarding_welcome_title">Vitajte v Spoji</string>
+    <string name="onboarding_welcome_title">Vitajte v Spojke</string>
     <string name="onboarding_welcome_subtitle">Vyberte si svoj región a stiahnite si offline cestovné poriadky so živými odchodmi.</string>
     <string name="onboarding_detected_gps_badge">Váš región (GPS)</string>
     <string name="onboarding_installed_badge">Nainštalované</string>

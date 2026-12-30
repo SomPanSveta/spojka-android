@@ -5,6 +5,11 @@ All notable changes to **Spoj** (`dev.spoj.transit`) will be documented in this 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.2] - 2026-12-30
+
+### Added
+- **Modern Adaptive App Icon (`ic_launcher`, `ic_launcher_round`, Material You `monochrome`):** Vector adaptive launcher icon featuring a midnight-indigo/teal gradient backdrop, a dynamic emerald-to-sky-blue "S" transit route ribbon, glowing amber interchange hub, express chevron, and Android 13+ monochrome themed icon support.
+
 ## [0.1.1] - 2026-12-30
 
 ### Fixed

@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Soft drop shadow under the S-route ribbon -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M34,76 C34,63 45,56 54,56 C63,56 74,49 74,36"
+        android:strokeAlpha="0.28"
+        android:strokeColor="#040814"
+        android:strokeLineCap="round"
+        android:strokeWidth="10.5" />
+
+    <!-- Secondary express parallel track accent (sleek motion feel) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M34,74 C34,61 45,54 54,54 C63,54 74,47 74,34"
+        android:strokeAlpha="0.32"
+        android:strokeColor="#38BDF8"
+        android:strokeLineCap="round"
+        android:strokeWidth="13.5" />
+
+    <!-- Main sleek "S" transit route ribbon (Spoj = Connection) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M34,74 C34,61 45,54 54,54 C63,54 74,47 74,34"
+        android:strokeLineCap="round"
+        android:strokeWidth="8.5">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="76"
+                android:endY="32"
+                android:startX="32"
+                android:startY="76"
+                android:type="linear">
+                <item
+                    android:color="#2DD4BF"
+                    android:offset="0.0" />
+                <item
+                    android:color="#38BDF8"
+                    android:offset="0.55" />
+                <item
+                    android:color="#E0F2FE"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Express forward chevron at top-right destination -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M67.5,38.5 L74,31.5 L80.5,38.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.6" />
+
+    <!-- Origin stop node (bottom-left) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M34,74 m-6.2,0 a6.2,6.2 0 1,0 12.4,0 a6.2,6.2 0 1,0 -12.4,0" />
+    <path
+        android:fillColor="#0B132B"
+        android:pathData="M34,74 m-2.9,0 a2.9,2.9 0 1,0 5.8,0 a2.9,2.9 0 1,0 -5.8,0" />
+
+    <!-- Central live interchange hub (glowing amber-gold pulse ring) -->
+    <path
+        android:fillColor="#33F59E0B"
+        android:pathData="M54,54 m-9.5,0 a9.5,9.5 0 1,0 19,0 a9.5,9.5 0 1,0 -19,0" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,54 m-6.4,0 a6.4,6.4 0 1,0 12.8,0 a6.4,6.4 0 1,0 -12.8,0" />
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M54,54 m-3.4,0 a3.4,3.4 0 1,0 6.8,0 a3.4,3.4 0 1,0 -6.8,0" />
+
+    <!-- Subtle live GPS signal dot near top-left for modern real-time flair -->
+    <path
+        android:fillColor="#402DD4BF"
+        android:pathData="M34,37 m-5.2,0 a5.2,5.2 0 1,0 10.4,0 a5.2,5.2 0 1,0 -10.4,0" />
+    <path
+        android:fillColor="#2DD4BF"
+        android:pathData="M34,37 m-2.6,0 a2.6,2.6 0 1,0 5.2,0 a2.6,2.6 0 1,0 -5.2,0" />
+</vector>

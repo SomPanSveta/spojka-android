@@ -301,7 +301,7 @@ data class AppSettings(
     val maxTransfers: Int = 3,
     val minTransferTimeSec: Int = 180,
     val walkingSpeedMps: Double = 1.35,
-    val searchBarAtBottom: Boolean = true,
+    val searchBarAtBottom: Boolean = false,
 )
 
 @Entity(tableName = "user_preferences")
@@ -333,7 +333,7 @@ data class UserPreferencesEntity(
     @ColumnInfo(name = "walking_speed_mps")
     val walkingSpeedMps: Double = 1.35,
     @ColumnInfo(name = "search_bar_at_bottom", defaultValue = "1")
-    val searchBarAtBottom: Boolean = true,
+    val searchBarAtBottom: Boolean = false,
 ) {
     fun toModel(): UserPreferences = UserPreferences(
         activeRegionId = activeRegionId,

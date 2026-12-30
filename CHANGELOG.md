@@ -5,6 +5,12 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.2] - 2026-12-30
+
+### Changed
+- **Default Search Bar Position Set to Top (`AppSettings`, `HomeSearchScreen`, `AppMetaDatabase` v5):**
+  - Changed the default home search bar layout back to the classic top position (`searchBarAtBottom = false`), with a non-destructive Room v5 migration (`MIGRATION_4_5`) so both fresh installs and existing installs default to top search while keeping the **"Vyhľadávanie dole (jednou rukou)"** option available in **Nastavenia → Vzhľad**.
+
 ## [0.10.1] - 2026-12-30
 
 ### Fixed

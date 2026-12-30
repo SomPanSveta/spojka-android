@@ -145,7 +145,7 @@ fun HomeSearchScreen(
     onShowItineraryOnMap: (regionId: String, itinerary: Itinerary) -> Unit = { _, _ -> },
     smsTicketsForRegion: (regionId: String) -> List<SmsTicketOption> = { homeViewModel.getSmsTickets(it) },
     carrierAppsForRegion: (regionId: String) -> List<CarrierAppLink> = { homeViewModel.getCarrierApps(it) },
-    searchBarAtBottom: Boolean = true,
+    searchBarAtBottom: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val homeState by homeViewModel.uiState.collectAsStateWithLifecycle()
@@ -312,7 +312,7 @@ fun HomeSearchScreen(
 private fun HomeQuickStartContent(
     state: HomeSearchUiState,
     placeSearchViewModel: PlaceSearchViewModel,
-    searchBarAtBottom: Boolean = true,
+    searchBarAtBottom: Boolean = false,
     onSelectInlineOrigin: (RoutePlace) -> Unit,
     onSelectInlineDestination: (RoutePlace) -> Unit,
     onClearOrigin: () -> Unit,

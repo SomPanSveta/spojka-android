@@ -372,6 +372,37 @@ class AppMetaMigrationTest {
         }
     }
 
+    @Test
+    fun `MIGRATION_4_5 switches default search bar position to top while preserving user preferences`() {
+        DriverManager.getConnection("jdbc:sqlite::memory:").use { conn ->
+            createV1Schema(conn)
+            seedV1UserData(conn)
+
+            val proxyDb = createExecSqlProxy(conn)
+            AppMetaDatabase.MIGRATION_1_2.migrate(proxyDb)
+            AppMetaDatabase.MIGRATION_2_3.migrate(proxyDb)
+            AppMetaDatabase.MIGRATION_3_4.migrate(proxyDb)
+
+            assertEquals(4, AppMetaDatabase.MIGRATION_4_5.startVersion)
+            assertEquals(5, AppMetaDatabase.MIGRATION_4_5.endVersion)
+            AppMetaDatabase.MIGRATION_4_5.migrate(proxyDb)
+
+            conn.createStatement().use { st ->
+                st.executeQuery("SELECT active_region_id, search_bar_at_bottom FROM user_preferences WHERE id = 1").use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals("cz_brno_jmk", rs.getString(1))
+                    assertEquals(0, rs.getInt(2))
+                }
+                // User can still opt into bottom search bar in Settings
+                st.execute("UPDATE user_preferences SET search_bar_at_bottom = 1 WHERE id = 1")
+                st.executeQuery("SELECT search_bar_at_bottom FROM user_preferences WHERE id = 1").use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals(1, rs.getInt(1))
+                }
+            }
+        }
+    }
+
     private fun createV1Schema(conn: Connection) {
         conn.createStatement().use { st ->
             st.execute(

@@ -13,6 +13,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -20,6 +24,9 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +37,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -70,20 +78,30 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -381,6 +399,11 @@ fun TransitMapScreen(
         }
 
         // 4. Contextual Bottom Sheet (Stop Detail, Vehicle Detail, or Bikeshare Station)
+        val sheetKey = Triple(
+            uiState.selectedStop?.stop?.stopId,
+            uiState.selectedVehicle?.vehicle?.vehicleId,
+            uiState.selectedBikeshareStation?.stationId,
+        )
         AnimatedVisibility(
             visible = hasBottomSheet,
             enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
@@ -391,42 +414,47 @@ fun TransitMapScreen(
                     if (hasBottomSheet) bottomSheetHeightPx = coords.size.height
                 },
         ) {
-            AnimatedContent(
-                targetState = Triple(
-                    uiState.selectedStop,
-                    uiState.selectedVehicle,
-                    uiState.selectedBikeshareStation,
-                ),
-                contentKey = { (stop, vehicle, bike) ->
+            SwipeDownToDismissSheetContainer(
+                sheetKey = sheetKey,
+                onDismiss = viewModel::onDismissBottomSheet,
+            ) {
+                AnimatedContent(
+                    targetState = Triple(
+                        uiState.selectedStop,
+                        uiState.selectedVehicle,
+                        uiState.selectedBikeshareStation,
+                    ),
+                    contentKey = { (stop, vehicle, bike) ->
+                        when {
+                            stop != null -> "stop_${stop.stop.stopId}"
+                            vehicle != null -> "vehicle_${vehicle.vehicle.vehicleId}"
+                            bike != null -> "bike_${bike.stationId}"
+                            else -> "none"
+                        }
+                    },
+                    label = "map_bottom_sheet_content",
+                ) { (selectedStop, selectedVehicle, selectedBikeshare) ->
                     when {
-                        stop != null -> "stop_${stop.stop.stopId}"
-                        vehicle != null -> "vehicle_${vehicle.vehicle.vehicleId}"
-                        bike != null -> "bike_${bike.stationId}"
-                        else -> "none"
+                        selectedStop != null -> StopDetailBottomSheet(
+                            detail = selectedStop,
+                            onToggleFavorite = viewModel::onToggleFavoriteStop,
+                            onNavigateFromStop = { stop -> onNavigateFromStop(uiState.activeRegionId, stop) },
+                            onNavigateToStop = { stop -> onNavigateToStop(uiState.activeRegionId, stop) },
+                            onOpenDepartures = { stop -> onOpenDepartures(uiState.activeRegionId, stop) },
+                            onDismiss = viewModel::onDismissBottomSheet,
+                        )
+                        selectedVehicle != null -> VehicleDetailBottomSheet(
+                            detail = selectedVehicle,
+                            onFilterThisLine = { line ->
+                                viewModel.onSelectRouteFilter(line)
+                            },
+                            onDismiss = viewModel::onDismissBottomSheet,
+                        )
+                        selectedBikeshare != null -> BikeshareStationBottomSheet(
+                            station = selectedBikeshare,
+                            onDismiss = viewModel::onDismissBottomSheet,
+                        )
                     }
-                },
-                label = "map_bottom_sheet_content",
-            ) { (selectedStop, selectedVehicle, selectedBikeshare) ->
-                when {
-                    selectedStop != null -> StopDetailBottomSheet(
-                        detail = selectedStop,
-                        onToggleFavorite = viewModel::onToggleFavoriteStop,
-                        onNavigateFromStop = { stop -> onNavigateFromStop(uiState.activeRegionId, stop) },
-                        onNavigateToStop = { stop -> onNavigateToStop(uiState.activeRegionId, stop) },
-                        onOpenDepartures = { stop -> onOpenDepartures(uiState.activeRegionId, stop) },
-                        onDismiss = viewModel::onDismissBottomSheet,
-                    )
-                    selectedVehicle != null -> VehicleDetailBottomSheet(
-                        detail = selectedVehicle,
-                        onFilterThisLine = { line ->
-                            viewModel.onSelectRouteFilter(line)
-                        },
-                        onDismiss = viewModel::onDismissBottomSheet,
-                    )
-                    selectedBikeshare != null -> BikeshareStationBottomSheet(
-                        station = selectedBikeshare,
-                        onDismiss = viewModel::onDismissBottomSheet,
-                    )
                 }
             }
         }
@@ -769,5 +797,122 @@ private fun readBestLastKnownLocation(context: Context): GeoPoint? {
         GeoPoint(best.latitude, best.longitude)
     } else {
         null
+    }
+}
+
+/**
+ * Non-modal bottom sheet wrapper that supports smooth 1:1 swipe-down-to-dismiss both when
+ * dragging the top handle/header and when pulling down past the top of an inner LazyColumn,
+ * while keeping the interactive map above fully touchable.
+ */
+@Composable
+private fun SwipeDownToDismissSheetContainer(
+    sheetKey: Any,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val density = LocalDensity.current
+    val dismissDistancePx = with(density) { 88.dp.toPx() }
+    val dismissVelocityPx = with(density) { 850.dp.toPx() }
+    val coroutineScope = rememberCoroutineScope()
+    val offsetY = remember { Animatable(0f) }
+    var sheetHeightPx by remember { mutableIntStateOf(0) }
+    var dismissed by remember { mutableStateOf(false) }
+
+    LaunchedEffect(sheetKey) {
+        dismissed = false
+        if (offsetY.value != 0f) {
+            offsetY.snapTo(0f)
+        }
+    }
+
+    fun settleOrDismiss(velocityY: Float) {
+        if (dismissed) return
+        val dynamicThreshold = if (sheetHeightPx > 0) {
+            minOf(dismissDistancePx, sheetHeightPx * 0.28f)
+        } else {
+            dismissDistancePx
+        }
+        val shouldDismiss = offsetY.value > dynamicThreshold || velocityY > dismissVelocityPx
+        coroutineScope.launch {
+            if (shouldDismiss) {
+                dismissed = true
+                val targetY = (sheetHeightPx.takeIf { it > 0 } ?: 1000).toFloat()
+                offsetY.animateTo(
+                    targetValue = targetY,
+                    animationSpec = tween(durationMillis = 150),
+                )
+                onDismiss()
+            } else {
+                offsetY.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                )
+            }
+        }
+    }
+
+    val nestedScrollConnection = remember(dismissDistancePx, dismissVelocityPx) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y < 0f && offsetY.value > 0f) {
+                    val newOffset = (offsetY.value + available.y).coerceAtLeast(0f)
+                    val consumedY = newOffset - offsetY.value
+                    coroutineScope.launch { offsetY.snapTo(newOffset) }
+                    return Offset(0f, consumedY)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (available.y > 0f && source == NestedScrollSource.UserInput) {
+                    val newOffset = (offsetY.value + available.y).coerceAtLeast(0f)
+                    coroutineScope.launch { offsetY.snapTo(newOffset) }
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (offsetY.value > 0f) {
+                    settleOrDismiss(available.y)
+                    return available
+                }
+                return Velocity.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                if (offsetY.value > 0f) {
+                    settleOrDismiss(available.y)
+                    return available
+                }
+                return Velocity.Zero
+            }
+        }
+    }
+
+    val draggableState = rememberDraggableState { delta ->
+        if (dismissed) return@rememberDraggableState
+        val next = (offsetY.value + delta).coerceAtLeast(0f)
+        coroutineScope.launch { offsetY.snapTo(next) }
+    }
+
+    Box(
+        modifier = modifier
+            .onGloballyPositioned { coords -> sheetHeightPx = coords.size.height }
+            .offset { IntOffset(0, offsetY.value.roundToInt()) }
+            .nestedScroll(nestedScrollConnection)
+            .draggable(
+                state = draggableState,
+                orientation = Orientation.Vertical,
+                onDragStopped = { velocity -> settleOrDismiss(velocity) },
+            ),
+    ) {
+        content()
     }
 }

@@ -5,6 +5,11 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.4] - 2026-12-30
+
+### Fixed
+- **Swipe-Down to Dismiss Map Bottom Sheets (`TransitMapScreen`):** Wrapped the non-modal Stop, Vehicle, and Bikeshare map bottom sheets in a 1:1 `SwipeDownToDismissSheetContainer` combining vertical `draggable` + `NestedScrollConnection`, so swiping down from either the top handle/header or the top of the stop/departure list smoothly drags and closes the sheet (while keeping the map above interactive).
+
 ## [0.11.3] - 2026-12-30
 
 ### Removed

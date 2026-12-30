@@ -6,6 +6,7 @@ import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.head
 import io.ktor.client.request.prepareGet
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.contentLength
 import io.ktor.http.isSuccess
@@ -13,6 +14,7 @@ import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
@@ -70,13 +72,17 @@ object RemoteChangeDetector {
  */
 class ManifestClient(
     private val httpClient: HttpClient,
+    private val json: Json = SpojHttpClientFactory.defaultJson,
 ) {
     suspend fun fetchManifest(manifestUrl: String): RegionManifest {
         val response = httpClient.get(manifestUrl)
         check(response.status.isSuccess()) {
             "Failed to fetch manifest from $manifestUrl: HTTP ${response.status.value}"
         }
-        return response.body()
+        // GitHub Releases CDN serves manifest.json with Content-Type: application/octet-stream,
+        // so decode from raw UTF-8 text instead of relying on Content-Type negotiation.
+        val rawBody = response.bodyAsText()
+        return json.decodeFromString(RegionManifest.serializer(), rawBody)
     }
 
     suspend fun fetchHead(url: String): HeadMetadata {

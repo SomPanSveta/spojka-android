@@ -41,7 +41,13 @@ object AndroidWritableSqlOpener : WritableSqlOpener {
 private class AndroidSqlWritableDatabase(
     private val db: SQLiteDatabase,
 ) : SqlWritableDatabase {
-    override fun execSQL(sql: String) = db.execSQL(sql)
+    override fun execSQL(sql: String) {
+        if (sql.trimStart().startsWith("PRAGMA", ignoreCase = true)) {
+            db.rawQuery(sql, null).use { it.moveToFirst() }
+        } else {
+            db.execSQL(sql)
+        }
+    }
     override fun beginTransaction() = db.beginTransaction()
     override fun setTransactionSuccessful() = db.setTransactionSuccessful()
     override fun endTransaction() = db.endTransaction()

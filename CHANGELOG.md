@@ -5,6 +5,15 @@ All notable changes to **Spoj** (`dev.spoj.transit`) will be documented in this 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - 2026-12-30
+
+### Fixed
+- **Prebuilt `.db.gz` manifest download on Android (`ManifestClient`):** Decoded `manifest.json` from raw UTF-8 text instead of Ktor `Content-Type` negotiation so GitHub Releases' `application/octet-stream` response no longer fails and falls back to slow on-device GTFS ZIP import.
+- **Stock Android SQLite compatibility (`RegionSchema` & `RegionDao`):** Switched `stops_fts` from `fts5` (not compiled into AOSP `android.database.sqlite.SQLiteDatabase`) to `fts4` (`notindexed=stop_id, tokenize=unicode61`) and replaced FTS5-only `bm25()` with standard FTS4 prefix queries + exact/prefix/station ranking, eliminating `no such module: fts5` crashes during region import and validation on real Android devices.
+- **Android `PRAGMA` execution (`AndroidSqlWritableDatabase`):** Routed `PRAGMA` statements through `rawQuery()` instead of `execSQL()` so on-device GTFS ZIP fallback works cleanly on Android API 26–36.
+- **Manifest checksum field (`RegionManifestEntry`):** Aligned `@SerialName("db_uncompressed_sha256")` with `manifest.json`.
+- **First-region activation (`DefaultRegionsRepository`):** Automatically sets `activeRegionId` in `UserPreferencesDao` as soon as the first region finishes downloading.
+
 ## [0.1.0] - 2026-12-30
 
 ### Added

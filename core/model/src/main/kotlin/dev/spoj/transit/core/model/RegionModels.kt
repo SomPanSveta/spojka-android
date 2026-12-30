@@ -131,7 +131,7 @@ data class RegionManifestEntry(
     val dbUrl: String,
     @SerialName("db_sha256")
     val dbSha256: String,
-    @SerialName("uncompressed_db_sha256")
+    @SerialName("db_uncompressed_sha256")
     val uncompressedDbSha256: String? = null,
     @SerialName("compressed_size_bytes")
     val compressedSizeBytes: Long = 0L,

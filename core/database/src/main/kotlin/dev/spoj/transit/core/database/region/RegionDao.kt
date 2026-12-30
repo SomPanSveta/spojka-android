@@ -140,31 +140,50 @@ class RegionDao(
     }
 
     /**
-     * Diacritic-insensitive FTS5 prefix search with Czech/Slovak abbreviation expansion
+     * Diacritic-insensitive FTS4 prefix search with Czech/Slovak abbreviation expansion
      * ("hl. n." -> "hlavni nadrazi" / "hlavna stanica").
+     * Uses standard FTS4 syntax compatible with stock Android SQLiteDatabase across API 26–36.
      */
     fun searchStops(query: String, limit: Int = 30): List<Stop> {
-        val ftsMatch = TextNormalizer.buildFts5MatchQuery(query) ?: return emptyList()
+        val variants = TextNormalizer.expandSearchVariants(query)
+        if (variants.isEmpty()) return emptyList()
+
         val ftsSql = """
             SELECT s.stop_id, s.stop_name, s.stop_name_ascii, s.stop_lat, s.stop_lon,
                    s.location_type, s.parent_station, s.platform_code, s.zone_id, s.wheelchair_boarding
             FROM stops_fts f
             JOIN stops s ON s.stop_id = f.stop_id
             WHERE stops_fts MATCH ?
-            ORDER BY bm25(stops_fts), s.location_type DESC, length(s.stop_name) ASC
+            ORDER BY (s.stop_name_ascii = ?) DESC,
+                     (s.stop_name_ascii LIKE ?) DESC,
+                     s.location_type DESC,
+                     length(s.stop_name) ASC
             LIMIT ?
         """.trimIndent()
 
-        val ftsResults = runCatching {
-            db.rawQuery(ftsSql, arrayOf(ftsMatch, limit.toString())).use { cursor ->
-                buildList {
-                    while (cursor.moveToNext()) add(cursor.readStop())
+        val collected = LinkedHashMap<String, Stop>()
+        for (variant in variants) {
+            val tokens = variant.split(' ').map { it.trim() }.filter { it.isNotEmpty() }
+            if (tokens.isEmpty()) continue
+            val ftsMatch = tokens.joinToString(separator = " ") { token -> "${token.replace("\"", "")}*" }
+            val exact = variant
+            val prefix = "$variant%"
+            val variantResults = runCatching {
+                db.rawQuery(ftsSql, arrayOf(ftsMatch, exact, prefix, limit.toString())).use { cursor ->
+                    buildList {
+                        while (cursor.moveToNext()) add(cursor.readStop())
+                    }
                 }
+            }.getOrDefault(emptyList())
+            for (stop in variantResults) {
+                collected.putIfAbsent(stop.stopId, stop)
+                if (collected.size >= limit) break
             }
-        }.getOrDefault(emptyList())
+            if (collected.size >= limit) break
+        }
 
-        if (ftsResults.isNotEmpty()) {
-            return ftsResults
+        if (collected.isNotEmpty()) {
+            return collected.values.take(limit)
         }
 
         val ascii = TextNormalizer.toAsciiLowercase(query)
@@ -174,10 +193,12 @@ class RegionDao(
                    location_type, parent_station, platform_code, zone_id, wheelchair_boarding
             FROM stops
             WHERE stop_name_ascii LIKE ?
-            ORDER BY length(stop_name) ASC
+            ORDER BY (stop_name_ascii = ?) DESC,
+                     (stop_name_ascii LIKE ?) DESC,
+                     length(stop_name) ASC
             LIMIT ?
         """.trimIndent()
-        return db.rawQuery(fallbackSql, arrayOf("%$ascii%", limit.toString())).use { cursor ->
+        return db.rawQuery(fallbackSql, arrayOf("%$ascii%", ascii, "$ascii%", limit.toString())).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) add(cursor.readStop())
             }

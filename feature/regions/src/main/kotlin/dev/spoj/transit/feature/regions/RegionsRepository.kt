@@ -72,8 +72,16 @@ class DefaultRegionsRepository(
     override suspend fun fetchManifest(): Result<RegionManifest> =
         runCatching { manifestClient.fetchManifest(manifestUrl) }
 
-    override suspend fun installOrUpdate(regionId: String, force: Boolean): RegionUpdateOutcome =
-        regionUpdater.installOrUpdate(regionId = regionId, force = force)
+    override suspend fun installOrUpdate(regionId: String, force: Boolean): RegionUpdateOutcome {
+        val outcome = regionUpdater.installOrUpdate(regionId = regionId, force = force)
+        if (outcome is RegionUpdateOutcome.Updated) {
+            val currentActive = userPreferencesDao.get()?.activeRegionId
+            if (currentActive == null || outcome.installedInfo.isActive) {
+                userPreferencesDao.updateActiveRegion(regionId)
+            }
+        }
+        return outcome
+    }
 
     override suspend fun setActiveRegion(regionId: String) {
         installedRegionDao.setActiveRegion(regionId)

@@ -55,6 +55,7 @@ class ManifestClientTest {
                               "version": "v1",
                               "db_url": "https://example.com/region_sk_trencin_tsk.db.gz",
                               "db_sha256": "deadbeef",
+                              "db_uncompressed_sha256": "cafebabe",
                               "valid_from": 20250714,
                               "valid_to": 20290714
                             }
@@ -62,7 +63,7 @@ class ManifestClientTest {
                         }
                     """.trimIndent(),
                     status = HttpStatusCode.OK,
-                    headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                    headers = headersOf(HttpHeaders.ContentType, "application/octet-stream"),
                 )
                 request.method == HttpMethod.Head -> respond(
                     content = "",
@@ -87,6 +88,7 @@ class ManifestClientTest {
         val manifest = client.fetchManifest("https://example.com/manifest.json")
         assertEquals(1, manifest.schemaVersion)
         assertTrue(manifest.regions.containsKey("sk_trencin_tsk"))
+        assertEquals("cafebabe", manifest.regions["sk_trencin_tsk"]?.uncompressedDbSha256)
 
         val head = client.fetchHead("https://example.com/feed.zip")
         assertEquals("\"etag-42\"", head.etag)

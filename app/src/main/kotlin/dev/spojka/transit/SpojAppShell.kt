@@ -266,7 +266,10 @@ fun SpojAppShell(
                 )
                 NavigationBarItem(
                     selected = selectedTab == SpojRootTab.MAP,
-                    onClick = { selectedTab = SpojRootTab.MAP },
+                    onClick = {
+                        mapNavArgs = MapNavArgs()
+                        selectedTab = SpojRootTab.MAP
+                    },
                     icon = { Icon(Icons.Rounded.Map, contentDescription = null) },
                     label = { Text(stringResource(R.string.tab_map)) },
                 )

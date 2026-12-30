@@ -490,11 +490,19 @@ class MapViewModel(
     }
 
     fun onRecenterToUserLocation(lat: Double, lon: Double) {
+        onUserLocationUpdated(lat = lat, lon = lon, moveCamera = true)
+    }
+
+    fun onUserLocationUpdated(lat: Double, lon: Double, moveCamera: Boolean = false) {
         if (!MapGeoJsonBuilder.isValidCoordinate(lat, lon)) return
         _uiState.update { state ->
             state.copy(
                 userLocation = GeoPoint(lat, lon),
-                cameraTarget = createCameraTarget(lat, lon, zoom = USER_LOCATION_ZOOM, animate = true),
+                cameraTarget = if (moveCamera) {
+                    createCameraTarget(lat, lon, zoom = USER_LOCATION_ZOOM, animate = true)
+                } else {
+                    state.cameraTarget
+                },
             )
         }
     }

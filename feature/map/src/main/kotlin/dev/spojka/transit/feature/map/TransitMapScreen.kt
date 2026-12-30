@@ -4,7 +4,13 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Bundle
+import android.os.Looper
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -49,6 +55,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.InputChip
+import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -103,10 +110,97 @@ fun TransitMapScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     var showRegionSwitcher by remember { mutableStateOf(false) }
 
+    val hasExplicitMapFocus = !navArgs.focusStopId.isNullOrBlank() ||
+        !navArgs.trackTripId.isNullOrBlank() ||
+        navArgs.highlightRoutePolyline.isNotEmpty()
+
+    var hasLocationPermission by remember(context) {
+        mutableStateOf(hasLocationPermission(context))
+    }
+    var hasAutoCenteredOnUser by remember(navArgs) {
+        mutableStateOf(false)
+    }
+    var hasRequestedPermissionOnce by remember { mutableStateOf(false) }
+    var pendingRecenterAfterGrant by remember { mutableStateOf(false) }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { results ->
+        val granted = results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            results[Manifest.permission.ACCESS_COARSE_LOCATION] == true ||
+            hasLocationPermission(context)
+        hasLocationPermission = granted
+        if (granted) {
+            val loc = onRequestUserLocation?.invoke() ?: readBestLastKnownLocation(context)
+            if (loc != null) {
+                val shouldMove = pendingRecenterAfterGrant || (!hasExplicitMapFocus && !hasAutoCenteredOnUser)
+                viewModel.onUserLocationUpdated(loc.lat, loc.lon, moveCamera = shouldMove)
+                if (shouldMove) hasAutoCenteredOnUser = true
+            }
+        }
+        pendingRecenterAfterGrant = false
+    }
+
     // Apply incoming navigation arguments once per distinct navArgs payload
     LaunchedEffect(navArgs) {
         if (navArgs != MapNavArgs()) {
             viewModel.applyNavArgs(navArgs)
+        }
+    }
+
+    // Immediately show & center on user GPS location when opening the Map tab
+    LaunchedEffect(hasLocationPermission, navArgs) {
+        if (hasLocationPermission) {
+            val loc = onRequestUserLocation?.invoke() ?: readBestLastKnownLocation(context)
+            if (loc != null) {
+                val shouldMove = !hasExplicitMapFocus && !hasAutoCenteredOnUser
+                viewModel.onUserLocationUpdated(loc.lat, loc.lon, moveCamera = shouldMove)
+                if (shouldMove) hasAutoCenteredOnUser = true
+            }
+        } else if (!hasRequestedPermissionOnce) {
+            hasRequestedPermissionOnce = true
+            locationPermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                )
+            )
+        }
+    }
+
+    // Keep user's live GPS marker continuously updated while viewing the Map
+    DisposableEffect(context, hasLocationPermission, hasExplicitMapFocus) {
+        if (!hasLocationPermission) {
+            onDispose { }
+        } else {
+            val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+            val listener = object : LocationListener {
+                override fun onLocationChanged(location: Location) {
+                    if (!MapGeoJsonBuilder.isValidCoordinate(location.latitude, location.longitude)) return
+                    val shouldMove = !hasExplicitMapFocus && !hasAutoCenteredOnUser
+                    viewModel.onUserLocationUpdated(
+                        lat = location.latitude,
+                        lon = location.longitude,
+                        moveCamera = shouldMove,
+                    )
+                    if (shouldMove) hasAutoCenteredOnUser = true
+                }
+
+                @Deprecated("Deprecated in Java")
+                override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+                override fun onProviderEnabled(provider: String) = Unit
+                override fun onProviderDisabled(provider: String) = Unit
+            }
+
+            if (manager != null) {
+                registerLiveLocationUpdates(manager, listener)
+            }
+
+            onDispose {
+                if (manager != null) {
+                    runCatching { manager.removeUpdates(listener) }
+                }
+            }
         }
     }
 
@@ -222,8 +316,23 @@ fun TransitMapScreen(
 
             FloatingActionButton(
                 onClick = {
-                    val loc = onRequestUserLocation?.invoke() ?: readBestLastKnownLocation(context)
+                    val granted = hasLocationPermission(context)
+                    hasLocationPermission = granted
+                    if (!granted) {
+                        pendingRecenterAfterGrant = true
+                        locationPermissionLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION,
+                            )
+                        )
+                        return@FloatingActionButton
+                    }
+                    val loc = onRequestUserLocation?.invoke()
+                        ?: readBestLastKnownLocation(context)
+                        ?: uiState.userLocation
                     if (loc != null) {
+                        hasAutoCenteredOnUser = true
                         viewModel.onRecenterToUserLocation(loc.lat, loc.lon)
                     } else {
                         viewModel.onRecenterToActiveRegion()
@@ -352,6 +461,17 @@ private fun MapFilterChipStrip(
                             modifier = Modifier.size(16.dp),
                         )
                     },
+                    colors = InputChipDefaults.inputChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                        selectedTrailingIconColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                    border = InputChipDefaults.inputChipBorder(
+                        enabled = true,
+                        selected = true,
+                        selectedBorderColor = MaterialTheme.colorScheme.primary,
+                        selectedBorderWidth = 1.dp,
+                    ),
                 )
             }
         }
@@ -368,11 +488,19 @@ private fun MapFilterChipStrip(
         chips.forEach { (category, labelRes, icon) ->
             item(key = category.name) {
                 val selected = filter.category == category
+                val leadingIconVector = icon ?: if (selected) Icons.Rounded.Check else null
                 FilterChip(
                     selected = selected,
                     onClick = { onSelectCategory(category) },
-                    label = { Text(stringResource(labelRes)) },
-                    leadingIcon = icon?.let { vec ->
+                    label = {
+                        Text(
+                            text = stringResource(labelRes),
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    },
+                    leadingIcon = leadingIconVector?.let { vec ->
                         {
                             Icon(
                                 imageVector = vec,
@@ -382,10 +510,25 @@ private fun MapFilterChipStrip(
                         }
                     },
                     colors = FilterChipDefaults.filterChipColors(
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
+                        labelColor = MaterialTheme.colorScheme.onSurface,
+                        iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
                     ),
-                    elevation = FilterChipDefaults.filterChipElevation(elevation = 3.dp),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = selected,
+                        borderColor = MaterialTheme.colorScheme.outline,
+                        borderWidth = 1.dp,
+                        selectedBorderColor = MaterialTheme.colorScheme.primary,
+                        selectedBorderWidth = 1.dp,
+                    ),
+                    elevation = FilterChipDefaults.filterChipElevation(
+                        elevation = 3.dp,
+                        pressedElevation = 4.dp,
+                    ),
                 )
             }
         }
@@ -478,8 +621,7 @@ private fun MapLiveStatusPill(
     }
 }
 
-@SuppressLint("MissingPermission")
-private fun readBestLastKnownLocation(context: Context): GeoPoint? {
+private fun hasLocationPermission(context: Context): Boolean {
     val hasFine = ContextCompat.checkSelfPermission(
         context,
         Manifest.permission.ACCESS_FINE_LOCATION,
@@ -488,7 +630,33 @@ private fun readBestLastKnownLocation(context: Context): GeoPoint? {
         context,
         Manifest.permission.ACCESS_COARSE_LOCATION,
     ) == PackageManager.PERMISSION_GRANTED
-    if (!hasFine && !hasCoarse) return null
+    return hasFine || hasCoarse
+}
+
+@SuppressLint("MissingPermission")
+private fun registerLiveLocationUpdates(
+    manager: LocationManager,
+    listener: LocationListener,
+) {
+    val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+    providers.forEach { provider ->
+        runCatching {
+            if (manager.isProviderEnabled(provider)) {
+                manager.requestLocationUpdates(
+                    provider,
+                    5_000L,
+                    5f,
+                    listener,
+                    Looper.getMainLooper(),
+                )
+            }
+        }
+    }
+}
+
+@SuppressLint("MissingPermission")
+private fun readBestLastKnownLocation(context: Context): GeoPoint? {
+    if (!hasLocationPermission(context)) return null
 
     val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
     val providers = runCatching { manager.getProviders(true) }.getOrDefault(emptyList())

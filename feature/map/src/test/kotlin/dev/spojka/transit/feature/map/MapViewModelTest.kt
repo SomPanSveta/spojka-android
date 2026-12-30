@@ -448,4 +448,30 @@ class MapViewModelTest {
         advanceUntilIdle()
         assertNull(vm.uiState.value.selectedStop)
     }
+
+    @Test
+    fun `onUserLocationUpdated updates blue dot with optional camera centering and rejects sentinel coords`() = runTest {
+        val repo = FakeMapDataRepository()
+        val vm = createViewModel(repo)
+        val initialCameraId = vm.uiState.value.cameraTarget?.requestId
+
+        // Invalid sentinel (0, 0) must be ignored
+        vm.onUserLocationUpdated(0.0, 0.0, moveCamera = true)
+        assertNull(vm.uiState.value.userLocation)
+        assertEquals(initialCameraId, vm.uiState.value.cameraTarget?.requestId)
+
+        // First GPS fix with moveCamera = true updates both userLocation and cameraTarget
+        vm.onUserLocationUpdated(49.1976, 16.6056, moveCamera = true)
+        assertEquals(GeoPoint(49.1976, 16.6056), vm.uiState.value.userLocation)
+        val centeredCamera = vm.uiState.value.cameraTarget!!
+        assertEquals(49.1976, centeredCamera.lat, 1e-4)
+        assertEquals(16.6056, centeredCamera.lon, 1e-4)
+        assertEquals(MapViewModel.USER_LOCATION_ZOOM, centeredCamera.zoom, 1e-4)
+
+        // Subsequent passive GPS updates refresh dot without hijacking the user's panned camera
+        val afterCenterCameraId = centeredCamera.requestId
+        vm.onUserLocationUpdated(49.1982, 16.6061, moveCamera = false)
+        assertEquals(GeoPoint(49.1982, 16.6061), vm.uiState.value.userLocation)
+        assertEquals(afterCenterCameraId, vm.uiState.value.cameraTarget?.requestId)
+    }
 }

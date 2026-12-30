@@ -5,6 +5,14 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.3] - 2026-12-30
+
+### Fixed & Improved
+- **Always-Visible Live User GPS Location on Map (`TransitMapScreen`, `MapViewModel`, `MapLibreHost`, `SpojAppShell`):**
+  - Opening the **Mapa** tab now immediately displays and centers on the user's current GPS position with a prominent blue dot + soft halo, continuously refreshes the marker via `LocationManager` updates while viewing the map, automatically requests location permission if not yet granted, and resets stale map focus args when tapping the bottom **Mapa** tab.
+- **High-Contrast Selected Map Filter Chips (`TransitMapScreen`):**
+  - Fixed unreadable selected `"Všetky"` / transport mode `FilterChip` and line `InputChip` pills over the light OpenFreeMap basemap by switching selected chips to bold `primary` / `onPrimary` fills (>= 6.6:1 contrast across Light, Dark, AMOLED, and Dynamic Color) with a leading checkmark and crisp `1dp` outlines on unselected chips.
+
 ## [0.7.2] - 2026-12-30
 
 ### Fixed

@@ -545,20 +545,20 @@ private fun installTransitLayers(
         )
     )
 
-    // 3. User location indicator
+    // 3. User location indicator (prominent blue GPS dot with crisp white stroke and soft halo)
     style.addSource(GeoJsonSource(MapLayerIds.USER_LOCATION_SOURCE))
     style.addLayer(
         CircleLayer(MapLayerIds.USER_LOCATION_HALO_LAYER, MapLayerIds.USER_LOCATION_SOURCE).withProperties(
-            PropertyFactory.circleRadius(14f),
-            PropertyFactory.circleColor("#3B82F6"),
-            PropertyFactory.circleOpacity(0.22f),
+            PropertyFactory.circleRadius(22f),
+            PropertyFactory.circleColor("#1A73E8"),
+            PropertyFactory.circleOpacity(0.24f),
         )
     )
     style.addLayer(
         CircleLayer(MapLayerIds.USER_LOCATION_DOT_LAYER, MapLayerIds.USER_LOCATION_SOURCE).withProperties(
-            PropertyFactory.circleRadius(6.5f),
-            PropertyFactory.circleColor("#1D4ED8"),
-            PropertyFactory.circleStrokeWidth(2.5f),
+            PropertyFactory.circleRadius(8.5f),
+            PropertyFactory.circleColor("#1A73E8"),
+            PropertyFactory.circleStrokeWidth(3.0f),
             PropertyFactory.circleStrokeColor("#FFFFFF"),
         )
     )

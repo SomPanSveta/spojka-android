@@ -129,7 +129,39 @@ class AppUpdateCheckerTest {
                 headers = headersOf(HttpHeaders.ContentType, "application/json"),
             )
         }
-        val failingChecker = AppUpdateChecker(SpojHttpClientFactory.create(engine = errorEngine))
+        val failingChecker = AppUpdateChecker(SpojHttpClientFactory.create(engine = errorEngine), cacheTtlMs = 0L)
         assertTrue(failingChecker.fetchLatestRelease().isFailure)
+    }
+
+    @Test
+    fun `fetchLatestRelease falls back to GitHub web release page on HTTP 429 rate limit`() = runTest {
+        val rateLimitedEngine = MockEngine { request ->
+            when {
+                request.url.host == "api.github.com" -> respond(
+                    content = """{"message":"API rate limit exceeded"}""",
+                    status = HttpStatusCode.TooManyRequests,
+                    headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                )
+                request.url.encodedPath.endsWith("/releases/latest") -> respond(
+                    content = """<a href="/SomPanSveta/spojka-android/releases/tag/v0.12.3">v0.12.3</a>""",
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, "text/html"),
+                )
+                request.url.encodedPath.endsWith("/releases/expanded_assets/v0.12.3") -> respond(
+                    content = """<a href="/SomPanSveta/spojka-android/releases/download/v0.12.3/spojka-v0.12.3-arm64-v8a-release.apk">APK</a>""",
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, "text/html"),
+                )
+                else -> respond(content = "", status = HttpStatusCode.NotFound)
+            }
+        }
+        val checker = AppUpdateChecker(SpojHttpClientFactory.create(engine = rateLimitedEngine), cacheTtlMs = 0L)
+        val release = checker.fetchLatestRelease().getOrThrow()
+        assertEquals("v0.12.3", release.tagName)
+        assertEquals("0.12.3", release.versionName)
+        assertEquals(
+            "https://github.com/SomPanSveta/spojka-android/releases/download/v0.12.3/spojka-v0.12.3-arm64-v8a-release.apk",
+            release.apkDownloadUrl,
+        )
     }
 }

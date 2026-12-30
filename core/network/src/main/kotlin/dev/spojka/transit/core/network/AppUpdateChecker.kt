@@ -5,8 +5,12 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
+import io.ktor.client.statement.request
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.isSuccess
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -36,30 +40,132 @@ class AppUpdateChecker(
     private val repoOwner: String = "SomPanSveta",
     private val repoName: String = "spojka-android",
     private val json: Json = SpojHttpClientFactory.defaultJson,
+    private val cacheTtlMs: Long = DEFAULT_CACHE_TTL_MS,
 ) {
-    private val latestReleaseUrl: String
+    private val latestReleaseApiUrl: String
         get() = "https://api.github.com/repos/$repoOwner/$repoName/releases/latest"
+
+    private val latestReleaseWebUrl: String
+        get() = "https://github.com/$repoOwner/$repoName/releases/latest"
+
+    private val cacheMutex = Mutex()
+    private var cachedRelease: AppReleaseInfo? = null
+    private var cachedEtag: String? = null
+    private var cachedAtEpochMs: Long = 0L
 
     /**
      * Fetches the latest GitHub release metadata.
+     *
+     * Protects against GitHub's 60 req/hr unauthenticated API rate limit (HTTP 403/429) via:
+     * 1. Short in-memory cache (`cacheTtlMs`) so rapid repeated button taps don't spam the API.
+     * 2. Conditional `If-None-Match` (`ETag`) requests (`304 Not Modified` does not consume quota).
+     * 3. Automatic fallback to GitHub's web release redirect + `expanded_assets` page when the
+     *    REST API returns HTTP 403 or 429.
      */
-    suspend fun fetchLatestRelease(): Result<AppReleaseInfo> = runCatching {
-        val response = httpClient.get(latestReleaseUrl) {
-            header(HttpHeaders.Accept, "application/vnd.github+json")
+    suspend fun fetchLatestRelease(): Result<AppReleaseInfo> = cacheMutex.withLock {
+        val now = System.currentTimeMillis()
+        val existing = cachedRelease
+        if (existing != null && cacheTtlMs > 0L && (now - cachedAtEpochMs) < cacheTtlMs) {
+            return@withLock Result.success(existing)
         }
-        check(response.status.isSuccess()) {
-            "GitHub Releases API returned HTTP ${response.status.value}"
+
+        runCatching {
+            val response = httpClient.get(latestReleaseApiUrl) {
+                header(HttpHeaders.Accept, "application/vnd.github+json")
+                cachedEtag?.let { header(HttpHeaders.IfNoneMatch, it) }
+            }
+
+            if (response.status == HttpStatusCode.NotModified && existing != null) {
+                cachedAtEpochMs = now
+                return@runCatching existing
+            }
+
+            if (response.status == HttpStatusCode.TooManyRequests || response.status == HttpStatusCode.Forbidden) {
+                val webFallback = fetchLatestReleaseViaWebFallback()
+                if (webFallback != null) {
+                    cachedRelease = webFallback
+                    cachedAtEpochMs = now
+                    return@runCatching webFallback
+                }
+            }
+
+            check(response.status.isSuccess()) {
+                "GitHub Releases API returned HTTP ${response.status.value}"
+            }
+
+            val rawBody = response.bodyAsText()
+            val dto = json.decodeFromString(GitHubReleaseDto.serializer(), rawBody)
+            val normalizedVersion = normalizeVersionTag(dto.tagName)
+            val release = AppReleaseInfo(
+                tagName = dto.tagName,
+                versionName = normalizedVersion,
+                htmlUrl = dto.htmlUrl,
+                apkDownloadUrl = selectBestApkUrl(dto.assets),
+                releaseNotes = dto.body?.takeIf { it.isNotBlank() },
+            )
+            cachedRelease = release
+            cachedEtag = response.headers[HttpHeaders.ETag]
+            cachedAtEpochMs = now
+            release
         }
-        val rawBody = response.bodyAsText()
-        val dto = json.decodeFromString(GitHubReleaseDto.serializer(), rawBody)
-        val normalizedVersion = normalizeVersionTag(dto.tagName)
+    }
+
+    private suspend fun fetchLatestReleaseViaWebFallback(): AppReleaseInfo? = runCatching {
+        val webResponse = httpClient.get(latestReleaseWebUrl) {
+            header(HttpHeaders.Accept, "text/html, */*")
+        }
+        if (!webResponse.status.isSuccess()) return@runCatching null
+
+        val finalUrl = webResponse.request.url.toString()
+        val tagFromUrl = extractTagFromReleaseUrl(finalUrl)
+            ?: extractTagFromHtml(webResponse.bodyAsText())
+            ?: return@runCatching null
+
+        val expandedUrl = "https://github.com/$repoOwner/$repoName/releases/expanded_assets/$tagFromUrl"
+        val apkUrl = runCatching {
+            val expResp = httpClient.get(expandedUrl) {
+                header(HttpHeaders.Accept, "text/html, */*")
+            }
+            if (!expResp.status.isSuccess()) return@runCatching null
+            val assets = extractApkAssetsFromHtml(expResp.bodyAsText())
+            selectBestApkUrl(assets)
+        }.getOrNull()
+
         AppReleaseInfo(
-            tagName = dto.tagName,
-            versionName = normalizedVersion,
-            htmlUrl = dto.htmlUrl,
-            apkDownloadUrl = selectBestApkUrl(dto.assets),
-            releaseNotes = dto.body?.takeIf { it.isNotBlank() },
+            tagName = tagFromUrl,
+            versionName = normalizeVersionTag(tagFromUrl),
+            htmlUrl = "https://github.com/$repoOwner/$repoName/releases/tag/$tagFromUrl",
+            apkDownloadUrl = apkUrl,
+            releaseNotes = null,
         )
+    }.getOrNull()
+
+    private fun extractTagFromReleaseUrl(url: String): String? {
+        val marker = "/releases/tag/"
+        val idx = url.indexOf(marker)
+        if (idx < 0) return null
+        return url.substring(idx + marker.length)
+            .substringBefore('?')
+            .substringBefore('#')
+            .trim('/')
+            .takeIf { it.isNotBlank() }
+    }
+
+    private fun extractTagFromHtml(html: String): String? {
+        val regex = Regex("""/$repoOwner/$repoName/releases/tag/([^"'/?#<>\s]+)""")
+        return regex.find(html)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
+    }
+
+    private fun extractApkAssetsFromHtml(html: String): List<GitHubReleaseAssetDto> {
+        val regex = Regex("""href="(/$repoOwner/$repoName/releases/download/[^"]+\.apk)"""")
+        return regex.findAll(html).map { match ->
+            val path = match.groupValues[1]
+            val name = path.substringAfterLast('/')
+            GitHubReleaseAssetDto(
+                name = name,
+                browserDownloadUrl = "https://github.com$path",
+            )
+        }.toList()
     }
 
     /**
@@ -85,6 +191,8 @@ class AppUpdateChecker(
     }
 
     companion object {
+        private const val DEFAULT_CACHE_TTL_MS = 30_000L
+
         private data class ParsedSemVer(
             val major: Int,
             val minor: Int,

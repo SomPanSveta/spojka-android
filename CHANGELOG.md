@@ -5,6 +5,13 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.4] - 2026-12-30
+
+### Fixed
+- **Rate-Limit-Proof App Update Checker (`AppUpdateChecker`):**
+  - Added 30-second in-memory caching and `ETag` (`If-None-Match` / `304 Not Modified`) support so repeated taps on **Skontrolovať aktualizáciu** don't exhaust GitHub's 60 req/hr unauthenticated API quota.
+  - Added automatic fallback to GitHub's web release redirect (`github.com/.../releases/latest`) + `expanded_assets` HTML page whenever `api.github.com` returns **HTTP 429** or **HTTP 403**, so in-app updates keep working even when rate-limited.
+
 ## [0.12.3] - 2026-12-30
 
 ### Improved

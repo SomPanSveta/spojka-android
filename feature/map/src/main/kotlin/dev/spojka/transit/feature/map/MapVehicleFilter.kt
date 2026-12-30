@@ -48,7 +48,9 @@ object MapVehicleFilter {
         filterState: MapFilterState,
         favoriteStopIds: Set<String>,
     ): List<Stop> {
-        val validStops = stops.filter { MapGeoJsonBuilder.isValidCoordinate(it.lat, it.lon) }
+        val validStops = stops.filter {
+            it.locationType == 0 && MapGeoJsonBuilder.isValidCoordinate(it.lat, it.lon)
+        }
         return if (filterState.category == MapFilterCategory.FAVORITES) {
             validStops.filter { it.stopId in favoriteStopIds }
         } else {

@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
@@ -256,12 +255,12 @@ fun TransitMapScreen(
         )
 
         // 2. Top Floating Material 3 Filter Strip + Live Count / Region Status Pill
+        // (Scaffold innerPadding already accounts for the status bar, so align flush at the top.)
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(top = 8.dp),
+                .padding(top = 4.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             MapFilterChipStrip(

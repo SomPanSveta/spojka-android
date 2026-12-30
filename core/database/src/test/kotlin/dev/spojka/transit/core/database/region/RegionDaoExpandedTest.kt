@@ -64,11 +64,13 @@ class RegionDaoExpandedTest {
                 val mergedGroup = ceskaGroups.first { it.platforms.size == 2 }
                 assertEquals(setOf("CESKA_1", "CESKA_2"), mergedGroup.platforms.map { it.stopId }.toSet())
 
-                // getStopsInBounds excludes sentinel (-1, -1)
+                // getStopsInBounds excludes sentinel (-1, -1) AND abstract parent stations (location_type = 1)
                 val inBounds = mgr.withRegionDao("cz_brno_jmk") {
                     it.getStopsInBounds(minLat = -5.0, maxLat = 50.0, minLon = -5.0, maxLon = 20.0)
                 }!!
                 assertTrue(inBounds.none { it.stopId == "SENTINEL_1" })
+                assertTrue(inBounds.none { it.stopId == "STATION_HL" })
+                assertTrue(inBounds.any { it.stopId == "HL_P1" })
                 assertTrue(inBounds.any { it.stopId == "CESKA_1" })
             }
         } finally {

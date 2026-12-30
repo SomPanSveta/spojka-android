@@ -5,6 +5,12 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.2] - 2026-12-30
+
+### Fixed
+- **Flush Top Map Toolbar (`TransitMapScreen`):** Removed redundant `.statusBarsPadding()` on the top filter chip strip & live status pill (already inset by `SpojAppShell`'s `Scaffold`) so map controls sit cleanly at the very top of the map canvas without a wasted gap.
+- **Eliminated Phantom Middle Station Pins on Map & Nearby Stops (`RegionDao`, `MapVehicleFilter`):** Filtered `getStopsInBounds`, `getNearbyStops`, and `MapVehicleFilter.filterStops` to physical boarding platforms (`location_type = 0`), removing 3,253+ virtual GTFS `parent_station` (`location_type = 1`) midpoint dots (such as the extra 3rd middle *Šmahova* dot in Brno).
+
 ## [0.8.1] - 2026-12-30
 
 ### Improved

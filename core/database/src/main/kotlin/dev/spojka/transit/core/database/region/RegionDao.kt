@@ -330,6 +330,7 @@ class RegionDao(
                    location_type, parent_station, platform_code, zone_id, wheelchair_boarding
             FROM stops
             WHERE stop_lat > 1.0 AND stop_lon > 1.0
+              AND location_type = 0
               AND stop_lat BETWEEN ? AND ?
               AND stop_lon BETWEEN ? AND ?
             ORDER BY ((stop_lat - ?) * (stop_lat - ?) + (stop_lon - ?) * (stop_lon - ?)) ASC
@@ -370,6 +371,7 @@ class RegionDao(
                    location_type, parent_station, platform_code, zone_id, wheelchair_boarding
             FROM stops
             WHERE stop_lat > 1.0 AND stop_lon > 1.0
+              AND location_type = 0
               AND stop_lat BETWEEN ? AND ?
               AND stop_lon BETWEEN ? AND ?
         """.trimIndent()

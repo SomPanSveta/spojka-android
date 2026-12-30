@@ -5,6 +5,15 @@ All notable changes to **Spoj** (`dev.spoj.transit`) will be documented in this 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.4] - 2026-12-30
+
+### Improved
+- **Bidirectional Infinite Scroll for Earlier & Later Connections (`ConnectionResultsViewModel`, `ConnectionResultsScreen`):**
+  - Removed the manual `← Skoršie` / `Neskoršie →` buttons in favor of seamless bidirectional infinite scrolling:
+    - Scrolling toward the bottom (or overscrolling upward on short lists) automatically loads and appends later connections with an inline progress footer.
+    - Pulling down at the top (`PullToRefreshBox`) automatically loads and prepends earlier connections chronologically.
+  - Added stable scheduled-time itinerary keys (`itineraryStableKey`), automatic deduplication across overlapping windows, midnight date rollover handling, and live delay overlays on appended/prepended batches.
+
 ## [0.4.3] - 2026-12-30
 
 ### Improved (Accessibility & Visual Visibility — WCAG 2.1 AA)

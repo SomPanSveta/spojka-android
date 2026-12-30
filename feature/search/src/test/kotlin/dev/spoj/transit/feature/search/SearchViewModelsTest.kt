@@ -92,6 +92,7 @@ class SearchViewModelsTest {
         private var nextPinnedRouteId = 1L
 
         var routeResult: RoutingResult = RoutingResult.NoRouteFound("none", RoutingSource.LOCAL_RAPTOR)
+        var routeHandler: ((RouteQuery) -> RoutingResult)? = null
         var liveVehicles: List<VehiclePosition> = emptyList()
         var alerts: List<ServiceAlert> = emptyList()
         val preloadedRegions = mutableListOf<Pair<String, LocalDate>>()
@@ -196,7 +197,8 @@ class SearchViewModelsTest {
             Result.success(liveVehicles)
 
         override suspend fun loadServiceAlerts(regionId: String) = Result.success(alerts)
-        override suspend fun planRoute(query: RouteQuery): RoutingResult = routeResult
+        override suspend fun planRoute(query: RouteQuery): RoutingResult =
+            routeHandler?.invoke(query) ?: routeResult
         override suspend fun preloadRoutingGraph(regionId: String, serviceDate: LocalDate) {
             preloadedRegions.add(regionId to serviceDate)
         }
@@ -518,5 +520,85 @@ class SearchViewModelsTest {
         advanceUntilIdle()
 
         assertEquals(listOf("cz_brno_jmk" to LocalDate.of(2026, 12, 30)), repo.preloadedRegions)
+    }
+
+    @Test
+    fun `ConnectionResultsViewModel infinite scroll appends later and prepends earlier without duplicates`() = runTest {
+        val repo = FakeSearchRepository()
+        fun mkItinerary(tripId: String, depSec: Int, arrSec: Int, dateIso: String = "2026-12-30"): Itinerary =
+            Itinerary(
+                legs = listOf(
+                    ItineraryLeg.TransitLeg(
+                        tripId = tripId,
+                        routeId = "R1",
+                        routeShortName = "1",
+                        routeType = RouteType.TRAM,
+                        headsign = "Bystrc",
+                        fromStopId = "S1",
+                        fromStopName = "Hlavní nádraží",
+                        toStopId = "S9",
+                        toStopName = "Bystrc",
+                        startTimeSec = depSec,
+                        endTimeSec = arrSec,
+                    )
+                ),
+                departureTimeSec = depSec,
+                arrivalTimeSec = arrSec,
+                totalWalkMeters = 0,
+                transferCount = 0,
+                source = RoutingSource.LOCAL_RAPTOR,
+                serviceDateIso = dateIso,
+            )
+
+        val tEarlier = mkItinerary("T_0930", 34_200, 35_400) // 09:30
+        val tBase1 = mkItinerary("T_1000", 36_000, 37_200)   // 10:00
+        val tBase2 = mkItinerary("T_1015", 36_900, 38_100)   // 10:15
+        val tLater = mkItinerary("T_1030", 37_800, 39_000)   // 10:30
+
+        repo.routeHandler = { q ->
+            when {
+                q.departureTimeSec < 36_000 ->
+                    RoutingResult.Success(listOf(tEarlier, tBase1), RoutingSource.LOCAL_RAPTOR, 5L)
+                q.departureTimeSec == 36_000 ->
+                    RoutingResult.Success(listOf(tBase1, tBase2), RoutingSource.LOCAL_RAPTOR, 5L)
+                q.departureTimeSec in 36_901..37_800 ->
+                    RoutingResult.Success(listOf(tBase2, tLater), RoutingSource.LOCAL_RAPTOR, 5L)
+                else ->
+                    RoutingResult.NoRouteFound("no more", RoutingSource.LOCAL_RAPTOR)
+            }
+        }
+
+        val vm = ConnectionResultsViewModel(repo)
+        vm.search(
+            RouteQuery(
+                regionId = "cz_brno_jmk",
+                origin = RoutePlace.StopPlace("S1", "Hlavní nádraží", 49.190, 16.612),
+                destination = RoutePlace.StopPlace("S9", "Bystrc", 49.220, 16.520),
+                serviceDate = LocalDate.of(2026, 12, 30),
+                departureTimeSec = 36_000,
+            )
+        )
+        advanceUntilIdle()
+        assertEquals(listOf(36_000, 36_900), vm.uiState.value.itineraries.map { it.departureTimeSec })
+        assertTrue(vm.uiState.value.hasMoreLater)
+        assertTrue(vm.uiState.value.hasMoreEarlier)
+
+        // Scroll bottom -> loadLater appends T_1030 without duplicating T_1015
+        vm.loadLater()
+        advanceUntilIdle()
+        assertEquals(listOf(36_000, 36_900, 37_800), vm.uiState.value.itineraries.map { it.departureTimeSec })
+        assertFalse(vm.uiState.value.isLoadingLater)
+
+        // Next loadLater beyond available trips marks hasMoreLater = false
+        vm.loadLater()
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.hasMoreLater)
+        assertEquals(3, vm.uiState.value.itineraries.size)
+
+        // Pull top -> loadEarlier prepends T_0930 chronologically without duplicating T_1000
+        vm.loadEarlier()
+        advanceUntilIdle()
+        assertEquals(listOf(34_200, 36_000, 36_900, 37_800), vm.uiState.value.itineraries.map { it.departureTimeSec })
+        assertFalse(vm.uiState.value.isLoadingEarlier)
     }
 }

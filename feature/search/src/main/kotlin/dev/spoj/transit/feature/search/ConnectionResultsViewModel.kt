@@ -17,10 +17,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 data class ConnectionResultsUiState(
     val query: RouteQuery? = null,
     val isLoading: Boolean = false,
+    val isLoadingEarlier: Boolean = false,
+    val isLoadingLater: Boolean = false,
+    val hasMoreEarlier: Boolean = true,
+    val hasMoreLater: Boolean = true,
     val itineraries: List<Itinerary> = emptyList(),
     val relevantAlerts: List<ServiceAlert> = emptyList(),
     val computeTimeMs: Long? = null,
@@ -38,13 +43,27 @@ class ConnectionResultsViewModel(
     val uiState: StateFlow<ConnectionResultsUiState> = _uiState.asStateFlow()
 
     private var searchJob: Job? = null
+    private var earlierJob: Job? = null
+    private var laterJob: Job? = null
     private var pinnedObserveJob: Job? = null
     private var liveStopsJob: Job? = null
 
+    private var earliestAnchorDate: LocalDate? = null
+    private var earliestAnchorSec: Int = 0
+    private var latestAnchorDate: LocalDate? = null
+    private var latestAnchorSec: Int = 0
+
     fun search(query: RouteQuery) {
         searchJob?.cancel()
+        earlierJob?.cancel()
+        laterJob?.cancel()
         liveStopsJob?.cancel()
         observePinnedState(query)
+
+        earliestAnchorDate = query.serviceDate
+        earliestAnchorSec = query.departureTimeSec
+        latestAnchorDate = query.serviceDate
+        latestAnchorSec = query.departureTimeSec
 
         searchJob = viewModelScope.launch {
             _uiState.update { current ->
@@ -64,50 +83,20 @@ class ConnectionResultsViewModel(
 
             when (val result = repository.planRoute(query)) {
                 is RoutingResult.Success -> {
-                    val baseItineraries = result.itineraries
+                    val sorted = sortChronologically(deduplicateItineraries(result.itineraries))
+                    updateAnchorsFromList(sorted, query)
+
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            itineraries = baseItineraries,
+                            itineraries = sorted,
                             computeTimeMs = result.computeTimeMs,
+                            hasMoreEarlier = true,
+                            hasMoreLater = sorted.isNotEmpty(),
                         )
                     }
 
-                    // Overlay live delays & contextual alerts asynchronously
-                    val affectedLines = baseItineraries
-                        .flatMap { it.transitLegs }
-                        .map { it.routeShortName }
-                        .toSet()
-
-                    val vehicles = repository
-                        .loadRealtimeVehicles(query.regionId, affectedLines.ifEmpty { null })
-                        .getOrDefault(emptyList())
-
-                    val delaysByTripId = vehicles
-                        .filter { it.source == VehiclePositionSource.LIVE_GPS && !it.tripId.isNullOrBlank() && it.delaySeconds != null }
-                        .associate { it.tripId!! to it.delaySeconds!! }
-
-                    val overlaid = if (delaysByTripId.isNotEmpty()) {
-                        RealtimeItineraryOverlay.applyDelays(
-                            itineraries = baseItineraries,
-                            delaysByTripId = delaysByTripId,
-                            minTransferTimeSec = query.preferences.minTransferTimeSec,
-                        )
-                    } else {
-                        baseItineraries
-                    }
-
-                    val alerts = repository.loadServiceAlerts(query.regionId).getOrDefault(emptyList())
-                    val relevantAlerts = alerts.filter { alert ->
-                        alert.affectedRouteShortNames.any { it in affectedLines }
-                    }
-
-                    _uiState.update { current ->
-                        current.copy(
-                            itineraries = overlaid,
-                            relevantAlerts = relevantAlerts,
-                        )
-                    }
+                    overlayRealtimeForCurrentList(query)
                 }
 
                 is RoutingResult.NoRouteFound -> {
@@ -116,6 +105,8 @@ class ConnectionResultsViewModel(
                             isLoading = false,
                             itineraries = emptyList(),
                             errorMessage = result.reason,
+                            hasMoreEarlier = true,
+                            hasMoreLater = false,
                         )
                     }
                 }
@@ -126,6 +117,8 @@ class ConnectionResultsViewModel(
                             isLoading = false,
                             itineraries = emptyList(),
                             errorMessage = "Region not installed: ${result.regionId}",
+                            hasMoreEarlier = false,
+                            hasMoreLater = false,
                         )
                     }
                 }
@@ -136,6 +129,8 @@ class ConnectionResultsViewModel(
                             isLoading = false,
                             itineraries = emptyList(),
                             errorMessage = result.message,
+                            hasMoreEarlier = false,
+                            hasMoreLater = false,
                         )
                     }
                 }
@@ -163,28 +158,143 @@ class ConnectionResultsViewModel(
         }
     }
 
+    /**
+     * Loads earlier connections and prepends unique results into the current list
+     * (triggered by pulling down at the top of the results list).
+     */
     fun loadEarlier() {
-        val q = _uiState.value.query ?: return
-        val baseSec = _uiState.value.itineraries.firstOrNull()?.departureTimeSec ?: q.departureTimeSec
-        val targetSec = baseSec - 30 * 60
-        val nextQuery = if (targetSec < 0) {
-            q.copy(serviceDate = q.serviceDate.minusDays(1), departureTimeSec = targetSec + 86_400, isArriveBy = false)
-        } else {
-            q.copy(departureTimeSec = targetSec, isArriveBy = false)
+        val state = _uiState.value
+        val baseQuery = state.query ?: return
+        if (state.isLoading || state.isLoadingEarlier || !state.hasMoreEarlier) return
+
+        val anchorDate = earliestAnchorDate ?: baseQuery.serviceDate
+        val anchorSec = earliestAnchorSec
+        val existingKeys = state.itineraries.mapTo(HashSet()) { itineraryStableKey(it) }
+
+        earlierJob?.cancel()
+        earlierJob = viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingEarlier = true) }
+
+            val stepBackWindows = intArrayOf(35 * 60, 90 * 60)
+            var foundNew = emptyList<Itinerary>()
+            var lastTriedDate = anchorDate
+            var lastTriedSec = anchorSec
+
+            for (stepBack in stepBackWindows) {
+                val (targetDate, targetSec) = shiftDateTime(anchorDate, anchorSec, -stepBack)
+                lastTriedDate = targetDate
+                lastTriedSec = targetSec
+                val earlierQuery = baseQuery.copy(
+                    serviceDate = targetDate,
+                    departureTimeSec = targetSec,
+                    isArriveBy = false,
+                )
+                val res = repository.planRoute(earlierQuery)
+                if (res is RoutingResult.Success) {
+                    val fresh = res.itineraries.filter { cand ->
+                        itineraryStableKey(cand) !in existingKeys &&
+                            compareDateAndTime(cand, anchorDate, anchorSec) <= 0
+                    }
+                    if (fresh.isNotEmpty()) {
+                        foundNew = fresh
+                        break
+                    }
+                }
+            }
+
+            if (foundNew.isEmpty()) {
+                earliestAnchorDate = lastTriedDate
+                earliestAnchorSec = lastTriedSec
+                _uiState.update {
+                    it.copy(
+                        isLoadingEarlier = false,
+                        hasMoreEarlier = false,
+                    )
+                }
+                return@launch
+            }
+
+            val overlaidNew = applyRealtimeToBatch(baseQuery, foundNew)
+            _uiState.update { current ->
+                val merged = sortChronologically(deduplicateItineraries(overlaidNew + current.itineraries))
+                updateAnchorsFromList(merged, baseQuery)
+                current.copy(
+                    isLoadingEarlier = false,
+                    itineraries = merged,
+                    hasMoreEarlier = true,
+                    errorMessage = null,
+                )
+            }
         }
-        search(nextQuery)
     }
 
+    /**
+     * Loads later connections and appends unique results to the bottom of the current list
+     * (triggered automatically by infinite scroll near the end of the list).
+     */
     fun loadLater() {
-        val q = _uiState.value.query ?: return
-        val lastDep = _uiState.value.itineraries.lastOrNull()?.departureTimeSec
-        val targetSec = if (lastDep != null) lastDep + 60 else q.departureTimeSec + 30 * 60
-        val nextQuery = if (targetSec >= 86_400) {
-            q.copy(serviceDate = q.serviceDate.plusDays(1), departureTimeSec = targetSec - 86_400, isArriveBy = false)
-        } else {
-            q.copy(departureTimeSec = targetSec, isArriveBy = false)
+        val state = _uiState.value
+        val baseQuery = state.query ?: return
+        if (state.isLoading || state.isLoadingLater || !state.hasMoreLater) return
+
+        val anchorDate = latestAnchorDate ?: baseQuery.serviceDate
+        val anchorSec = latestAnchorSec
+        val existingKeys = state.itineraries.mapTo(HashSet()) { itineraryStableKey(it) }
+
+        laterJob?.cancel()
+        laterJob = viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingLater = true) }
+
+            val stepForwardOffsets = intArrayOf(60, 45 * 60)
+            var foundNew = emptyList<Itinerary>()
+            var lastTriedDate = anchorDate
+            var lastTriedSec = anchorSec
+
+            for (offsetSec in stepForwardOffsets) {
+                val (targetDate, targetSec) = shiftDateTime(anchorDate, anchorSec, offsetSec)
+                lastTriedDate = targetDate
+                lastTriedSec = targetSec
+                val laterQuery = baseQuery.copy(
+                    serviceDate = targetDate,
+                    departureTimeSec = targetSec,
+                    isArriveBy = false,
+                )
+                val res = repository.planRoute(laterQuery)
+                if (res is RoutingResult.Success) {
+                    val fresh = res.itineraries.filter { cand ->
+                        itineraryStableKey(cand) !in existingKeys
+                    }
+                    if (fresh.isNotEmpty()) {
+                        foundNew = fresh
+                        break
+                    }
+                }
+            }
+
+            if (foundNew.isEmpty()) {
+                latestAnchorDate = lastTriedDate
+                latestAnchorSec = lastTriedSec
+                _uiState.update {
+                    it.copy(
+                        isLoadingLater = false,
+                        hasMoreLater = false,
+                    )
+                }
+                return@launch
+            }
+
+            val overlaidNew = applyRealtimeToBatch(baseQuery, foundNew)
+            _uiState.update { current ->
+                val merged = sortChronologically(deduplicateItineraries(current.itineraries + overlaidNew))
+                updateAnchorsFromList(merged, baseQuery)
+                current.copy(
+                    isLoadingLater = false,
+                    itineraries = merged,
+                    hasMoreLater = true,
+                    errorMessage = null,
+                )
+            }
         }
-        search(nextQuery)
     }
 
     fun selectItinerary(itinerary: Itinerary) {
@@ -236,6 +346,83 @@ class ConnectionResultsViewModel(
         }
     }
 
+    private suspend fun overlayRealtimeForCurrentList(query: RouteQuery) {
+        val currentList = _uiState.value.itineraries
+        if (currentList.isEmpty()) return
+        val affectedLines = currentList
+            .flatMap { it.transitLegs }
+            .map { it.routeShortName }
+            .toSet()
+
+        val overlaid = applyRealtimeToBatch(query, currentList)
+        val alerts = repository.loadServiceAlerts(query.regionId).getOrDefault(emptyList())
+        val relevantAlerts = alerts.filter { alert ->
+            alert.affectedRouteShortNames.any { it in affectedLines }
+        }
+
+        _uiState.update { current ->
+            if (current.query == query) {
+                val overlaidByKey = overlaid.associateBy { itineraryStableKey(it) }
+                val updated = current.itineraries.map { existing ->
+                    overlaidByKey[itineraryStableKey(existing)] ?: existing
+                }
+                current.copy(
+                    itineraries = updated,
+                    relevantAlerts = relevantAlerts,
+                )
+            } else {
+                current
+            }
+        }
+    }
+
+    private suspend fun applyRealtimeToBatch(
+        query: RouteQuery,
+        batch: List<Itinerary>,
+    ): List<Itinerary> {
+        if (batch.isEmpty()) return batch
+        val affectedLines = batch
+            .flatMap { it.transitLegs }
+            .map { it.routeShortName }
+            .toSet()
+        val vehicles = repository
+            .loadRealtimeVehicles(query.regionId, affectedLines.ifEmpty { null })
+            .getOrDefault(emptyList())
+        val delaysByTripId = vehicles
+            .filter { it.source == VehiclePositionSource.LIVE_GPS && !it.tripId.isNullOrBlank() && it.delaySeconds != null }
+            .associate { it.tripId!! to it.delaySeconds!! }
+        return if (delaysByTripId.isNotEmpty()) {
+            RealtimeItineraryOverlay.applyDelays(
+                itineraries = batch,
+                delaysByTripId = delaysByTripId,
+                minTransferTimeSec = query.preferences.minTransferTimeSec,
+            )
+        } else {
+            batch
+        }
+    }
+
+    private fun updateAnchorsFromList(list: List<Itinerary>, fallbackQuery: RouteQuery) {
+        val first = list.firstOrNull()
+        val last = list.lastOrNull()
+        if (first != null) {
+            val (d, s) = normalizeDateAndSec(
+                parseServiceDate(first.serviceDateIso) ?: fallbackQuery.serviceDate,
+                first.departureTimeSec,
+            )
+            earliestAnchorDate = d
+            earliestAnchorSec = s
+        }
+        if (last != null) {
+            val (d, s) = normalizeDateAndSec(
+                parseServiceDate(last.serviceDateIso) ?: fallbackQuery.serviceDate,
+                last.departureTimeSec,
+            )
+            latestAnchorDate = d
+            latestAnchorSec = s
+        }
+    }
+
     private suspend fun resolveVehicleStopName(
         regionId: String,
         vehicle: VehiclePosition,
@@ -276,6 +463,66 @@ class ConnectionResultsViewModel(
                     }
                 }
             }
+        }
+    }
+
+    companion object {
+        private const val SECONDS_PER_DAY = 86_400
+
+        fun itineraryStableKey(itinerary: Itinerary): String {
+            val transitLegs = itinerary.transitLegs
+            if (transitLegs.isNotEmpty()) {
+                val legsKey = transitLegs.joinToString("|") { leg ->
+                    "${leg.tripId}:${leg.fromStopId}->${leg.toStopId}:${leg.scheduledStartTimeSec}"
+                }
+                return "${itinerary.serviceDateIso.orEmpty()}_$legsKey"
+            }
+            return "${itinerary.serviceDateIso.orEmpty()}_${itinerary.departureTimeSec}_${itinerary.arrivalTimeSec}"
+        }
+
+        private fun deduplicateItineraries(list: List<Itinerary>): List<Itinerary> {
+            val seen = LinkedHashMap<String, Itinerary>(list.size)
+            for (item in list) {
+                seen.putIfAbsent(itineraryStableKey(item), item)
+            }
+            return seen.values.toList()
+        }
+
+        private fun sortChronologically(list: List<Itinerary>): List<Itinerary> =
+            list.sortedWith(
+                compareBy<Itinerary> { it.serviceDateIso.orEmpty() }
+                    .thenBy { it.departureTimeSec }
+                    .thenBy { it.arrivalTimeSec }
+                    .thenBy { it.transferCount }
+            )
+
+        private fun parseServiceDate(iso: String?): LocalDate? =
+            iso?.takeIf { it.isNotBlank() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+
+        private fun normalizeDateAndSec(date: LocalDate, sec: Int): Pair<LocalDate, Int> {
+            var d = date
+            var s = sec
+            while (s < 0) {
+                d = d.minusDays(1)
+                s += SECONDS_PER_DAY
+            }
+            while (s >= SECONDS_PER_DAY) {
+                d = d.plusDays(1)
+                s -= SECONDS_PER_DAY
+            }
+            return d to s
+        }
+
+        private fun shiftDateTime(date: LocalDate, sec: Int, deltaSec: Int): Pair<LocalDate, Int> =
+            normalizeDateAndSec(date, sec + deltaSec)
+
+        private fun compareDateAndTime(itinerary: Itinerary, date: LocalDate, sec: Int): Int {
+            val (itDate, itSec) = normalizeDateAndSec(
+                parseServiceDate(itinerary.serviceDateIso) ?: date,
+                itinerary.departureTimeSec,
+            )
+            val cmp = itDate.compareTo(date)
+            return if (cmp != 0) cmp else itSec.compareTo(sec)
         }
     }
 }

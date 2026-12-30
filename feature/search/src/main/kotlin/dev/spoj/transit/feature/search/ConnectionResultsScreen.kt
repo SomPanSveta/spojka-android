@@ -19,30 +19,45 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.DirectionsTransit
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,7 +73,9 @@ import dev.spoj.transit.core.ui.components.ServiceAlertBanner
 import dev.spoj.transit.core.ui.components.SkeletonList
 import dev.spoj.transit.core.ui.theme.ContrastUtils
 import dev.spoj.transit.core.ui.theme.TransportModeStyles
+import kotlinx.coroutines.flow.distinctUntilChanged
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ConnectionResultsScreen(
     state: ConnectionResultsUiState,
@@ -127,59 +144,175 @@ fun ConnectionResultsScreen(
             return
         }
 
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            if (state.relevantAlerts.isNotEmpty()) {
-                item(key = "results_alerts") {
-                    ServiceAlertBanner(alerts = state.relevantAlerts)
-                }
-            }
+        val listState = rememberLazyListState()
+        val latestOnLoadLater by rememberUpdatedState(onLoadLater)
+        val latestState by rememberUpdatedState(state)
 
-            if (state.itineraries.isEmpty()) {
-                item(key = "results_empty") {
-                    EmptyStateCard(
-                        icon = Icons.Rounded.DirectionsTransit,
-                        title = stringResource(R.string.results_empty_title),
-                        subtitle = state.errorMessage ?: stringResource(R.string.results_empty_body),
-                    )
-                }
-            } else {
-                itemsIndexed(state.itineraries, key = { idx, it -> "${idx}_${it.departureTimeSec}_${it.arrivalTimeSec}" }) { _, itinerary ->
-                    ItineraryResultCard(
-                        itinerary = itinerary,
-                        onClick = { onSelectItinerary(itinerary) },
-                    )
-                }
+        // Infinite scroll trigger at the bottom: automatically loads later connections as user scrolls near end
+        LaunchedEffect(listState, state.itineraries.size, state.isLoadingLater, state.hasMoreLater) {
+            if (state.itineraries.isEmpty() || !state.hasMoreLater || state.isLoadingLater) {
+                return@LaunchedEffect
             }
+            snapshotFlow {
+                val layoutInfo = listState.layoutInfo
+                val total = layoutInfo.totalItemsCount
+                val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+                val hasScrolled = listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+                total > 0 && lastVisible >= total - 2 && (hasScrolled || listState.isScrollInProgress)
+            }
+                .distinctUntilChanged()
+                .collect { nearBottom ->
+                    if (nearBottom) {
+                        latestOnLoadLater()
+                    }
+                }
+        }
 
-            if (state.query != null) {
-                item(key = "results_earlier_later") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        // Also catch upward drag overscroll at the bottom (covers short lists that fit on one screen)
+        val bottomOverscrollConnection = remember {
+            object : NestedScrollConnection {
+                override fun onPostScroll(
+                    consumed: Offset,
+                    available: Offset,
+                    source: NestedScrollSource,
+                ): Offset {
+                    val s = latestState
+                    if (source == NestedScrollSource.UserInput &&
+                        available.y < -12f &&
+                        !s.isLoading &&
+                        !s.isLoadingLater &&
+                        s.hasMoreLater &&
+                        s.itineraries.isNotEmpty()
                     ) {
-                        OutlinedButton(
-                            onClick = onLoadEarlier,
-                            modifier = Modifier.weight(1f),
+                        latestOnLoadLater()
+                    }
+                    return Offset.Zero
+                }
+            }
+        }
+
+        // Pull down at top -> automatically loads earlier connections without any button
+        PullToRefreshBox(
+            isRefreshing = state.isLoadingEarlier,
+            onRefresh = onLoadEarlier,
+            modifier = Modifier
+                .fillMaxSize()
+                .nestedScroll(bottomOverscrollConnection),
+        ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (state.itineraries.isNotEmpty()) {
+                    item(key = "results_earlier_status") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                text = stringResource(R.string.results_earlier),
-                                maxLines = 1,
-                                softWrap = false,
-                            )
+                            when {
+                                state.isLoadingEarlier -> {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = stringResource(R.string.results_loading_earlier),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                    )
+                                }
+                                state.hasMoreEarlier -> {
+                                    Icon(
+                                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = stringResource(R.string.results_pull_earlier_hint),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                else -> {
+                                    Text(
+                                        text = stringResource(R.string.results_no_more_earlier),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
                         }
-                        OutlinedButton(
-                            onClick = onLoadLater,
-                            modifier = Modifier.weight(1f),
+                    }
+                }
+
+                if (state.relevantAlerts.isNotEmpty()) {
+                    item(key = "results_alerts") {
+                        ServiceAlertBanner(alerts = state.relevantAlerts)
+                    }
+                }
+
+                if (state.itineraries.isEmpty()) {
+                    item(key = "results_empty") {
+                        EmptyStateCard(
+                            icon = Icons.Rounded.DirectionsTransit,
+                            title = stringResource(R.string.results_empty_title),
+                            subtitle = state.errorMessage ?: stringResource(R.string.results_empty_body),
+                        )
+                    }
+                } else {
+                    items(
+                        items = state.itineraries,
+                        key = { ConnectionResultsViewModel.itineraryStableKey(it) },
+                    ) { itinerary ->
+                        ItineraryResultCard(
+                            itinerary = itinerary,
+                            onClick = { onSelectItinerary(itinerary) },
+                        )
+                    }
+
+                    // Bottom infinite-scroll status footer (no button required!)
+                    item(key = "results_later_footer") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                text = stringResource(R.string.results_later),
-                                maxLines = 1,
-                                softWrap = false,
-                            )
+                            when {
+                                state.isLoadingLater -> {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = stringResource(R.string.results_loading_later),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                    )
+                                }
+                                !state.hasMoreLater -> {
+                                    Text(
+                                        text = stringResource(R.string.results_no_more_later),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                else -> {
+                                    Spacer(Modifier.height(12.dp))
+                                }
+                            }
                         }
                     }
                 }

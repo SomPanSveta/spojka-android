@@ -116,4 +116,9 @@
     <string name="action_back">Späť</string>
     <string name="action_close">Zavrieť</string>
     <string name="action_clear">Vyčistiť pole</string>
+    <string name="results_pull_earlier_hint">Potiahnutím nadol načítate skoršie spoje</string>
+    <string name="results_loading_earlier">Načítavam skoršie spoje…</string>
+    <string name="results_loading_later">Načítavam neskoršie spoje…</string>
+    <string name="results_no_more_earlier">Žiadne skoršie spoje</string>
+    <string name="results_no_more_later">Žiadne ďalšie neskoršie spoje</string>
 </resources>

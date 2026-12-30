@@ -1,5 +1,7 @@
 package dev.spoj.transit
 
+import android.app.Activity
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -210,11 +212,40 @@ fun SpojAppShell(
         return
     }
 
-    val themeMode = SpojThemeMode.fromStored(settings.themeMode)
-    val isDarkMap = when (themeMode) {
-        SpojThemeMode.SYSTEM -> isSystemInDarkTheme()
-        SpojThemeMode.LIGHT -> false
-        SpojThemeMode.DARK, SpojThemeMode.AMOLED -> true
+    val context = LocalContext.current
+    var showExitConfirmDialog by rememberSaveable { mutableStateOf(false) }
+
+    BackHandler(enabled = !showExitConfirmDialog) {
+        if (selectedTab != SpojRootTab.SEARCH) {
+            selectedTab = SpojRootTab.SEARCH
+        } else {
+            showExitConfirmDialog = true
+        }
+    }
+
+    if (showExitConfirmDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showExitConfirmDialog = false },
+            title = { Text(stringResource(R.string.exit_dialog_title)) },
+            text = { Text(stringResource(R.string.exit_dialog_message)) },
+            confirmButton = {
+                androidx.compose.material3.Button(
+                    onClick = {
+                        showExitConfirmDialog = false
+                        (context as? Activity)?.finish()
+                    },
+                ) {
+                    Text(stringResource(R.string.exit_dialog_confirm))
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { showExitConfirmDialog = false },
+                ) {
+                    Text(stringResource(R.string.exit_dialog_cancel))
+                }
+            },
+        )
     }
 
     Scaffold(

@@ -14,4 +14,9 @@
     <string name="more_favorites_title">Oblíbené zastávky</string>
     <string name="more_favorites_empty">Zatím nemáte žádné oblíbené zastávky. Přidejte je hvězdičkou v Odjezdech nebo na Mapě.</string>
     <string name="more_refresh_cd">Obnovit mimořádnosti</string>
+
+    <string name="exit_dialog_title">Ukončit aplikaci?</string>
+    <string name="exit_dialog_message">Opravdu chcete ukončit aplikaci Spoj?</string>
+    <string name="exit_dialog_confirm">Ukončit</string>
+    <string name="exit_dialog_cancel">Zůstat</string>
 </resources>

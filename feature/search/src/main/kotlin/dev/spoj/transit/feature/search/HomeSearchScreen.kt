@@ -1,5 +1,6 @@
 package dev.spoj.transit.feature.search
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
@@ -122,6 +123,14 @@ fun HomeSearchScreen(
     LaunchedEffect(activeQuery) {
         if (activeQuery != null) {
             resultsViewModel.search(activeQuery)
+        }
+    }
+
+    BackHandler(enabled = activeQuery != null) {
+        if (resultsState.selectedItinerary != null) {
+            resultsViewModel.clearSelectedItinerary()
+        } else {
+            homeViewModel.clearActiveRouteQuery()
         }
     }
 

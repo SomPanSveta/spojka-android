@@ -5,6 +5,11 @@ All notable changes to **Spoj** (`dev.spoj.transit`) will be documented in this 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.3] - 2026-12-30
+
+### Added
+- **Exit confirmation dialog on root swipe-back (`SpojAppShell` & `HomeSearchScreen`):** Swiping back from Connection Detail/Results steps back cleanly through the search flow, swiping back from secondary tabs (`Odchody`, `Mapa`, `Viac`) returns to `Spojenie`, and swiping back on the root home screen displays a localized SK/CS Material 3 confirmation dialog instead of closing/minimizing the app immediately.
+
 ## [0.2.2] - 2026-12-30
 
 ### Improved

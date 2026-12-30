@@ -730,9 +730,13 @@ class MapViewModel(
         val regionId = _uiState.value.activeRegionId
         _uiState.update { it.copy(isPollingVehicles = true) }
 
+        // Always fetch the full active region (bbox = null) rather than clipping to the current
+        // viewport. Realtime feeds (GTFS-RT / ArcGIS) already download the full region payload
+        // regardless of bbox, and keeping all regional vehicles in memory prevents bus markers
+        // from disappearing whenever the user pans or zooms out across the map.
         val result = repository.getVehicles(
             regionId = regionId,
-            bbox = currentViewportBbox,
+            bbox = null,
             routeShortNames = null,
         )
 

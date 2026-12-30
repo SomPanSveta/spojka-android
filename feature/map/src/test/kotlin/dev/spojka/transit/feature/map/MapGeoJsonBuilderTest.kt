@@ -87,10 +87,12 @@ class MapGeoJsonBuilderTest {
         assertTrue(liveFeature.getBooleanProperty(MapGeoJsonBuilder.PROP_IS_SELECTED))
         assertTrue(liveFeature.getBooleanProperty(MapGeoJsonBuilder.PROP_HAS_BEARING))
         assertEquals(MapGeoJsonBuilder.ARROW_ICON_LIVE, liveFeature.getStringProperty(MapGeoJsonBuilder.PROP_ARROW_ICON_ID))
+        assertEquals(2.0, liveFeature.getNumberProperty(MapGeoJsonBuilder.PROP_SORT_KEY).toDouble(), 1e-6)
 
         assertFalse(estFeature.getBooleanProperty(MapGeoJsonBuilder.PROP_IS_SELECTED))
         assertFalse(estFeature.getBooleanProperty(MapGeoJsonBuilder.PROP_HAS_BEARING))
         assertEquals(MapGeoJsonBuilder.ARROW_ICON_ESTIMATED, estFeature.getStringProperty(MapGeoJsonBuilder.PROP_ARROW_ICON_ID))
+        assertEquals(0.0, estFeature.getNumberProperty(MapGeoJsonBuilder.PROP_SORT_KEY).toDouble(), 1e-6)
 
         // Distinct cached marker icon IDs for LIVE_GPS vs SCHEDULE_ESTIMATED
         assertNotEquals(

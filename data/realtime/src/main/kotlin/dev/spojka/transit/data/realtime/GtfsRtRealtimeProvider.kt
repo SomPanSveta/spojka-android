@@ -76,8 +76,10 @@ class GtfsRtRealtimeProvider(
                 ?: Result.success(emptyList())
         }
 
+        var rawFeedVehicleCount = 0
         val liveResult = runCatching {
             val feed = fetchFeedCached(url)
+            rawFeedVehicleCount = feed.vehiclePositions.size
             val delaysByTripId = loadTripDelaysSafe(feed, url)
             val nowMs = System.currentTimeMillis()
 
@@ -140,7 +142,9 @@ class GtfsRtRealtimeProvider(
 
         if (liveResult.isSuccess) {
             val vehicles = liveResult.getOrThrow()
-            if (vehicles.isNotEmpty()) {
+            // Do not falsely fall back to schedule-estimated vehicles when the live feed is
+            // healthy and non-empty, merely because a narrow bbox/route filter matched 0 vehicles.
+            if (vehicles.isNotEmpty() || rawFeedVehicleCount > 0) {
                 return Result.success(vehicles)
             }
         }

@@ -58,6 +58,7 @@ class MapViewModelTest {
         var nearestStop: Stop? = null
         var departuresByStop: List<Departure> = emptyList()
         var vehicles: List<VehiclePosition> = emptyList()
+        var lastVehicleQueryBbox: BoundingBox? = BoundingBox(0.0, 0.0, 0.0, 0.0)
         var alerts: List<ServiceAlert> = emptyList()
         var bikeshareStationsByRegion: MutableMap<String, List<BikeshareStation>> = mutableMapOf()
         var elevatorOutagesByRegion: MutableMap<String, List<ElevatorOutage>> = mutableMapOf()
@@ -108,7 +109,10 @@ class MapViewModelTest {
             regionId: String,
             bbox: BoundingBox?,
             routeShortNames: Set<String>?,
-        ): Result<List<VehiclePosition>> = Result.success(vehicles)
+        ): Result<List<VehiclePosition>> {
+            lastVehicleQueryBbox = bbox
+            return Result.success(vehicles)
+        }
 
         override suspend fun getAlerts(regionId: String): List<ServiceAlert> = alerts
 
@@ -676,5 +680,23 @@ class MapViewModelTest {
         vm.onStopClicked("pid_florenc")
         advanceUntilIdle()
         assertTrue(vm.uiState.value.selectedStop!!.elevatorOutages.isEmpty())
+    }
+
+    @Test
+    fun `vehicle polling keeps full region scope without viewport bbox clipping so icons never disappear on pan`() = runTest {
+        val repo = FakeMapDataRepository()
+        repo.vehicles = listOf(
+            VehiclePosition("v_near", RegionRegistry.REGION_BRNO_JMK, "21", routeType = RouteType.TROLLEYBUS, lat = 49.180, lon = 16.650, source = VehiclePositionSource.LIVE_GPS, timestampEpochMs = 1L),
+            VehiclePosition("v_far", RegionRegistry.REGION_BRNO_JMK, "1", routeType = RouteType.TRAM, lat = 49.225, lon = 16.580, source = VehiclePositionSource.LIVE_GPS, timestampEpochMs = 1L),
+        )
+
+        val vm = createViewModel(repo)
+        vm.onViewportChanged(BoundingBox(49.175, 16.645, 49.185, 16.655), zoom = 16.0)
+        advanceUntilIdle()
+        vm.refreshVehiclesOnce()
+        advanceUntilIdle()
+
+        assertNull("Vehicle polling must pass bbox = null to keep pan/zoom instant and glitch-free", repo.lastVehicleQueryBbox)
+        assertEquals(2, vm.uiState.value.filteredVehicles.size)
     }
 }

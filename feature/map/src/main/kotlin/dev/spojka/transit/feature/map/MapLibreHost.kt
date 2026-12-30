@@ -138,13 +138,15 @@ fun MapLibreTransitHost(
     val latestOnMapCoordinateClick by rememberUpdatedState(onMapCoordinateClick)
     val latestShowBikeshareLayer by rememberUpdatedState(showBikeshareLayer)
 
-    val markerRenderer = remember(density) { VehicleMarkerRenderer(density = density.coerceIn(1.5f, 3.5f)) }
+    val markerRenderer = remember(density) { VehicleMarkerRenderer(density = density.coerceIn(1.5f, 2.25f)) }
     val motionAnimator = remember { VehicleMotionAnimator() }
 
     var mapLibreMap by remember { mutableStateOf<MapLibreMap?>(null) }
     var loadedStyle by remember { mutableStateOf<Style?>(null) }
     var appliedCameraRequestId by remember { mutableLongStateOf(-1L) }
     var pollGeneration by remember { mutableLongStateOf(0L) }
+    var isUserDraggingCamera by remember { mutableStateOf(false) }
+    var cameraIdleGeneration by remember { mutableLongStateOf(0L) }
 
     val mapView = remember(context) {
         MapLibre.getInstance(context.applicationContext)
@@ -382,8 +384,10 @@ fun MapLibreTransitHost(
         val nowMs = System.currentTimeMillis()
         motionAnimator.submitPoll(vehicles, nowMs)
 
-        // Ensure all required bitmaps are registered in the active MapLibre style atlas
-        for (v in vehicles) {
+        val snapshot = motionAnimator.sampleAt(nowMs)
+        // Ensure all required bitmaps are registered in the active MapLibre style atlas before GeoJSON references them
+        for (animated in snapshot) {
+            val v = animated.vehicle
             val isSelected = selectedVehicleId != null && v.vehicleId == selectedVehicleId
             val key = VehicleMarkerKey.from(v, isSelected)
             if (style.getImage(key.iconId) == null) {
@@ -391,10 +395,10 @@ fun MapLibreTransitHost(
             }
         }
 
-        // Push immediate frame so newly arrived / selected vehicles render without a frame delay
+        // Push immediate frame when the user is not actively dragging/pinching the map so
+        // MapLibre never drops GeoJSON symbol tiles mid-gesture.
         val source = style.getSourceAs<GeoJsonSource>(MapLayerIds.VEHICLES_SOURCE)
-        if (source != null) {
-            val snapshot = motionAnimator.sampleAt(nowMs)
+        if (source != null && !isUserDraggingCamera) {
             source.setGeoJson(
                 MapGeoJsonBuilder.buildVehiclesFeatureCollection(
                     vehicles = snapshot,
@@ -405,35 +409,58 @@ fun MapLibreTransitHost(
         pollGeneration++
     }
 
-    // Vsync-driven 60 FPS glide loop while any vehicle is interpolating between polls.
-    // When following a selected vehicle, smoothly keeps the vehicle centered in the visible upper map half.
-    LaunchedEffect(loadedStyle, mapLibreMap, pollGeneration, selectedVehicleId, followSelectedVehicle, topCameraPaddingPx, bottomCameraPaddingPx) {
+    // Throttled (~15 FPS) glide loop while any vehicle is interpolating between polls.
+    // Pauses GeoJsonSource updates while the user is actively dragging/zooming the map so MapLibre's
+    // geojson-vt tile worker never starves or drops vehicle icons mid-gesture, then syncs immediately on idle.
+    LaunchedEffect(
+        loadedStyle,
+        mapLibreMap,
+        pollGeneration,
+        cameraIdleGeneration,
+        selectedVehicleId,
+        followSelectedVehicle,
+        topCameraPaddingPx,
+        bottomCameraPaddingPx,
+    ) {
         val style = loadedStyle ?: return@LaunchedEffect
         val source = style.getSourceAs<GeoJsonSource>(MapLayerIds.VEHICLES_SOURCE) ?: return@LaunchedEffect
         val map = mapLibreMap
         val topPad = topCameraPaddingPx.toDouble()
         val bottomPad = bottomCameraPaddingPx.toDouble()
 
-        // If following a stationary or freshly polled vehicle, ensure camera stays locked on its latest position
-        if (followSelectedVehicle && selectedVehicleId != null && map != null) {
-            val current = motionAnimator.sampleAt(System.currentTimeMillis())
-                .firstOrNull { it.vehicle.vehicleId == selectedVehicleId }
-            if (current != null && MapGeoJsonBuilder.isValidCoordinate(current.lat, current.lon)) {
-                map.moveCamera(
-                    CameraUpdateFactory.newLatLngPadding(
-                        LatLng(current.lat, current.lon),
-                        0.0,
-                        topPad,
-                        0.0,
-                        bottomPad,
-                    )
+        // Always sync the latest snapshot once the camera settles after a pan/zoom gesture
+        if (!isUserDraggingCamera) {
+            val settled = motionAnimator.sampleAt(System.currentTimeMillis())
+            source.setGeoJson(
+                MapGeoJsonBuilder.buildVehiclesFeatureCollection(
+                    vehicles = settled,
+                    selectedVehicleId = selectedVehicleId,
                 )
+            )
+            if (followSelectedVehicle && selectedVehicleId != null && map != null) {
+                val current = settled.firstOrNull { it.vehicle.vehicleId == selectedVehicleId }
+                if (current != null && MapGeoJsonBuilder.isValidCoordinate(current.lat, current.lon)) {
+                    map.moveCamera(
+                        CameraUpdateFactory.newLatLngPadding(
+                            LatLng(current.lat, current.lon),
+                            0.0,
+                            topPad,
+                            0.0,
+                            bottomPad,
+                        )
+                    )
+                }
             }
         }
 
+        var lastPushMs = System.currentTimeMillis()
         while (motionAnimator.hasActiveTransitions(System.currentTimeMillis())) {
             withFrameMillis {
+                if (isUserDraggingCamera) return@withFrameMillis
                 val nowMs = System.currentTimeMillis()
+                if (nowMs - lastPushMs < 66L) return@withFrameMillis
+                lastPushMs = nowMs
+
                 val interpolated = motionAnimator.sampleAt(nowMs)
                 source.setGeoJson(
                     MapGeoJsonBuilder.buildVehiclesFeatureCollection(
@@ -472,7 +499,17 @@ fun MapLibreTransitHost(
                     isLogoEnabled = false
                 }
 
+                map.addOnCameraMoveStartedListener { reason ->
+                    if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
+                        isUserDraggingCamera = true
+                    }
+                }
+
                 map.addOnCameraIdleListener {
+                    if (isUserDraggingCamera) {
+                        isUserDraggingCamera = false
+                        cameraIdleGeneration++
+                    }
                     val bounds = map.projection.visibleRegion.latLngBounds
                     val bbox = BoundingBox(
                         minLat = bounds.latitudeSouth,
@@ -852,7 +889,13 @@ private fun installTransitLayers(
     )
 
     // 4. Live & Estimated Vehicles (bearing arrow underneath + upright crisp line badge on top)
-    style.addSource(GeoJsonSource(MapLayerIds.VEHICLES_SOURCE))
+    // Use maximum tile buffer (512) and zero simplification tolerance so large vehicle badges and
+    // bearing arrows are NEVER clipped or dropped at tile boundaries when panning or zoomed out.
+    val vehicleSourceOptions = GeoJsonOptions()
+        .withBuffer(512)
+        .withTolerance(0f)
+        .withMaxZoom(18)
+    style.addSource(GeoJsonSource(MapLayerIds.VEHICLES_SOURCE, vehicleSourceOptions))
     style.addLayer(
         SymbolLayer(MapLayerIds.VEHICLES_BEARING_LAYER, MapLayerIds.VEHICLES_SOURCE)
             .withFilter(Expression.eq(Expression.get(MapGeoJsonBuilder.PROP_HAS_BEARING), Expression.literal(true)))
@@ -862,14 +905,19 @@ private fun installTransitLayers(
                 PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
                 PropertyFactory.iconAllowOverlap(true),
                 PropertyFactory.iconIgnorePlacement(true),
+                PropertyFactory.symbolSortKey(Expression.get(MapGeoJsonBuilder.PROP_SORT_KEY)),
+                PropertyFactory.symbolZOrder(Property.SYMBOL_Z_ORDER_AUTO),
             )
     )
     style.addLayer(
         SymbolLayer(MapLayerIds.VEHICLES_BADGE_LAYER, MapLayerIds.VEHICLES_SOURCE)
             .withProperties(
                 PropertyFactory.iconImage(Expression.get(MapGeoJsonBuilder.PROP_ICON_ID)),
+                PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_VIEWPORT),
                 PropertyFactory.iconAllowOverlap(true),
                 PropertyFactory.iconIgnorePlacement(true),
+                PropertyFactory.symbolSortKey(Expression.get(MapGeoJsonBuilder.PROP_SORT_KEY)),
+                PropertyFactory.symbolZOrder(Property.SYMBOL_Z_ORDER_AUTO),
             )
     )
 }

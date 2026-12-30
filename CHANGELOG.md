@@ -5,6 +5,15 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.1] - 2026-12-30
+
+### Fixed
+- **Vehicle Icons Disappearing When Panning or Zooming Out on Map (`MapLibreHost`, `MapViewModel`, `GtfsRtRealtimeProvider`, `VehicleMarkerRenderer`, `MapGeoJsonBuilder`):**
+  - **Region-Wide Vehicle Polling (`MapViewModel`):** Stopped clipping realtime vehicle polls to the narrow active camera viewport (`bbox = null`), so all buses/trams across the active region stay loaded immediately as you pan or zoom out without waiting for the next 6-second poll. Also fixed `GtfsRtRealtimeProvider` not to falsely switch to schedule-estimated fallback when a live feed is healthy.
+  - **Eliminated MapLibre Tile-Boundary Clipping (`MapLibreHost`):** Configured `VEHICLES_SOURCE` with `GeoJsonOptions().withBuffer(512).withTolerance(0f).withMaxZoom(18)` so large vehicle badges and 360° bearing arrows are never clipped or dropped along vector tile boundaries at low/medium zoom levels.
+  - **Stopped Pan/Zoom Tile Thrashing (`MapLibreHost`):** Paused `GeoJsonSource.setGeoJson()` updates while the user is actively dragging/pinching the map (`REASON_API_GESTURE`) and throttled interpolation updates to ~15 FPS (`66 ms`), eliminating tile worker starvation and flicker while keeping motion smooth and immediately syncing on `onCameraIdle`.
+  - **Crisp Sprite Atlas & Z-Order Priority (`VehicleMarkerRenderer`, `MapGeoJsonBuilder`):** Explicitly tagged rendered bitmaps with their target pixel density (`1.5x–2.25x`), cutting OpenGL sprite atlas memory in half while preserving exact physical dp size, and added `symbolSortKey` + `SYMBOL_Z_ORDER_AUTO` so selected and live GPS vehicles always render on top.
+
 ## [0.9.0] - 2026-12-30
 
 ### Added

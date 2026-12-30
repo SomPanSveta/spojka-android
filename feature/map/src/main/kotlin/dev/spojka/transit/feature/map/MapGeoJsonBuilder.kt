@@ -34,6 +34,7 @@ object MapGeoJsonBuilder {
     const val PROP_ICON_ID = "icon_id"
     const val PROP_ARROW_ICON_ID = "arrow_icon_id"
     const val PROP_IS_SELECTED = "is_selected"
+    const val PROP_SORT_KEY = "sort_key"
 
     const val PROP_BIKESHARE_STATION_ID = "station_id"
     const val PROP_BIKESHARE_NAME = "name"
@@ -114,6 +115,12 @@ object MapGeoJsonBuilder {
                 },
             )
             feature.addBooleanProperty(PROP_IS_SELECTED, isSelected)
+            val sortKey = when {
+                isSelected -> 2.0
+                v.source == dev.spojka.transit.core.model.VehiclePositionSource.LIVE_GPS -> 1.0
+                else -> 0.0
+            }
+            feature.addNumberProperty(PROP_SORT_KEY, sortKey)
             features.add(feature)
         }
         return FeatureCollection.fromFeatures(features)

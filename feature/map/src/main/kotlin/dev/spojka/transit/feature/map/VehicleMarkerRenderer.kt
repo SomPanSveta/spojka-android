@@ -163,7 +163,9 @@ class VehicleMarkerRenderer(
         val widthPx = (pillWidth + outerPad * 2f).roundToInt().coerceAtLeast(1)
         val heightPx = (pillHeight + outerPad * 2f).roundToInt().coerceAtLeast(1)
 
-        val bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888).apply {
+            density = (this@VehicleMarkerRenderer.density * 160f).roundToInt().coerceAtLeast(160)
+        }
         val canvas = Canvas(bitmap)
 
         val rect = RectF(
@@ -285,7 +287,9 @@ class VehicleMarkerRenderer(
      */
     private fun renderBearingArrow(isLive: Boolean): Bitmap {
         val sizePx = (96f * density).roundToInt().coerceAtLeast(1)
-        val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888).apply {
+            density = (this@VehicleMarkerRenderer.density * 160f).roundToInt().coerceAtLeast(160)
+        }
         val canvas = Canvas(bitmap)
 
         val cx = sizePx / 2f
@@ -352,7 +356,9 @@ class VehicleMarkerRenderer(
     private fun renderRouteChevron(): Bitmap {
         val w = (16f * density).roundToInt().coerceAtLeast(1)
         val h = (16f * density).roundToInt().coerceAtLeast(1)
-        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
+            density = (this@VehicleMarkerRenderer.density * 160f).roundToInt().coerceAtLeast(160)
+        }
         val canvas = Canvas(bitmap)
 
         val chevron = Path().apply {

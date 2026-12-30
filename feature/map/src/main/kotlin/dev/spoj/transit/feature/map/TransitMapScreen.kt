@@ -86,7 +86,7 @@ import org.koin.androidx.compose.koinViewModel
 fun TransitMapScreen(
     viewModel: MapViewModel = koinViewModel(),
     navArgs: MapNavArgs = MapNavArgs(),
-    isDarkTheme: Boolean = isSystemInDarkTheme(),
+    isDarkTheme: Boolean = false,
     onNavigateFromStop: (regionId: String, stop: Stop) -> Unit = { _, _ -> },
     onNavigateToStop: (regionId: String, stop: Stop) -> Unit = { _, _ -> },
     onOpenDepartures: (regionId: String, stop: Stop) -> Unit = { _, _ -> },

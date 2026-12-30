@@ -70,10 +70,9 @@ import kotlin.math.abs
 
 private object MiniMapStyles {
     const val LIGHT_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
-    const val DARK_STYLE_URL = "https://tiles.openfreemap.org/styles/dark"
 
-    fun styleUrlForTheme(isDarkTheme: Boolean): String =
-        if (isDarkTheme) DARK_STYLE_URL else LIGHT_STYLE_URL
+    fun styleUrlForTheme(@Suppress("UNUSED_PARAMETER") isDarkTheme: Boolean): String =
+        LIGHT_STYLE_URL
 }
 
 private object MiniMapLayerIds {
@@ -308,7 +307,7 @@ fun ItineraryMiniMap(
             ) {
                 MapLibreMiniMapHost(
                     geometry = geometry,
-                    isDarkTheme = isDarkTheme,
+                    isDarkTheme = false,
                     modifier = Modifier.fillMaxSize(),
                 )
 

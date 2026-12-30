@@ -307,7 +307,7 @@ fun SpojAppShell(
             SpojRootTab.MAP -> TransitMapScreen(
                 viewModel = mapViewModel,
                 navArgs = mapNavArgs,
-                isDarkTheme = isDarkMap,
+                isDarkTheme = false,
                 onNavigateFromStop = { _, stop ->
                     homeSearchViewModel.prefillOrigin(
                         RoutePlace.StopPlace(stop.stopId, stop.stopName, stop.lat, stop.lon)

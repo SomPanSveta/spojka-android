@@ -47,10 +47,10 @@ import org.maplibre.geojson.Point
 
 object OpenFreeMapStyles {
     const val LIGHT_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
-    const val DARK_STYLE_URL = "https://tiles.openfreemap.org/styles/dark"
+    const val DARK_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
 
-    fun styleUrlForTheme(isDarkTheme: Boolean): String =
-        if (isDarkTheme) DARK_STYLE_URL else LIGHT_STYLE_URL
+    fun styleUrlForTheme(@Suppress("UNUSED_PARAMETER") isDarkTheme: Boolean): String =
+        LIGHT_STYLE_URL
 }
 
 private object MapLayerIds {

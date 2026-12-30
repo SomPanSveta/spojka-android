@@ -5,6 +5,11 @@ All notable changes to **Spoj** (`dev.spoj.transit`) will be documented in this 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-30
+
+### Changed
+- **Always-light OpenFreeMap Liberty basemap:** Configured both the interactive transit map (`:feature:map`) and connection detail mini-map (`:feature:search`) to always render crisp light OpenFreeMap Liberty vector tiles (`https://tiles.openfreemap.org/styles/liberty`) with light-map label/casing contrast regardless of system dark mode.
+
 ## [0.2.0] - 2026-12-30
 
 ### Added

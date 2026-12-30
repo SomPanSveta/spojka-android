@@ -17,12 +17,15 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -142,6 +145,7 @@ fun HomeSearchScreen(
     onShowItineraryOnMap: (regionId: String, itinerary: Itinerary) -> Unit = { _, _ -> },
     smsTicketsForRegion: (regionId: String) -> List<SmsTicketOption> = { homeViewModel.getSmsTickets(it) },
     carrierAppsForRegion: (regionId: String) -> List<CarrierAppLink> = { homeViewModel.getCarrierApps(it) },
+    searchBarAtBottom: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val homeState by homeViewModel.uiState.collectAsStateWithLifecycle()
@@ -211,6 +215,7 @@ fun HomeSearchScreen(
             HomeQuickStartContent(
                 state = homeState,
                 placeSearchViewModel = placeSearchViewModel,
+                searchBarAtBottom = searchBarAtBottom,
                 onSelectInlineOrigin = { homeViewModel.selectOriginAndSearchIfReady(it) },
                 onSelectInlineDestination = { homeViewModel.selectDestinationAndSearch(it) },
                 onClearOrigin = homeViewModel::clearOrigin,
@@ -305,6 +310,7 @@ fun HomeSearchScreen(
 private fun HomeQuickStartContent(
     state: HomeSearchUiState,
     placeSearchViewModel: PlaceSearchViewModel,
+    searchBarAtBottom: Boolean = true,
     onSelectInlineOrigin: (RoutePlace) -> Unit,
     onSelectInlineDestination: (RoutePlace) -> Unit,
     onClearOrigin: () -> Unit,
@@ -381,468 +387,513 @@ private fun HomeQuickStartContent(
         }
     }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        // 1. Expiry warning banner (3-day or expired)
-        val expiry = state.expiryAssessment
-        if (expiry != null && expiry.needsWarning) {
-            item(key = "region_expiry_banner") {
-                val isExpired = expiry.status == RegionDataStatus.EXPIRED
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (isExpired) {
-                            MaterialTheme.colorScheme.errorContainer
-                        } else {
-                            MaterialTheme.colorScheme.tertiaryContainer
-                        },
-                    ),
+    BackHandler(enabled = activeInlineField != null) {
+        activeInlineField = null
+        placeSearchViewModel.reset()
+        focusManager.clearFocus()
+    }
+
+    val quickPlaces = remember(state.favoriteCards, state.nearbyStops) {
+        QuickSuggestionsBuilder.build(
+            favoriteCards = state.favoriteCards,
+            nearbyStops = state.nearbyStops,
+            maxItems = 6,
+        )
+    }
+
+    val showQuickIdleSuggestions = activeInlineField != null &&
+        searchState.query.trim().isEmpty() &&
+        quickPlaces.isNotEmpty()
+
+    val hasInlineSuggestions = activeInlineField != null && (
+        searchState.isSearching ||
+            searchState.stopGroups.isNotEmpty() ||
+            searchState.addresses.isNotEmpty() ||
+            searchState.matchingRoutes.isNotEmpty() ||
+            searchState.query.trim().length >= 2
+        )
+
+    @Composable
+    fun InlineSuggestionsBlock(boundedScroll: Boolean) {
+        if (!showQuickIdleSuggestions && !hasInlineSuggestions) return
+        val regionIdNonNull = activeRegionId ?: return
+        val containerModifier = if (boundedScroll) {
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 220.dp)
+                .verticalScroll(rememberScrollState())
+        } else {
+            Modifier.fillMaxWidth()
+        }
+        Column(modifier = containerModifier) {
+            if (showQuickIdleSuggestions) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Icon(Icons.Rounded.WarningAmber, contentDescription = null)
                         Text(
-                            text = if (isExpired) {
-                                stringResource(R.string.home_expiry_banner_expired)
-                            } else {
-                                stringResource(R.string.home_expiry_banner_soon, (expiry.daysRemaining ?: 0L).toInt().coerceAtLeast(1))
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f),
+                            text = stringResource(R.string.quick_suggestions_title),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 4.dp),
                         )
-                        OutlinedButton(onClick = onOpenRegions) {
-                            Text(stringResource(R.string.home_open_regions))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            quickPlaces.forEach { (label, place) ->
+                                AssistChip(
+                                    onClick = { handleInlinePlacePicked(place) },
+                                    label = {
+                                        Text(
+                                            text = label,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
+                                )
+                            }
                         }
                     }
                 }
-            }
-        }
-
-        // Empty region prompt
-        if (activeRegionId == null) {
-            item(key = "no_region_prompt") {
-                EmptyStateCard(
-                    icon = Icons.Rounded.Public,
-                    title = stringResource(R.string.home_no_region_title),
-                    subtitle = stringResource(R.string.home_no_region_body),
-                    actionLabel = stringResource(R.string.home_open_regions),
-                    onAction = onOpenRegions,
+            } else if (hasInlineSuggestions) {
+                InlinePlaceSuggestionsPanel(
+                    searchState = searchState,
+                    onSelectPlace = ::handleInlinePlacePicked,
+                    onToggleStopGroup = placeSearchViewModel::toggleStopGroupExpanded,
+                    onSelectRoute = { route ->
+                        placeSearchViewModel.reset()
+                        activeInlineField = null
+                        focusManager.clearFocus()
+                        onOpenRoute(regionIdNonNull, route)
+                    },
+                    onDismiss = {
+                        activeInlineField = null
+                        placeSearchViewModel.reset()
+                        focusManager.clearFocus()
+                    },
                 )
             }
-            return@LazyColumn
         }
+    }
 
-        // 2. Compact Pubtran-style Odkiaľ -> Kam Panel
-        item(key = "search_panel") {
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+    @Composable
+    fun SearchPanelCardContent(suggestionsAbove: Boolean) {
+        val regionIdNonNull = activeRegionId ?: return
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = if (suggestionsAbove) 12.dp else 14.dp, vertical = if (suggestionsAbove) 10.dp else 14.dp),
+            verticalArrangement = Arrangement.spacedBy(if (suggestionsAbove) 8.dp else 10.dp),
+        ) {
+            if (suggestionsAbove) {
+                InlineSuggestionsBlock(boundedScroll = true)
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            OutlinedTextField(
-                                value = originText,
-                                onValueChange = { value ->
-                                    originText = value
-                                    activeInlineField = PlacePickerTarget.ORIGIN
-                                    if (value.isBlank()) onClearOrigin()
-                                    placeSearchViewModel.onQueryChanged(activeRegionId, value)
-                                },
-                                singleLine = true,
-                                placeholder = {
-                                    Text(
-                                        text = stringResource(R.string.search_origin_placeholder),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = if (state.useMyLocationAsOrigin) Icons.Rounded.MyLocation else Icons.Rounded.Place,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                },
-                                trailingIcon = {
-                                    if (originText.isNotEmpty()) {
-                                        IconButton(
-                                            onClick = {
-                                                originText = ""
-                                                onClearOrigin()
-                                                activeInlineField = PlacePickerTarget.ORIGIN
-                                                placeSearchViewModel.onQueryChanged(activeRegionId, "")
-                                                originFocusRequester.requestFocus()
-                                            },
-                                        ) {
-                                            Icon(
-                                                Icons.Rounded.Close,
-                                                contentDescription = stringResource(R.string.action_clear),
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        }
-                                    }
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                                keyboardActions = KeyboardActions(
-                                    onNext = {
-                                        val firstStop = searchState.stopGroups.firstOrNull()
-                                        if (activeInlineField == PlacePickerTarget.ORIGIN && firstStop != null && state.origin == null) {
-                                            handleInlinePlacePicked(
-                                                RoutePlace.StationGroupPlace(
-                                                    stationName = firstStop.primaryStop.stopName,
-                                                    stopIds = firstStop.allStopIds,
-                                                    parentStationId = firstStop.primaryStop.stopId,
-                                                    lat = firstStop.primaryStop.lat,
-                                                    lon = firstStop.primaryStop.lon,
-                                                )
-                                            )
-                                        } else {
-                                            destinationFocusRequester.requestFocus()
-                                        }
-                                    },
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .focusRequester(originFocusRequester)
-                                    .onFocusChanged { focusState ->
-                                        if (focusState.isFocused) {
-                                            activeInlineField = PlacePickerTarget.ORIGIN
-                                            if (state.useMyLocationAsOrigin) {
-                                                originText = ""
-                                                placeSearchViewModel.onQueryChanged(activeRegionId, "")
-                                            } else if (originText.isNotBlank() && state.origin == null) {
-                                                placeSearchViewModel.onQueryChanged(activeRegionId, originText)
-                                            }
-                                        }
-                                    },
+                    OutlinedTextField(
+                        value = originText,
+                        onValueChange = { value ->
+                            originText = value
+                            activeInlineField = PlacePickerTarget.ORIGIN
+                            if (value.isBlank()) onClearOrigin()
+                            placeSearchViewModel.onQueryChanged(regionIdNonNull, value)
+                        },
+                        singleLine = true,
+                        placeholder = {
+                            Text(
+                                text = stringResource(R.string.search_origin_placeholder),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-
-                            OutlinedTextField(
-                                value = destinationText,
-                                onValueChange = { value ->
-                                    destinationText = value
-                                    activeInlineField = PlacePickerTarget.DESTINATION
-                                    if (value.isBlank()) onClearDestination()
-                                    placeSearchViewModel.onQueryChanged(activeRegionId, value)
-                                },
-                                singleLine = true,
-                                placeholder = {
-                                    Text(
-                                        text = stringResource(R.string.search_destination_placeholder),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Search,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                },
-                                trailingIcon = {
-                                    if (destinationText.isNotEmpty()) {
-                                        IconButton(
-                                            onClick = {
-                                                destinationText = ""
-                                                onClearDestination()
-                                                activeInlineField = PlacePickerTarget.DESTINATION
-                                                placeSearchViewModel.onQueryChanged(activeRegionId, "")
-                                                destinationFocusRequester.requestFocus()
-                                            },
-                                        ) {
-                                            Icon(
-                                                Icons.Rounded.Close,
-                                                contentDescription = stringResource(R.string.action_clear),
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        }
-                                    }
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions = KeyboardActions(
-                                    onSearch = {
-                                        val firstStop = searchState.stopGroups.firstOrNull()
-                                        if (activeInlineField == PlacePickerTarget.DESTINATION && firstStop != null && state.destination == null) {
-                                            handleInlinePlacePicked(
-                                                RoutePlace.StationGroupPlace(
-                                                    stationName = firstStop.primaryStop.stopName,
-                                                    stopIds = firstStop.allStopIds,
-                                                    parentStationId = firstStop.primaryStop.stopId,
-                                                    lat = firstStop.primaryStop.lat,
-                                                    lon = firstStop.primaryStop.lon,
-                                                )
-                                            )
-                                        } else if (state.canSearch) {
-                                            activeInlineField = null
-                                            focusManager.clearFocus()
-                                            onSearchClick()
-                                        }
-                                    },
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .focusRequester(destinationFocusRequester)
-                                    .onFocusChanged { focusState ->
-                                        if (focusState.isFocused) {
-                                            activeInlineField = PlacePickerTarget.DESTINATION
-                                            if (destinationText.isNotBlank() && state.destination == null) {
-                                                placeSearchViewModel.onQueryChanged(activeRegionId, destinationText)
-                                            }
-                                        }
-                                    },
-                            )
-                        }
-
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            IconButton(
-                                onClick = {
-                                    activeInlineField = null
-                                    placeSearchViewModel.reset()
-                                    focusManager.clearFocus()
-                                    onToggleMyLocation()
-                                },
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MyLocation,
-                                    contentDescription = stringResource(R.string.search_my_location),
-                                    tint = if (state.useMyLocationAsOrigin) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                )
-                            }
-                            IconButton(
-                                onClick = {
-                                    activeInlineField = null
-                                    placeSearchViewModel.reset()
-                                    focusManager.clearFocus()
-                                    onSwap()
-                                },
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.SwapVert,
-                                    contentDescription = stringResource(R.string.search_swap_cd),
-                                )
-                            }
-                        }
-                    }
-
-                    // Inline live suggestions right below Odkiaľ / Kam (zero modal bottom sheet!)
-                    val quickPlaces = remember(state.favoriteCards, state.nearbyStops) {
-                        QuickSuggestionsBuilder.build(
-                            favoriteCards = state.favoriteCards,
-                            nearbyStops = state.nearbyStops,
-                            maxItems = 6,
-                        )
-                    }
-
-                    val showQuickIdleSuggestions = activeInlineField != null &&
-                        searchState.query.trim().isEmpty() &&
-                        quickPlaces.isNotEmpty()
-
-                    val hasInlineSuggestions = activeInlineField != null && (
-                        searchState.isSearching ||
-                            searchState.stopGroups.isNotEmpty() ||
-                            searchState.addresses.isNotEmpty() ||
-                            searchState.matchingRoutes.isNotEmpty() ||
-                            searchState.query.trim().length >= 2
-                        )
-
-                    if (showQuickIdleSuggestions) {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.quick_suggestions_title),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(horizontal = 4.dp),
-                                )
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    quickPlaces.forEach { (label, place) ->
-                                        AssistChip(
-                                            onClick = { handleInlinePlacePicked(place) },
-                                            label = {
-                                                Text(
-                                                    text = label,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    } else if (hasInlineSuggestions) {
-                        InlinePlaceSuggestionsPanel(
-                            searchState = searchState,
-                            onSelectPlace = ::handleInlinePlacePicked,
-                            onToggleStopGroup = placeSearchViewModel::toggleStopGroupExpanded,
-                            onSelectRoute = { route ->
-                                placeSearchViewModel.reset()
-                                activeInlineField = null
-                                focusManager.clearFocus()
-                                onOpenRoute(activeRegionId, route)
-                            },
-                            onDismiss = {
-                                activeInlineField = null
-                                placeSearchViewModel.reset()
-                                focusManager.clearFocus()
-                            },
-                        )
-                    }
-
-                    // Time picker row + quick presets
-                    val dateSuffix = if (state.timeSelection.serviceDate != today) {
-                        " (${state.timeSelection.serviceDate.format(shortDateFormatter)})"
-                    } else {
-                        ""
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        FilterChip(
-                            selected = state.timeSelection.mode == SearchTimeMode.NOW,
-                            onClick = { onSelectTimeMode(SearchTimeMode.NOW) },
-                            label = { Text(stringResource(R.string.search_time_now)) },
-                        )
-                        FilterChip(
-                            selected = state.timeSelection.mode == SearchTimeMode.DEPART_AT,
-                            onClick = {
-                                onSelectTimeMode(SearchTimeMode.DEPART_AT)
-                                timePickerDialogMode = SearchTimeMode.DEPART_AT
-                            },
-                            label = {
-                                val timeStr = GtfsTime.formatToDisplayTime(state.timeSelection.timeSec)
-                                Text("${stringResource(R.string.search_time_depart)} $timeStr$dateSuffix")
-                            },
-                        )
-                        FilterChip(
-                            selected = state.timeSelection.mode == SearchTimeMode.ARRIVE_BY,
-                            onClick = {
-                                onSelectTimeMode(SearchTimeMode.ARRIVE_BY)
-                                timePickerDialogMode = SearchTimeMode.ARRIVE_BY
-                            },
-                            label = {
-                                val timeStr = GtfsTime.formatToDisplayTime(state.timeSelection.timeSec)
-                                Text("${stringResource(R.string.search_time_arrive)} $timeStr$dateSuffix")
-                            },
-                        )
-                        AssistChip(
-                            onClick = { onQuickPlusMin(15) },
-                            label = { Text(stringResource(R.string.search_chip_plus_15)) },
-                        )
-                        AssistChip(
-                            onClick = { onQuickPlusMin(30) },
-                            label = { Text(stringResource(R.string.search_chip_plus_30)) },
-                        )
-                        AssistChip(
-                            onClick = onTomorrowMorning,
-                            label = { Text(stringResource(R.string.search_chip_tomorrow_morning)) },
-                        )
-                        FilterChip(
-                            selected = state.preferences.wheelchairOnly,
-                            onClick = onToggleWheelchair,
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.Accessible,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            },
-                            label = { Text(stringResource(R.string.search_chip_wheelchair)) },
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        FilledTonalIconButton(
-                            onClick = onOpenParameters,
-                            modifier = Modifier.size(48.dp),
-                        ) {
+                        },
+                        leadingIcon = {
                             Icon(
-                                imageVector = Icons.Rounded.Tune,
-                                contentDescription = stringResource(R.string.search_parameters_title),
+                                imageVector = if (state.useMyLocationAsOrigin) Icons.Rounded.MyLocation else Icons.Rounded.Place,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp),
                             )
-                        }
-                        Button(
-                            onClick = onSearchClick,
-                            enabled = state.canSearch,
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp),
-                        ) {
+                        },
+                        trailingIcon = {
+                            if (originText.isNotEmpty()) {
+                                IconButton(
+                                    onClick = {
+                                        originText = ""
+                                        onClearOrigin()
+                                        activeInlineField = PlacePickerTarget.ORIGIN
+                                        placeSearchViewModel.onQueryChanged(regionIdNonNull, "")
+                                        originFocusRequester.requestFocus()
+                                    },
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Close,
+                                        contentDescription = stringResource(R.string.action_clear),
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(
+                            onNext = {
+                                val firstStop = searchState.stopGroups.firstOrNull()
+                                if (activeInlineField == PlacePickerTarget.ORIGIN && firstStop != null && state.origin == null) {
+                                    handleInlinePlacePicked(
+                                        RoutePlace.StationGroupPlace(
+                                            stationName = firstStop.primaryStop.stopName,
+                                            stopIds = firstStop.allStopIds,
+                                            parentStationId = firstStop.primaryStop.stopId,
+                                            lat = firstStop.primaryStop.lat,
+                                            lon = firstStop.primaryStop.lon,
+                                        )
+                                    )
+                                } else {
+                                    destinationFocusRequester.requestFocus()
+                                }
+                            },
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(originFocusRequester)
+                            .onFocusChanged { focusState ->
+                                if (focusState.isFocused) {
+                                    activeInlineField = PlacePickerTarget.ORIGIN
+                                    if (state.useMyLocationAsOrigin) {
+                                        originText = ""
+                                        placeSearchViewModel.onQueryChanged(regionIdNonNull, "")
+                                    } else if (originText.isNotBlank() && state.origin == null) {
+                                        placeSearchViewModel.onQueryChanged(regionIdNonNull, originText)
+                                    }
+                                }
+                            },
+                    )
+
+                    OutlinedTextField(
+                        value = destinationText,
+                        onValueChange = { value ->
+                            destinationText = value
+                            activeInlineField = PlacePickerTarget.DESTINATION
+                            if (value.isBlank()) onClearDestination()
+                            placeSearchViewModel.onQueryChanged(regionIdNonNull, value)
+                        },
+                        singleLine = true,
+                        placeholder = {
+                            Text(
+                                text = stringResource(R.string.search_destination_placeholder),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        leadingIcon = {
                             Icon(
                                 imageVector = Icons.Rounded.Search,
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
                             )
-                            Spacer(Modifier.width(8.dp))
+                        },
+                        trailingIcon = {
+                            if (destinationText.isNotEmpty()) {
+                                IconButton(
+                                    onClick = {
+                                        destinationText = ""
+                                        onClearDestination()
+                                        activeInlineField = PlacePickerTarget.DESTINATION
+                                        placeSearchViewModel.onQueryChanged(regionIdNonNull, "")
+                                        destinationFocusRequester.requestFocus()
+                                    },
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Close,
+                                        contentDescription = stringResource(R.string.action_clear),
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(
+                            onSearch = {
+                                val firstStop = searchState.stopGroups.firstOrNull()
+                                if (activeInlineField == PlacePickerTarget.DESTINATION && firstStop != null && state.destination == null) {
+                                    handleInlinePlacePicked(
+                                        RoutePlace.StationGroupPlace(
+                                            stationName = firstStop.primaryStop.stopName,
+                                            stopIds = firstStop.allStopIds,
+                                            parentStationId = firstStop.primaryStop.stopId,
+                                            lat = firstStop.primaryStop.lat,
+                                            lon = firstStop.primaryStop.lon,
+                                        )
+                                    )
+                                } else if (state.canSearch) {
+                                    activeInlineField = null
+                                    focusManager.clearFocus()
+                                    onSearchClick()
+                                }
+                            },
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(destinationFocusRequester)
+                            .onFocusChanged { focusState ->
+                                if (focusState.isFocused) {
+                                    activeInlineField = PlacePickerTarget.DESTINATION
+                                    if (destinationText.isNotBlank() && state.destination == null) {
+                                        placeSearchViewModel.onQueryChanged(regionIdNonNull, destinationText)
+                                    }
+                                }
+                            },
+                    )
+                }
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    IconButton(
+                        onClick = {
+                            activeInlineField = null
+                            placeSearchViewModel.reset()
+                            focusManager.clearFocus()
+                            onToggleMyLocation()
+                        },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MyLocation,
+                            contentDescription = stringResource(R.string.search_my_location),
+                            tint = if (state.useMyLocationAsOrigin) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            activeInlineField = null
+                            placeSearchViewModel.reset()
+                            focusManager.clearFocus()
+                            onSwap()
+                        },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SwapVert,
+                            contentDescription = stringResource(R.string.search_swap_cd),
+                        )
+                    }
+                }
+            }
+
+            if (!suggestionsAbove) {
+                InlineSuggestionsBlock(boundedScroll = false)
+            }
+
+            // Time picker row + quick presets
+            val dateSuffix = if (state.timeSelection.serviceDate != today) {
+                " (${state.timeSelection.serviceDate.format(shortDateFormatter)})"
+            } else {
+                ""
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FilterChip(
+                    selected = state.timeSelection.mode == SearchTimeMode.NOW,
+                    onClick = { onSelectTimeMode(SearchTimeMode.NOW) },
+                    label = { Text(stringResource(R.string.search_time_now)) },
+                )
+                FilterChip(
+                    selected = state.timeSelection.mode == SearchTimeMode.DEPART_AT,
+                    onClick = {
+                        onSelectTimeMode(SearchTimeMode.DEPART_AT)
+                        timePickerDialogMode = SearchTimeMode.DEPART_AT
+                    },
+                    label = {
+                        val timeStr = GtfsTime.formatToDisplayTime(state.timeSelection.timeSec)
+                        Text("${stringResource(R.string.search_time_depart)} $timeStr$dateSuffix")
+                    },
+                )
+                FilterChip(
+                    selected = state.timeSelection.mode == SearchTimeMode.ARRIVE_BY,
+                    onClick = {
+                        onSelectTimeMode(SearchTimeMode.ARRIVE_BY)
+                        timePickerDialogMode = SearchTimeMode.ARRIVE_BY
+                    },
+                    label = {
+                        val timeStr = GtfsTime.formatToDisplayTime(state.timeSelection.timeSec)
+                        Text("${stringResource(R.string.search_time_arrive)} $timeStr$dateSuffix")
+                    },
+                )
+                AssistChip(
+                    onClick = { onQuickPlusMin(15) },
+                    label = { Text(stringResource(R.string.search_chip_plus_15)) },
+                )
+                AssistChip(
+                    onClick = { onQuickPlusMin(30) },
+                    label = { Text(stringResource(R.string.search_chip_plus_30)) },
+                )
+                AssistChip(
+                    onClick = onTomorrowMorning,
+                    label = { Text(stringResource(R.string.search_chip_tomorrow_morning)) },
+                )
+                FilterChip(
+                    selected = state.preferences.wheelchairOnly,
+                    onClick = onToggleWheelchair,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Accessible,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                    label = { Text(stringResource(R.string.search_chip_wheelchair)) },
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FilledTonalIconButton(
+                    onClick = onOpenParameters,
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = stringResource(R.string.search_parameters_title),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Button(
+                    onClick = onSearchClick,
+                    enabled = state.canSearch,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.search_find_button),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+
+    val useBottomDock = searchBarAtBottom && activeRegionId != null
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .imePadding(),
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            // 1. Expiry warning banner (3-day or expired)
+            val expiry = state.expiryAssessment
+            if (expiry != null && expiry.needsWarning) {
+                item(key = "region_expiry_banner") {
+                    val isExpired = expiry.status == RegionDataStatus.EXPIRED
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (isExpired) {
+                                MaterialTheme.colorScheme.errorContainer
+                            } else {
+                                MaterialTheme.colorScheme.tertiaryContainer
+                            },
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(Icons.Rounded.WarningAmber, contentDescription = null)
                             Text(
-                                text = stringResource(R.string.search_find_button),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
+                                text = if (isExpired) {
+                                    stringResource(R.string.home_expiry_banner_expired)
+                                } else {
+                                    stringResource(R.string.home_expiry_banner_soon, (expiry.daysRemaining ?: 0L).toInt().coerceAtLeast(1))
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
                             )
+                            OutlinedButton(onClick = onOpenRegions) {
+                                Text(stringResource(R.string.home_open_regions))
+                            }
                         }
                     }
                 }
             }
-        }
+
+            // Empty region prompt
+            if (activeRegionId == null) {
+                item(key = "no_region_prompt") {
+                    EmptyStateCard(
+                        icon = Icons.Rounded.Public,
+                        title = stringResource(R.string.home_no_region_title),
+                        subtitle = stringResource(R.string.home_no_region_body),
+                        actionLabel = stringResource(R.string.home_open_regions),
+                        onAction = onOpenRegions,
+                    )
+                }
+                return@LazyColumn
+            }
+
+            // 2. Classic Top Search Panel (only when user switched layout to Top in Settings)
+            if (!useBottomDock) {
+                item(key = "search_panel") {
+                    Card(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                    ) {
+                        SearchPanelCardContent(suggestionsAbove = false)
+                    }
+                }
+            }
 
         // 3. Pinned Shortcuts (Domov, Práca)
         item(key = "pinned_shortcuts") {
@@ -1065,6 +1116,20 @@ private fun HomeQuickStartContent(
                         )
                     }
                 }
+            }
+        }
+        }
+
+        // Bottom-docked one-handed thumb-zone search panel (default ON; configurable in Settings)
+        if (useBottomDock) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 4.dp,
+                shadowElevation = 8.dp,
+            ) {
+                SearchPanelCardContent(suggestionsAbove = true)
             }
         }
     }

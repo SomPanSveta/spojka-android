@@ -119,6 +119,7 @@ fun RegionsAndSettingsScreen(
                 settings = state.settings,
                 onThemeModeChange = viewModel::updateThemeMode,
                 onDynamicColorChange = viewModel::updateDynamicColor,
+                onSearchBarAtBottomChange = viewModel::updateSearchBarAtBottom,
                 onLanguageChange = { newLang ->
                     viewModel.updateAppLanguage(newLang)
                     LocaleHelper.applyLanguage(context, newLang)
@@ -578,6 +579,7 @@ fun SettingsScreen(
     settings: AppSettings,
     onThemeModeChange: (SpojThemeMode) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
+    onSearchBarAtBottomChange: (Boolean) -> Unit = {},
     onLanguageChange: (AppLanguage) -> Unit,
     onAutoUpdateChange: (Boolean) -> Unit,
     onWifiOnlyChange: (Boolean) -> Unit,
@@ -643,6 +645,14 @@ fun SettingsScreen(
                 title = stringResource(R.string.settings_dynamic_color),
                 checked = settings.dynamicColor,
                 onCheckedChange = onDynamicColorChange,
+            )
+
+            Spacer(Modifier.height(4.dp))
+            SettingSwitchRow(
+                title = stringResource(R.string.settings_search_bar_bottom),
+                subtitle = stringResource(R.string.settings_search_bar_bottom_desc),
+                checked = settings.searchBarAtBottom,
+                onCheckedChange = onSearchBarAtBottomChange,
             )
 
             Spacer(Modifier.height(8.dp))
@@ -956,19 +966,28 @@ private fun SettingSwitchRow(
     title: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    subtitle: String? = null,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f),
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

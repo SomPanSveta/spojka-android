@@ -5,6 +5,14 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-12-30
+
+### Added
+- **One-Handed Bottom-Docked Search Layout + Settings Toggle (`HomeSearchScreen`, `SettingsScreen`, `AppMetaDatabase` v4):**
+  - Anchored the `Odkiaľ → Kam` search card, time/wheelchair chips, and primary `Hľadať spojenie` button to the bottom thumb zone by default so users can search effortlessly with one hand while browsing nearby/favorite stops above.
+  - When typing in bottom-docked mode, the panel lifts cleanly above the soft keyboard (`imePadding`) and opens live suggestions (`Rýchly výber` / FTS4 / OSM addresses) directly above the input fields in a bounded scrollable sheet, with system Back cleanly dismissing active inline suggestions.
+  - Added a **"Vyhľadávanie dole (jednou rukou)" / "Vyhledávání dole (jednou rukou)"** switch in **Nastavenia → Vzhľad** backed by non-destructive Room v4 migration (`MIGRATION_3_4`, preserving all existing user data) so users can switch between bottom and classic top search at any time.
+
 ## [0.8.5] - 2026-12-30
 
 ### Improved

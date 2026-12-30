@@ -23,7 +23,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         UserPreferencesEntity::class,
         CommuteWatchEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class AppMetaDatabase : RoomDatabase() {
@@ -75,6 +75,9 @@ abstract class AppMetaDatabase : RoomDatabase() {
             "CREATE INDEX IF NOT EXISTS `index_commute_watches_region_id` " +
                 "ON `commute_watches` (`region_id`)"
 
+        internal const val ADD_SEARCH_BAR_AT_BOTTOM_SQL =
+            "ALTER TABLE `user_preferences` ADD COLUMN `search_bar_at_bottom` INTEGER NOT NULL DEFAULT 1"
+
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(CREATE_PINNED_ROUTES_TABLE_SQL)
@@ -89,13 +92,19 @@ abstract class AppMetaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(ADD_SEARCH_BAR_AT_BOTTOM_SQL)
+            }
+        }
+
         fun create(context: Context): AppMetaDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 AppMetaDatabase::class.java,
                 DATABASE_NAME,
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
     }
 }

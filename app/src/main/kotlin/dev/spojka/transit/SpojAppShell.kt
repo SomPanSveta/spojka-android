@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -308,12 +309,14 @@ fun SpojAppShell(
         val contentModifier = Modifier
             .fillMaxSize()
             .padding(innerPadding)
+            .consumeWindowInsets(innerPadding)
 
         when (selectedTab) {
             SpojRootTab.SEARCH -> HomeSearchScreen(
                 homeViewModel = homeSearchViewModel,
                 placeSearchViewModel = placeSearchViewModel,
                 resultsViewModel = connectionResultsViewModel,
+                searchBarAtBottom = regionsState.settings.searchBarAtBottom,
                 onOpenRegions = {
                     moreSubTab = MoreSubTab.REGIONS
                     selectedTab = SpojRootTab.MORE
@@ -592,6 +595,7 @@ private fun MoreHubScreen(
                 settings = regionsState.settings,
                 onThemeModeChange = regionsViewModel::updateThemeMode,
                 onDynamicColorChange = regionsViewModel::updateDynamicColor,
+                onSearchBarAtBottomChange = regionsViewModel::updateSearchBarAtBottom,
                 onLanguageChange = { newLang ->
                     regionsViewModel.updateAppLanguage(newLang)
                     LocaleHelper.applyLanguage(context, newLang)

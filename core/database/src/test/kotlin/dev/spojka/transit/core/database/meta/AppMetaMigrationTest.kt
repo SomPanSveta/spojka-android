@@ -343,6 +343,35 @@ class AppMetaMigrationTest {
         assertNull(watch.lastNotifiedDateIso)
     }
 
+    @Test
+    fun `MIGRATION_3_4 adds search_bar_at_bottom defaulting to true without losing preferences`() {
+        DriverManager.getConnection("jdbc:sqlite::memory:").use { conn ->
+            createV1Schema(conn)
+            seedV1UserData(conn)
+
+            val proxyDb = createExecSqlProxy(conn)
+            AppMetaDatabase.MIGRATION_1_2.migrate(proxyDb)
+            AppMetaDatabase.MIGRATION_2_3.migrate(proxyDb)
+
+            assertEquals(3, AppMetaDatabase.MIGRATION_3_4.startVersion)
+            assertEquals(4, AppMetaDatabase.MIGRATION_3_4.endVersion)
+            AppMetaDatabase.MIGRATION_3_4.migrate(proxyDb)
+
+            conn.createStatement().use { st ->
+                st.executeQuery("SELECT active_region_id, search_bar_at_bottom FROM user_preferences WHERE id = 1").use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals("cz_brno_jmk", rs.getString(1))
+                    assertEquals(1, rs.getInt(2))
+                }
+                st.execute("UPDATE user_preferences SET search_bar_at_bottom = 0 WHERE id = 1")
+                st.executeQuery("SELECT search_bar_at_bottom FROM user_preferences WHERE id = 1").use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals(0, rs.getInt(1))
+                }
+            }
+        }
+    }
+
     private fun createV1Schema(conn: Connection) {
         conn.createStatement().use { st ->
             st.execute(

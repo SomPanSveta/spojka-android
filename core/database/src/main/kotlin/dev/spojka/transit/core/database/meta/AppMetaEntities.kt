@@ -301,6 +301,7 @@ data class AppSettings(
     val maxTransfers: Int = 3,
     val minTransferTimeSec: Int = 180,
     val walkingSpeedMps: Double = 1.35,
+    val searchBarAtBottom: Boolean = true,
 )
 
 @Entity(tableName = "user_preferences")
@@ -331,6 +332,8 @@ data class UserPreferencesEntity(
     val minTransferTimeSec: Int = 180,
     @ColumnInfo(name = "walking_speed_mps")
     val walkingSpeedMps: Double = 1.35,
+    @ColumnInfo(name = "search_bar_at_bottom", defaultValue = "1")
+    val searchBarAtBottom: Boolean = true,
 ) {
     fun toModel(): UserPreferences = UserPreferences(
         activeRegionId = activeRegionId,
@@ -354,6 +357,7 @@ data class UserPreferencesEntity(
         maxTransfers = maxTransfers,
         minTransferTimeSec = minTransferTimeSec,
         walkingSpeedMps = walkingSpeedMps,
+        searchBarAtBottom = searchBarAtBottom,
     )
 
     companion object {
@@ -383,6 +387,7 @@ data class UserPreferencesEntity(
             maxTransfers = settings.maxTransfers,
             minTransferTimeSec = settings.minTransferTimeSec,
             walkingSpeedMps = settings.walkingSpeedMps,
+            searchBarAtBottom = settings.searchBarAtBottom,
         )
     }
 }

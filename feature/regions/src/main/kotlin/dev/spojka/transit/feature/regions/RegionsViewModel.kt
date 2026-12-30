@@ -272,6 +272,12 @@ class RegionsViewModel(
         }
     }
 
+    fun updateSearchBarAtBottom(atBottom: Boolean) {
+        viewModelScope.launch {
+            repository.updateSettings { it.copy(searchBarAtBottom = atBottom) }
+        }
+    }
+
     fun updateAppLanguage(language: AppLanguage) {
         viewModelScope.launch {
             repository.updateSettings { it.copy(appLanguage = language.name) }

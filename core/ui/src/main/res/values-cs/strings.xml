@@ -81,6 +81,8 @@
     <string name="settings_theme_dark">Tmavý</string>
     <string name="settings_theme_amoled">AMOLED</string>
     <string name="settings_dynamic_color">Dynamické barvy (Android 12+)</string>
+    <string name="settings_search_bar_bottom">Vyhledávání dole (jednou rukou)</string>
+    <string name="settings_search_bar_bottom_desc">Přikotví panel Odkud → Kam do spodní části obrazovky pro snazší ovládání palcem</string>
     <string name="settings_language_label">Jazyk aplikace</string>
     <string name="settings_language_system">Systém</string>
     <string name="settings_language_sk">Slovenčina</string>

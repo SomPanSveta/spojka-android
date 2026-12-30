@@ -2,6 +2,11 @@ package dev.spojka.transit
 
 import android.app.Activity
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +46,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,10 +55,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.spojka.transit.core.database.meta.AppSettings
 import dev.spojka.transit.core.model.ShortcutType
@@ -239,6 +249,22 @@ fun SpojAppShell(
     }
 
     val context = LocalContext.current
+    val view = LocalView.current
+    val haptics = LocalHapticFeedback.current
+    val systemDark = isSystemInDarkTheme()
+    val isDarkAppTheme = when (SpojThemeMode.fromStored(settings.themeMode)) {
+        SpojThemeMode.LIGHT -> false
+        SpojThemeMode.DARK, SpojThemeMode.AMOLED -> true
+        SpojThemeMode.SYSTEM -> systemDark
+    }
+    // Use dark status bar icons over the light vector map so clock & battery stay crisp and legible;
+    // restore theme-matching icons on all other tabs.
+    val useLightStatusBarIcons = selectedTab == SpojRootTab.MAP || !isDarkAppTheme
+    SideEffect {
+        val window = (view.context as? Activity)?.window ?: return@SideEffect
+        WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = useLightStatusBarIcons
+    }
+
     var showExitConfirmDialog by rememberSaveable { mutableStateOf(false) }
 
     BackHandler(enabled = !showExitConfirmDialog) {
@@ -280,19 +306,26 @@ fun SpojAppShell(
             NavigationBar {
                 NavigationBarItem(
                     selected = selectedTab == SpojRootTab.SEARCH,
-                    onClick = { selectedTab = SpojRootTab.SEARCH },
+                    onClick = {
+                        if (selectedTab != SpojRootTab.SEARCH) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        selectedTab = SpojRootTab.SEARCH
+                    },
                     icon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                     label = { Text(stringResource(R.string.tab_search)) },
                 )
                 NavigationBarItem(
                     selected = selectedTab == SpojRootTab.DEPARTURES,
-                    onClick = { selectedTab = SpojRootTab.DEPARTURES },
+                    onClick = {
+                        if (selectedTab != SpojRootTab.DEPARTURES) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        selectedTab = SpojRootTab.DEPARTURES
+                    },
                     icon = { Icon(Icons.Rounded.Schedule, contentDescription = null) },
                     label = { Text(stringResource(R.string.tab_departures)) },
                 )
                 NavigationBarItem(
                     selected = selectedTab == SpojRootTab.MAP,
                     onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         mapOpenNonce++
                         mapNavArgs = MapNavArgs(recenterOnUserNonce = mapOpenNonce)
                         selectedTab = SpojRootTab.MAP
@@ -302,7 +335,10 @@ fun SpojAppShell(
                 )
                 NavigationBarItem(
                     selected = selectedTab == SpojRootTab.MORE,
-                    onClick = { selectedTab = SpojRootTab.MORE },
+                    onClick = {
+                        if (selectedTab != SpojRootTab.MORE) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        selectedTab = SpojRootTab.MORE
+                    },
                     icon = { Icon(Icons.Rounded.MoreHoriz, contentDescription = null) },
                     label = { Text(stringResource(R.string.tab_more)) },
                 )
@@ -314,7 +350,15 @@ fun SpojAppShell(
             .padding(innerPadding)
             .consumeWindowInsets(innerPadding)
 
-        when (selectedTab) {
+        AnimatedContent(
+            targetState = selectedTab,
+            transitionSpec = {
+                fadeIn(animationSpec = tween(durationMillis = 170)) togetherWith
+                    fadeOut(animationSpec = tween(durationMillis = 120))
+            },
+            label = "spoj_root_tab_transition",
+        ) { tab ->
+            when (tab) {
             SpojRootTab.SEARCH -> HomeSearchScreen(
                 homeViewModel = homeSearchViewModel,
                 placeSearchViewModel = placeSearchViewModel,
@@ -409,6 +453,7 @@ fun SpojAppShell(
                 },
                 modifier = contentModifier,
             )
+            }
         }
     }
 }

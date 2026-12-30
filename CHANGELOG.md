@@ -5,6 +5,23 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.0] - 2026-12-30
+
+### Improved (Premium UX/UI Polish)
+- **Tonal Surfaces, Less Visual Noise & Tabular Typography (`HomeSearchScreen`, `HomeSearchComponents`, `DeparturesScreen`, `ConnectionDetailScreen`, `TransitLegCarousel`):**
+  - Replaced heavy `1.dp` bordered cards with clean Material 3 tonal surfaces (`surfaceContainerLow` / `surfaceContainerHigh`) across Home, Departures, and Connection Detail.
+  - Applied tabular numeric figures (`fontFeatureSettings = "tnum"`) to departure times and countdowns so columns align cleanly to the pixel.
+  - Shortened the Home time-mode chips to compact **`Teraz` · `Odchod` · `Príchod`** (displaying the custom time only when active) so chips no longer clip on the right edge.
+- **Map Micro-Polish (`SpojAppShell`, `TransitMapScreen`):**
+  - Automatically switches Android status-bar icons to dark (`isAppearanceLightStatusBars = true`) whenever the light OpenFreeMap vector map tab is open, restoring theme-appropriate icons on all other tabs.
+  - Smoothly fades out side map FABs while any bottom sheet is open so controls never get half-hidden behind the sheet.
+- **Decluttered Connection Detail (`TransitLegCarousel`, `ConnectionDetailScreen`):**
+  - Replaced the heavy green/amber boxed live-stop banner with a quiet 1-line row featuring a gentle pulsing live dot.
+  - Tucked the platform compass (**Smer k nástupišťu**) behind a compact compass icon next to the navigation arrow, expanding smoothly with `animateContentSize()` only when tapped.
+- **Tactile Haptics & Fluid Micro-Animations (`SpojAppShell`, `HomeSearchScreen`, `TransitLegCarousel`, `TransitMapScreen`, `DeparturesScreen`, `SpojComponents`):**
+  - Added subtle system haptics (`HapticFeedback`) on Origin ↔ Destination Swap, bottom tab switches, carousel trip shifts, map vehicle/stop taps, bottom-sheet expand/collapse, and favorite stop toggles.
+  - Added smooth `AnimatedContent` tab transitions, `animateContentSize()` on expanding intermediate stops/compass, `PulsingLiveDot` for imminent (`< 1 min`) live departures, and smooth vertical animated countdown ticks on the Departure Board.
+
 ## [0.12.7] - 2026-12-30
 
 ### Fixed

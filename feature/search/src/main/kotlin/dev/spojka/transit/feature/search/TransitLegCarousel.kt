@@ -1,5 +1,6 @@
 package dev.spojka.transit.feature.search
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Directions
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.TransferWithinAStation
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -40,9 +42,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -250,19 +254,19 @@ internal fun TransitLegCarousel(
                             Modifier
                         }
                     ),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(
-                    width = if (isCurrentCard && hasCarouselNeighbors) 1.5.dp else 1.dp,
-                    color = if (isCurrentCard && hasCarouselNeighbors) {
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (isCurrentCard) {
+                        MaterialTheme.colorScheme.surfaceContainerLow
                     } else {
-                        MaterialTheme.colorScheme.outlineVariant
+                        MaterialTheme.colorScheme.surfaceContainerLowest
                     },
                 ),
-                elevation = CardDefaults.cardElevation(
-                    defaultElevation = if (isCurrentCard) 2.dp else 0.dp,
-                ),
+                border = if (isCurrentCard && hasCarouselNeighbors) {
+                    BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
+                } else {
+                    null
+                },
             ) {
                 TransitLegCardBody(
                     leg = cardLeg,
@@ -278,6 +282,7 @@ internal fun TransitLegCarousel(
                     canGoEarlier = canGoEarlier || !hasCarouselNeighbors,
                     canGoLater = canGoLater || !hasCarouselNeighbors,
                     onPrevClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         if (canGoEarlier) {
                             coroutineScope.launch { pagerState.animateScrollToPage(page - 1) }
                         } else if (!hasCarouselNeighbors) {
@@ -285,6 +290,7 @@ internal fun TransitLegCarousel(
                         }
                     },
                     onNextClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         if (canGoLater) {
                             coroutineScope.launch { pagerState.animateScrollToPage(page + 1) }
                         } else if (!hasCarouselNeighbors) {
@@ -318,9 +324,12 @@ private fun TransitLegCardBody(
     onToggleExpanded: () -> Unit,
     onNavigateToStop: (lat: Double, lon: Double, stopName: String) -> Unit,
 ) {
+    var compassExpanded by remember(leg.tripId) { mutableStateOf(false) }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .animateContentSize()
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -369,10 +378,17 @@ private fun TransitLegCardBody(
             }
         }
 
+        val hasBoardingCompass = isCurrentCard && showBoardingCompass && leg.fromLat > 1.0 && leg.fromLon > 1.0
         StopEndpointRow(
             timeText = GtfsTime.formatToDisplayTime(leg.startTimeSec),
             stopName = leg.fromStopName,
             platformCode = leg.fromPlatformCode,
+            compassActive = compassExpanded,
+            onCompassClick = if (hasBoardingCompass) {
+                { compassExpanded = !compassExpanded }
+            } else {
+                null
+            },
             onNavigateClick = if (isCurrentCard && leg.fromLat > 1.0 && leg.fromLon > 1.0) {
                 { onNavigateToStop(leg.fromLat, leg.fromLon, leg.fromStopName) }
             } else {
@@ -380,7 +396,7 @@ private fun TransitLegCardBody(
             },
         )
 
-        if (isCurrentCard && showBoardingCompass && leg.fromLat > 1.0 && leg.fromLon > 1.0) {
+        if (hasBoardingCompass && compassExpanded) {
             PlatformCompassCard(
                 stopName = leg.fromStopName,
                 platformCode = leg.fromPlatformCode,
@@ -435,7 +451,7 @@ private fun TransitLegCardBody(
                             )
                             Text(
                                 text = GtfsTime.formatToDisplayTime(mid.departureSec),
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -642,40 +658,29 @@ internal fun LiveVehicleCurrentStopPill(info: LiveVehicleStopInfo) {
     } else {
         ContrastUtils.liveGreenForeground(surface)
     }
-    val pillBg = if (isLate) {
-        if (ContrastUtils.isDarkSurface(surface)) Color(0xFF3E2414) else Color(0xFFFFF3E0)
-    } else {
-        ContrastUtils.liveGreenContainer(surface)
-    }
 
-    Surface(
-        modifier = Modifier.semantics(mergeDescendants = true) {
-            liveRegion = LiveRegionMode.Polite
-        },
-        shape = RoundedCornerShape(999.dp),
-        color = pillBg,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp)
+            .semantics(mergeDescendants = true) {
+                liveRegion = LiveRegionMode.Polite
+            },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(accent),
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = accent,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        dev.spojka.transit.core.ui.components.PulsingLiveDot(
+            color = accent,
+            size = 9.dp,
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Medium,
+            color = accent,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -684,16 +689,18 @@ internal fun StopEndpointRow(
     timeText: String,
     stopName: String,
     platformCode: String?,
+    compassActive: Boolean = false,
+    onCompassClick: (() -> Unit)? = null,
     onNavigateClick: (() -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
             text = timeText,
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
             fontWeight = FontWeight.Bold,
         )
         Text(
@@ -711,10 +718,27 @@ internal fun StopEndpointRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        if (onCompassClick != null) {
+            IconButton(
+                onClick = onCompassClick,
+                modifier = Modifier.size(40.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Explore,
+                    contentDescription = stringResource(R.string.compass_toggle_label),
+                    tint = if (compassActive) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
         if (onNavigateClick != null) {
             IconButton(
                 onClick = onNavigateClick,
-                modifier = Modifier.size(48.dp),
+                modifier = Modifier.size(40.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Directions,

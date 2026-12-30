@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -60,6 +61,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.spojka.transit.core.model.AlertSeverity
 import dev.spojka.transit.core.model.RouteType
@@ -70,6 +72,58 @@ import dev.spojka.transit.core.ui.theme.ContrastUtils
 import dev.spojka.transit.core.ui.theme.TransportModeStyles
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+/**
+ * Subtle breathing live indicator dot for imminent live departures (`< 1 min`) and live vehicle status.
+ */
+@Composable
+fun PulsingLiveDot(
+    color: Color,
+    size: Dp = 8.dp,
+    modifier: Modifier = Modifier,
+) {
+    val transition = rememberInfiniteTransition(label = "live_pulse")
+    val pulseScale by transition.animateFloat(
+        initialValue = 0.85f,
+        targetValue = 1.25f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1_050),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "live_pulse_scale",
+    )
+    val pulseAlpha by transition.animateFloat(
+        initialValue = 0.55f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1_050),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "live_pulse_alpha",
+    )
+    Box(
+        modifier = modifier.size(size),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(size)
+                .graphicsLayer {
+                    scaleX = pulseScale
+                    scaleY = pulseScale
+                    alpha = pulseAlpha * 0.35f
+                }
+                .clip(CircleShape)
+                .background(color),
+        )
+        Box(
+            modifier = Modifier
+                .size(size * 0.72f)
+                .clip(CircleShape)
+                .background(color),
+        )
+    }
+}
 
 /**
  * High-contrast transit line badge (Pubtran-inspired pill with transport color + crisp line number).

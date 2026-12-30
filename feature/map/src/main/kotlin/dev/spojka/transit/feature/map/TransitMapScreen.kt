@@ -86,12 +86,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -128,6 +130,7 @@ fun TransitMapScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var showRegionSwitcher by remember { mutableStateOf(false) }
 
@@ -303,12 +306,19 @@ fun TransitMapScreen(
             topCameraPaddingPx = topOverlayHeightPx,
             bottomCameraPaddingPx = if (hasBottomSheet) bottomSheetHeightPx else 0,
             onViewportChanged = viewModel::onViewportChanged,
-            onStopClick = { stopId -> viewModel.onStopClicked(stopId) },
+            onStopClick = { stopId ->
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                viewModel.onStopClicked(stopId)
+            },
             onVehicleClick = { vehicleId ->
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 isFollowingSelectedVehicle = true
                 viewModel.onVehicleClicked(vehicleId, focusCamera = true)
             },
-            onBikeshareStationClick = { stationId -> viewModel.onBikeshareStationClicked(stationId) },
+            onBikeshareStationClick = { stationId ->
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                viewModel.onBikeshareStationClicked(stationId)
+            },
             onMapCoordinateClick = viewModel::onMapCoordinateClicked,
             onUserMapGesture = { isFollowingSelectedVehicle = false },
             modifier = Modifier.fillMaxSize(),
@@ -344,74 +354,81 @@ fun TransitMapScreen(
             )
         }
 
-        // 3. Floating Action Controls (Clear Polyline, Switch Region, Recenter GPS)
-        Column(
+        // 3. Floating Action Controls (smoothly fade out while bottom sheet is open so nothing overlaps)
+        AnimatedVisibility(
+            visible = !hasBottomSheet,
+            enter = fadeIn(),
+            exit = fadeOut(),
             modifier = Modifier
-                .align(if (hasBottomSheet) Alignment.CenterEnd else Alignment.BottomEnd)
-                .padding(end = 14.dp, bottom = if (hasBottomSheet) 0.dp else 20.dp),
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .align(Alignment.BottomEnd)
+                .padding(end = 14.dp, bottom = 20.dp),
         ) {
-            AnimatedVisibility(
-                visible = uiState.highlightedPolyline.isNotEmpty(),
-                enter = fadeIn(),
-                exit = fadeOut(),
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                AnimatedVisibility(
+                    visible = uiState.highlightedPolyline.isNotEmpty(),
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                ) {
+                    SmallFloatingActionButton(
+                        onClick = viewModel::onClearPolyline,
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.LayersClear,
+                            contentDescription = stringResource(R.string.map_fab_clear_route),
+                        )
+                    }
+                }
+
                 SmallFloatingActionButton(
-                    onClick = viewModel::onClearPolyline,
-                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    onClick = { showRegionSwitcher = true },
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.LayersClear,
-                        contentDescription = stringResource(R.string.map_fab_clear_route),
+                        imageVector = Icons.Rounded.Public,
+                        contentDescription = stringResource(R.string.map_fab_switch_region),
                     )
                 }
-            }
 
-            SmallFloatingActionButton(
-                onClick = { showRegionSwitcher = true },
-                containerColor = MaterialTheme.colorScheme.surface,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Public,
-                    contentDescription = stringResource(R.string.map_fab_switch_region),
-                )
-            }
-
-            FloatingActionButton(
-                onClick = {
-                    val granted = hasLocationPermission(context)
-                    hasLocationPermission = granted
-                    if (!granted) {
-                        pendingRecenterAfterGrant = true
-                        locationPermissionLauncher.launch(
-                            arrayOf(
-                                Manifest.permission.ACCESS_FINE_LOCATION,
-                                Manifest.permission.ACCESS_COARSE_LOCATION,
+                FloatingActionButton(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        val granted = hasLocationPermission(context)
+                        hasLocationPermission = granted
+                        if (!granted) {
+                            pendingRecenterAfterGrant = true
+                            locationPermissionLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                                )
                             )
-                        )
-                        return@FloatingActionButton
-                    }
-                    val loc = onRequestUserLocation?.invoke()
-                        ?: readBestLastKnownLocation(context)
-                        ?: uiState.userLocation
-                    if (loc != null) {
-                        hasAutoCenteredOnUser = true
-                        viewModel.onRecenterToUserLocation(loc.lat, loc.lon)
-                    } else {
-                        viewModel.onRecenterToActiveRegion()
-                    }
-                },
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.MyLocation,
-                    contentDescription = stringResource(R.string.map_fab_my_location),
-                )
+                            return@FloatingActionButton
+                        }
+                        val loc = onRequestUserLocation?.invoke()
+                            ?: readBestLastKnownLocation(context)
+                            ?: uiState.userLocation
+                        if (loc != null) {
+                            hasAutoCenteredOnUser = true
+                            viewModel.onRecenterToUserLocation(loc.lat, loc.lon)
+                        } else {
+                            viewModel.onRecenterToActiveRegion()
+                        }
+                    },
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MyLocation,
+                        contentDescription = stringResource(R.string.map_fab_my_location),
+                    )
+                }
             }
         }
 
@@ -437,7 +454,12 @@ fun TransitMapScreen(
                 sheetKey = sheetKey,
                 canExpand = canExpandSheet,
                 isExpanded = isBottomSheetExpanded,
-                onExpandedChange = { isBottomSheetExpanded = it },
+                onExpandedChange = { next ->
+                    if (next != isBottomSheetExpanded) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                    isBottomSheetExpanded = next
+                },
                 onDismiss = {
                     isBottomSheetExpanded = false
                     viewModel.onDismissBottomSheet()
@@ -462,7 +484,10 @@ fun TransitMapScreen(
                     when {
                         selectedStop != null -> StopDetailBottomSheet(
                             detail = selectedStop,
-                            onToggleFavorite = viewModel::onToggleFavoriteStop,
+                            onToggleFavorite = { stop ->
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                viewModel.onToggleFavoriteStop(stop)
+                            },
                             onNavigateFromStop = { stop -> onNavigateFromStop(uiState.activeRegionId, stop) },
                             onNavigateToStop = { stop -> onNavigateToStop(uiState.activeRegionId, stop) },
                             onOpenDepartures = { stop -> onOpenDepartures(uiState.activeRegionId, stop) },
@@ -471,7 +496,10 @@ fun TransitMapScreen(
                                 viewModel.onDismissBottomSheet()
                             },
                             isExpanded = isBottomSheetExpanded,
-                            onToggleExpand = { isBottomSheetExpanded = !isBottomSheetExpanded },
+                            onToggleExpand = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                isBottomSheetExpanded = !isBottomSheetExpanded
+                            },
                         )
                         selectedVehicle != null -> VehicleDetailBottomSheet(
                             detail = selectedVehicle,
@@ -483,7 +511,10 @@ fun TransitMapScreen(
                                 viewModel.onDismissBottomSheet()
                             },
                             isExpanded = isBottomSheetExpanded,
-                            onToggleExpand = { isBottomSheetExpanded = !isBottomSheetExpanded },
+                            onToggleExpand = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                isBottomSheetExpanded = !isBottomSheetExpanded
+                            },
                         )
                         selectedBikeshare != null -> BikeshareStationBottomSheet(
                             station = selectedBikeshare,

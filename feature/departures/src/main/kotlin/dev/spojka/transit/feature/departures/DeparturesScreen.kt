@@ -1,5 +1,12 @@
 package dev.spojka.transit.feature.departures
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -58,6 +65,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -268,7 +277,14 @@ fun DeparturesBoardContent(
                             contentDescription = stringResource(R.string.dep_stop_search_placeholder),
                         )
                     }
-                    IconButton(onClick = onToggleFavorite, enabled = state.selectedStopGroup != null) {
+                    val haptics = LocalHapticFeedback.current
+                    IconButton(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onToggleFavorite()
+                        },
+                        enabled = state.selectedStopGroup != null,
+                    ) {
                         Icon(
                             imageVector = if (state.isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
                             contentDescription = stringResource(
@@ -492,10 +508,8 @@ private fun DepartureRowCard(
             .defaultMinSize(minHeight = 56.dp)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) {},
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Row(
             modifier = Modifier
@@ -560,19 +574,39 @@ private fun DepartureRowCard(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text(
-                    text = formatCountdownText(row.countdownMinutes),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = if (row.countdownMinutes <= 3) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    if (row.isRealtime && row.countdownMinutes <= 1) {
+                        dev.spojka.transit.core.ui.components.PulsingLiveDot(
+                            color = MaterialTheme.colorScheme.primary,
+                            size = 8.dp,
+                        )
+                    }
+                    AnimatedContent(
+                        targetState = row.countdownMinutes,
+                        transitionSpec = {
+                            (slideInVertically(tween(200)) { -it / 2 } + fadeIn(tween(180))) togetherWith
+                                (slideOutVertically(tween(160)) { it / 2 } + fadeOut(tween(140)))
+                        },
+                        label = "departure_countdown_tick",
+                    ) { minutes ->
+                        Text(
+                            text = formatCountdownText(minutes),
+                            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.Bold,
+                            color = if (minutes <= 3) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                        )
+                    }
+                }
                 Text(
                     text = row.formattedClockTime,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

@@ -65,10 +65,8 @@ internal fun PinnedRouteCard(
             .fillMaxWidth()
             .defaultMinSize(minHeight = 52.dp)
             .clickable(role = Role.Button, onClick = onClick),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Row(
             modifier = Modifier
@@ -408,9 +406,8 @@ internal fun ShortcutCard(
                 onClick = onClick,
                 onLongClick = onEdit,
             ),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
         Row(
             modifier = Modifier
@@ -463,10 +460,17 @@ internal fun SnippetRow(snippet: HomeDepartureSnippet) {
             modifier = Modifier.weight(1f),
         )
         DelayBadge(delaySeconds = snippet.delaySeconds, isRealtime = snippet.isRealtime)
+        if (snippet.isRealtime && snippet.countdownMinutes < 1) {
+            dev.spojka.transit.core.ui.components.PulsingLiveDot(
+                color = MaterialTheme.colorScheme.primary,
+                size = 7.dp,
+            )
+        }
         Text(
             text = if (snippet.countdownMinutes < 1) "< 1 min" else "${snippet.countdownMinutes} min",
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
             fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
         )
     }
 }

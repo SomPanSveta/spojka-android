@@ -9,6 +9,8 @@
     <string name="search_time_now">Teraz</string>
     <string name="search_time_depart">Odchod o</string>
     <string name="search_time_arrive">Príchod do</string>
+    <string name="search_time_depart_short">Odchod</string>
+    <string name="search_time_arrive_short">Príchod</string>
     <string name="search_chip_plus_15">+15 min</string>
     <string name="search_chip_plus_30">+30 min</string>
     <string name="search_chip_tomorrow_morning">Zajtra ráno</string>

@@ -69,7 +69,9 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -653,8 +655,10 @@ private fun HomeQuickStartContent(
                             },
                         )
                     }
+                    val haptics = LocalHapticFeedback.current
                     IconButton(
                         onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             activeInlineField = null
                             placeSearchViewModel.reset()
                             focusManager.clearFocus()
@@ -689,7 +693,7 @@ private fun HomeQuickStartContent(
                 FilterChip(
                     selected = state.timeSelection.mode == SearchTimeMode.NOW,
                     onClick = { onSelectTimeMode(SearchTimeMode.NOW) },
-                    label = { Text(stringResource(R.string.search_time_now)) },
+                    label = { Text(stringResource(R.string.search_time_now), maxLines = 1, softWrap = false) },
                 )
                 FilterChip(
                     selected = state.timeSelection.mode == SearchTimeMode.DEPART_AT,
@@ -698,8 +702,13 @@ private fun HomeQuickStartContent(
                         timePickerDialogMode = SearchTimeMode.DEPART_AT
                     },
                     label = {
-                        val timeStr = GtfsTime.formatToDisplayTime(state.timeSelection.timeSec)
-                        Text("${stringResource(R.string.search_time_depart)} $timeStr$dateSuffix")
+                        val label = if (state.timeSelection.mode == SearchTimeMode.DEPART_AT) {
+                            val timeStr = GtfsTime.formatToDisplayTime(state.timeSelection.timeSec)
+                            "${stringResource(R.string.search_time_depart_short)} $timeStr$dateSuffix"
+                        } else {
+                            stringResource(R.string.search_time_depart_short)
+                        }
+                        Text(label, maxLines = 1, softWrap = false)
                     },
                 )
                 FilterChip(
@@ -709,8 +718,13 @@ private fun HomeQuickStartContent(
                         timePickerDialogMode = SearchTimeMode.ARRIVE_BY
                     },
                     label = {
-                        val timeStr = GtfsTime.formatToDisplayTime(state.timeSelection.timeSec)
-                        Text("${stringResource(R.string.search_time_arrive)} $timeStr$dateSuffix")
+                        val label = if (state.timeSelection.mode == SearchTimeMode.ARRIVE_BY) {
+                            val timeStr = GtfsTime.formatToDisplayTime(state.timeSelection.timeSec)
+                            "${stringResource(R.string.search_time_arrive_short)} $timeStr$dateSuffix"
+                        } else {
+                            stringResource(R.string.search_time_arrive_short)
+                        }
+                        Text(label, maxLines = 1, softWrap = false)
                     },
                 )
                 AssistChip(
@@ -852,10 +866,8 @@ private fun HomeQuickStartContent(
             if (!useBottomDock) {
                 item(key = "search_panel") {
                     Card(
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                     ) {
                         SearchPanelCardContent(suggestionsAbove = false)
                     }
@@ -931,9 +943,8 @@ private fun HomeQuickStartContent(
                             onOpenStopDepartures(card.favorite.regionId, card.favorite.stopId)
                         }
                         .semantics(mergeDescendants = true) {},
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 ) {
                     Column(
                         modifier = Modifier
@@ -993,9 +1004,8 @@ private fun HomeQuickStartContent(
                             onOpenStopDepartures(activeRegionId, nearby.stop.stopId)
                         }
                         .semantics(mergeDescendants = true) {},
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 ) {
                     Column(
                         modifier = Modifier
@@ -1059,9 +1069,8 @@ private fun HomeQuickStartContent(
                         .defaultMinSize(minHeight = 48.dp)
                         .clickable(role = Role.Button) { onRepeatHistory(entry) }
                         .semantics(mergeDescendants = true) {},
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),

@@ -1,0 +1,9 @@
+package dev.spoj.transit.feature.map
+
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+
+@Composable
+fun MapScreenStub() {
+    Text("Map")
+}

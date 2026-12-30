@@ -1,0 +1,322 @@
+package dev.spoj.transit.feature.search
+
+import dev.spoj.transit.core.database.meta.AppSettings
+import dev.spoj.transit.core.database.region.StopGroup
+import dev.spoj.transit.core.model.BoundingBox
+import dev.spoj.transit.core.model.Departure
+import dev.spoj.transit.core.model.FavoriteStop
+import dev.spoj.transit.core.model.InstalledRegionInfo
+import dev.spoj.transit.core.model.NearbyStop
+import dev.spoj.transit.core.model.PinnedShortcut
+import dev.spoj.transit.core.model.RegionDataStatus
+import dev.spoj.transit.core.model.Route
+import dev.spoj.transit.core.model.RouteType
+import dev.spoj.transit.core.model.SearchHistoryEntry
+import dev.spoj.transit.core.model.ServiceAlert
+import dev.spoj.transit.core.model.ShortcutType
+import dev.spoj.transit.core.model.Stop
+import dev.spoj.transit.core.model.VehiclePosition
+import dev.spoj.transit.core.model.VehiclePositionSource
+import dev.spoj.transit.core.network.GeocodedAddress
+import dev.spoj.transit.core.network.GeocoderResult
+import dev.spoj.transit.core.network.GeocoderSource
+import dev.spoj.transit.core.routing.Itinerary
+import dev.spoj.transit.core.routing.ItineraryLeg
+import dev.spoj.transit.core.routing.RoutePlace
+import dev.spoj.transit.core.routing.RouteQuery
+import dev.spoj.transit.core.routing.RoutingResult
+import dev.spoj.transit.core.routing.RoutingSource
+import dev.spoj.transit.core.routing.TransferRisk
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class SearchViewModelsTest {
+
+    private val testDispatcher = StandardTestDispatcher()
+    private val pragueZone = ZoneId.of("Europe/Prague")
+    // 2026-12-30 10:00:00 Europe/Prague
+    private val fixedClock = Clock.fixed(Instant.parse("2026-12-30T09:00:00Z"), pragueZone)
+
+    private class FakeSearchRepository : SearchRepository {
+        val activeRegionFlow = MutableStateFlow<InstalledRegionInfo?>(
+            InstalledRegionInfo(
+                regionId = "cz_brno_jmk",
+                version = "v1",
+                dbPath = "/tmp/region_cz_brno_jmk.db",
+                schemaVersion = 1,
+                validFrom = 20261201,
+                validTo = 20270101, // 2 days left from 2026-12-30 -> EXPIRING_SOON!
+                installedAtEpochMs = 1_000L,
+                sourceEtag = null,
+                sourceLastModified = null,
+                sourceContentLength = null,
+                dbSha256 = null,
+                sizeBytes = 10_000L,
+                isActive = true,
+            )
+        )
+        val settingsFlow = MutableStateFlow(AppSettings())
+        val favoritesFlow = MutableStateFlow<List<FavoriteStop>>(emptyList())
+        val shortcutsFlow = MutableStateFlow(
+            listOf(
+                PinnedShortcut(1L, ShortcutType.HOME, "Domov", "cz_brno_jmk", "S_HOME", "Bystrc", 49.22, 16.52),
+            )
+        )
+        val historyFlow = MutableStateFlow<List<SearchHistoryEntry>>(emptyList())
+
+        var routeResult: RoutingResult = RoutingResult.NoRouteFound("none", RoutingSource.LOCAL_RAPTOR)
+        var liveVehicles: List<VehiclePosition> = emptyList()
+        var alerts: List<ServiceAlert> = emptyList()
+        var addressResult: GeocoderResult = GeocoderResult.Success(
+            listOf(GeocodedAddress("Náměstí Svobody 1, Brno", lat = 49.1951, lon = 16.6068, source = GeocoderSource.PHOTON))
+        )
+
+        override fun observeActiveRegion(): Flow<InstalledRegionInfo?> = activeRegionFlow
+        override fun observeSettings(): Flow<AppSettings> = settingsFlow
+        override fun observeFavorites(regionId: String): Flow<List<FavoriteStop>> = favoritesFlow
+        override fun observePinnedShortcuts(): Flow<List<PinnedShortcut>> = shortcutsFlow
+        override fun observeSearchHistory(regionId: String): Flow<List<SearchHistoryEntry>> = historyFlow
+        override fun getRegionBoundingBox(regionId: String): BoundingBox = BoundingBox(48.61, 15.54, 49.65, 17.65)
+        override fun getRegionTimezone(regionId: String): String = "Europe/Prague"
+
+        override suspend fun savePinnedShortcut(
+            type: ShortcutType,
+            label: String,
+            regionId: String,
+            stopId: String,
+            stopName: String,
+            lat: Double,
+            lon: Double,
+        ) {
+            shortcutsFlow.value = shortcutsFlow.value.filterNot { it.type == type } +
+                PinnedShortcut(2L, type, label, regionId, stopId, stopName, lat, lon)
+        }
+
+        override suspend fun recordSearchHistory(regionId: String, queryLabel: String, destStopId: String?, destStopName: String?) {
+            historyFlow.value = listOf(SearchHistoryEntry(1L, regionId, queryLabel, destStopId, destStopName, 1_000L))
+        }
+
+        override suspend fun searchStopsGrouped(regionId: String, query: String, limit: Int): List<StopGroup> {
+            val p = Stop("HL", "Hlavní nádraží", "hlavni nadrazi", 49.190, 16.612, locationType = 1)
+            val p1 = Stop("HL_1", "Hlavní nádraží", "hlavni nadrazi", 49.190, 16.612, parentStation = "HL", platformCode = "1")
+            val p2 = Stop("HL_2", "Hlavní nádraží", "hlavni nadrazi", 49.190, 16.613, parentStation = "HL", platformCode = "2")
+            return listOf(StopGroup(p, listOf(p1, p2)))
+        }
+
+        override suspend fun searchAddresses(query: String, bbox: BoundingBox?, limit: Int): GeocoderResult = addressResult
+
+        override suspend fun loadAllRoutes(regionId: String): List<Route> = listOf(
+            Route("R1", "99", "1", "Řečkovice - Bystrc", RouteType.TRAM),
+            Route("R12", "99", "12", "Technologický park - Komárov", RouteType.TRAM),
+        )
+
+        override suspend fun loadNearbyStops(
+            regionId: String,
+            lat: Double,
+            lon: Double,
+            radiusMeters: Double,
+            limit: Int,
+        ): List<NearbyStop> = listOf(
+            NearbyStop(Stop("S_CESKA", "Česká", "ceska", 49.1976, 16.6056), distanceMeters = 180.0),
+        )
+
+        override suspend fun loadDeparturesForStop(
+            regionId: String,
+            stopId: String,
+            serviceDate: LocalDate,
+            nowSec: Int,
+            limit: Int,
+        ): List<Departure> = listOf(
+            Departure("T1", "R1", "1", RouteType.TRAM, headsign = "Bystrc", stopId = stopId, scheduledDepartureSec = nowSec + 240, serviceDate = 20261230, effectiveTimeSec = nowSec + 240)
+        )
+
+        override suspend fun loadRealtimeVehicles(regionId: String, routeShortNames: Set<String>?) =
+            Result.success(liveVehicles)
+
+        override suspend fun loadServiceAlerts(regionId: String) = Result.success(alerts)
+        override suspend fun planRoute(query: RouteQuery): RoutingResult = routeResult
+    }
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `HomeSearchViewModel swaps places, applies time presets, computes nearby compass, and runs 1-tap Home shortcut`() = runTest {
+        val repo = FakeSearchRepository()
+        val locProvider = object : UserLocationProvider {
+            override suspend fun getLastKnownLocation(): LocationSnapshot = LocationSnapshot(49.1960, 16.6056)
+        }
+        val vm = HomeSearchViewModel(repo, locProvider, fixedClock, pragueZone)
+        advanceUntilIdle()
+
+        // Active region expiring in 2 days triggers EXPIRING_SOON banner
+        assertEquals(RegionDataStatus.EXPIRING_SOON, vm.uiState.value.expiryAssessment?.status)
+
+        // Nearby stop is due North ("S") at 180 m
+        assertEquals(1, vm.uiState.value.nearbyStops.size)
+        assertEquals(180, vm.uiState.value.nearbyStops[0].distanceMeters)
+        assertEquals("S", vm.uiState.value.nearbyStops[0].compassLabel)
+
+        // Time presets +15m, +30m, tomorrow morning
+        vm.applyQuickTimePlusMinutes(15)
+        assertEquals(10 * 3600 + 15 * 60, vm.uiState.value.timeSelection.timeSec)
+        vm.applyQuickTimePlusMinutes(30)
+        assertEquals(10 * 3600 + 45 * 60, vm.uiState.value.timeSelection.timeSec)
+        vm.applyTomorrowMorning()
+        assertEquals(LocalDate.of(2026, 12, 31), vm.uiState.value.timeSelection.serviceDate)
+        assertEquals(7 * 3600 + 30 * 60, vm.uiState.value.timeSelection.timeSec)
+
+        // Swap origin & destination
+        vm.openPlacePicker(PlacePickerTarget.ORIGIN)
+        vm.onPlaceSelected(RoutePlace.StopPlace("A", "Stop A", 49.19, 16.61))
+        vm.openPlacePicker(PlacePickerTarget.DESTINATION)
+        vm.onPlaceSelected(RoutePlace.StopPlace("B", "Stop B", 49.20, 16.62))
+        vm.swapOriginAndDestination()
+        assertEquals("Stop B", vm.uiState.value.origin?.displayLabel())
+        assertEquals("Stop A", vm.uiState.value.destination?.displayLabel())
+
+        // 1-tap Home shortcut immediately produces RouteQuery from GPS (label = null for localized UI) -> Bystrc
+        val homeQuery = vm.triggerPinnedShortcut(ShortcutType.HOME)
+        advanceUntilIdle()
+        assertNotNull(homeQuery)
+        assertEquals("Bystrc", homeQuery!!.destination.displayLabel())
+        val originCoord = homeQuery.origin as RoutePlace.CoordinatePlace
+        assertEquals(null, originCoord.label)
+        assertEquals("Moje poloha", originCoord.displayLabel("Moje poloha"))
+
+        // Mode chip toggle: deselecting BUS from all-modes keeps TRAM/TROLLEYBUS/RAIL, re-selecting restores emptySet()
+        vm.toggleRouteType(RouteType.BUS)
+        assertEquals(setOf(RouteType.TRAM, RouteType.TROLLEYBUS, RouteType.RAIL), vm.uiState.value.preferences.allowedRouteTypes)
+        vm.toggleRouteType(RouteType.BUS)
+        assertEquals(emptySet<RouteType>(), vm.uiState.value.preferences.allowedRouteTypes)
+    }
+
+    @Test
+    fun `PlaceSearchViewModel combines grouped stops, OSM addresses, and matching lines`() = runTest {
+        val repo = FakeSearchRepository()
+        val vm = PlaceSearchViewModel(repo, debounceMs = 0L)
+
+        vm.onQueryChanged("cz_brno_jmk", "12")
+        advanceUntilIdle()
+        assertEquals(listOf("12"), vm.uiState.value.matchingRoutes.map { it.shortName })
+
+        vm.onQueryChanged("cz_brno_jmk", "hlavni")
+        advanceUntilIdle()
+        assertEquals(1, vm.uiState.value.stopGroups.size)
+        assertEquals(2, vm.uiState.value.stopGroups[0].platforms.size)
+        assertEquals(1, vm.uiState.value.addresses.size)
+
+        vm.toggleStopGroupExpanded("HL")
+        assertTrue("HL" in vm.uiState.value.expandedStopGroupKeys)
+    }
+
+    @Test
+    fun `ConnectionResultsViewModel overlays live delays and detects at-risk missed transfer`() = runTest {
+        val repo = FakeSearchRepository()
+        val leg1 = ItineraryLeg.TransitLeg(
+            tripId = "T1",
+            routeId = "R1",
+            routeShortName = "1",
+            routeType = RouteType.TRAM,
+            headsign = "Česká",
+            fromStopId = "S1",
+            fromStopName = "Hlavní nádraží",
+            toStopId = "S2",
+            toStopName = "Česká",
+            startTimeSec = 36_000,
+            endTimeSec = 36_300, // 10:05
+        )
+        val transfer = ItineraryLeg.TransferLeg(
+            fromStopId = "S2",
+            toStopId = "S2",
+            distanceMeters = 50,
+            startTimeSec = 36_300,
+            endTimeSec = 36_360, // 1 min walk
+            waitDurationSec = 180,
+        )
+        val leg2 = ItineraryLeg.TransitLeg(
+            tripId = "T2",
+            routeId = "R67",
+            routeShortName = "67",
+            routeType = RouteType.BUS,
+            headsign = "Avion",
+            fromStopId = "S2",
+            fromStopName = "Česká",
+            toStopId = "S3",
+            toStopName = "Avion",
+            startTimeSec = 36_540, // 10:09
+            endTimeSec = 37_200,
+        )
+        val baseItinerary = Itinerary(
+            legs = listOf(leg1, transfer, leg2),
+            departureTimeSec = 36_000,
+            arrivalTimeSec = 37_200,
+            totalWalkMeters = 50,
+            transferCount = 1,
+            source = RoutingSource.LOCAL_RAPTOR,
+        )
+
+        repo.routeResult = RoutingResult.Success(listOf(baseItinerary), RoutingSource.LOCAL_RAPTOR, 12L)
+        // T1 is delayed by +5 min (300s) -> arrives at 10:10, missing T2 at 10:09!
+        repo.liveVehicles = listOf(
+            VehiclePosition(
+                vehicleId = "V1",
+                regionId = "cz_brno_jmk",
+                routeShortName = "1",
+                tripId = "T1",
+                lat = 49.19,
+                lon = 16.61,
+                delaySeconds = 300,
+                source = VehiclePositionSource.LIVE_GPS,
+                timestampEpochMs = 1_000L,
+            )
+        )
+        repo.alerts = listOf(
+            ServiceAlert("A1", "cz_brno_jmk", "Výluka 1", "Odklon", affectedRouteShortNames = listOf("1")),
+            ServiceAlert("A2", "cz_brno_jmk", "Nesouvisející", "Info", affectedRouteShortNames = listOf("84")),
+        )
+
+        val vm = ConnectionResultsViewModel(repo)
+        val query = RouteQuery(
+            regionId = "cz_brno_jmk",
+            origin = RoutePlace.StopPlace("S1", "Hlavní nádraží", 49.19, 16.61),
+            destination = RoutePlace.StopPlace("S3", "Avion", 49.15, 16.63),
+            serviceDate = LocalDate.of(2026, 12, 30),
+            departureTimeSec = 36_000,
+        )
+        vm.search(query)
+        advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertEquals(1, state.itineraries.size)
+        val overlaid = state.itineraries.first()
+        assertTrue("Delayed leg 1 must flag hasAtRiskTransfer", overlaid.hasAtRiskTransfer)
+        assertEquals(TransferRisk.MISSED, overlaid.transitLegs[1].transferRisk)
+        assertEquals(listOf("A1"), state.relevantAlerts.map { it.id })
+    }
+}

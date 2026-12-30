@@ -1,0 +1,260 @@
+package dev.spoj.transit.feature.regions
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dev.spoj.transit.core.model.RegionDataStatus
+import dev.spoj.transit.core.model.RegionManifestEntry
+import dev.spoj.transit.core.ui.locale.AppLanguage
+import dev.spoj.transit.core.ui.theme.SpojThemeMode
+import dev.spoj.transit.data.gtfs.RegionExpiryHelper
+import dev.spoj.transit.data.gtfs.RegionRegistry
+import dev.spoj.transit.data.gtfs.RegionUpdateOutcome
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+
+class RegionsViewModel(
+    private val regionRegistry: RegionRegistry,
+    private val repository: RegionsRepository,
+    private val connectivityChecker: RegionConnectivityChecker,
+    private val todayProvider: () -> LocalDate = { LocalDate.now() },
+) : ViewModel() {
+
+    private data class LocalTransientState(
+        val selectedTab: RegionsTab = RegionsTab.REGIONS,
+        val isCheckingUpdates: Boolean = false,
+        val lastCheckMessage: String? = null,
+        val manifestEntries: Map<String, RegionManifestEntry> = emptyMap(),
+        val pendingCellularDownload: PendingCellularDownload? = null,
+        val pendingDeleteRegion: PendingDeleteRegion? = null,
+    )
+
+    private val localState = MutableStateFlow(LocalTransientState())
+
+    val uiState: StateFlow<RegionsUiState> = combine(
+        repository.observeInstalledRegions(),
+        repository.observeSettings(),
+        repository.observeProgress(),
+        localState,
+    ) { installedList, settings, progressMap, local ->
+        val installedById = installedList.associateBy { it.regionId }
+        val today = todayProvider()
+
+        val cards = regionRegistry.allRegions().map { provider ->
+            val def = provider.definition
+            val installed = installedById[def.id]
+            val manifestEntry = local.manifestEntries[def.gtfsSource.prebuiltRegionKey]
+            val progress = progressMap[def.id]
+            val expiry = RegionExpiryHelper.assess(
+                installed = installed,
+                today = today,
+                warningDays = settings.expiryWarningDays,
+            )
+
+            val effectiveStatus = when {
+                progress?.status == RegionDataStatus.DOWNLOADING -> RegionDataStatus.DOWNLOADING
+                progress?.status == RegionDataStatus.IMPORTING -> RegionDataStatus.IMPORTING
+                progress?.status == RegionDataStatus.ERROR && installed == null -> RegionDataStatus.ERROR
+                else -> expiry.status
+            }
+
+            val hasRemoteUpdate = manifestEntry != null &&
+                installed != null &&
+                installed.dbSha256 != null &&
+                !installed.dbSha256.equals(manifestEntry.dbSha256, ignoreCase = true)
+
+            val isActive = when {
+                settings.activeRegionId != null -> settings.activeRegionId == def.id
+                else -> installed?.isActive == true
+            }
+
+            RegionCardUiModel(
+                definition = def,
+                installedInfo = installed,
+                manifestEntry = manifestEntry,
+                status = effectiveStatus,
+                expiryAssessment = expiry,
+                progress = progress,
+                hasRemoteUpdate = hasRemoteUpdate,
+                isActive = isActive,
+            )
+        }
+
+        RegionsUiState(
+            enabledRegions = cards.filter { it.definition.enabled },
+            upcomingRegions = cards.filterNot { it.definition.enabled },
+            settings = settings,
+            selectedTab = local.selectedTab,
+            isCheckingUpdates = local.isCheckingUpdates,
+            lastCheckMessage = local.lastCheckMessage,
+            pendingCellularDownload = local.pendingCellularDownload,
+            pendingDeleteRegion = local.pendingDeleteRegion,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = RegionsUiState(),
+    )
+
+    fun selectTab(tab: RegionsTab) {
+        localState.update { it.copy(selectedTab = tab) }
+    }
+
+    fun checkForUpdatesNow() {
+        viewModelScope.launch {
+            localState.update { it.copy(isCheckingUpdates = true, lastCheckMessage = null) }
+            val result = repository.fetchManifest()
+            result.fold(
+                onSuccess = { manifest ->
+                    localState.update {
+                        it.copy(
+                            isCheckingUpdates = false,
+                            manifestEntries = manifest.regions,
+                            lastCheckMessage = "OK (${manifest.regions.size})",
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    localState.update {
+                        it.copy(
+                            isCheckingUpdates = false,
+                            lastCheckMessage = err.message ?: "Offline",
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun requestDownloadOrUpdate(regionId: String, force: Boolean = false, languageTag: String = "sk") {
+        val provider = regionRegistry.getById(regionId) ?: return
+        val manifestEntry = localState.value.manifestEntries[provider.definition.gtfsSource.prebuiltRegionKey]
+        val estimatedBytes = manifestEntry?.compressedSizeBytes ?: 0L
+
+        if (connectivityChecker.isMeteredConnection()) {
+            localState.update {
+                it.copy(
+                    pendingCellularDownload = PendingCellularDownload(
+                        regionId = regionId,
+                        regionName = provider.definition.name.forLocale(languageTag),
+                        estimatedBytes = estimatedBytes,
+                        force = force,
+                    )
+                )
+            }
+            return
+        }
+
+        launchDownload(regionId, force)
+    }
+
+    fun confirmCellularDownload() {
+        val pending = localState.value.pendingCellularDownload ?: return
+        localState.update { it.copy(pendingCellularDownload = null) }
+        launchDownload(pending.regionId, pending.force)
+    }
+
+    fun dismissCellularDownload() {
+        localState.update { it.copy(pendingCellularDownload = null) }
+    }
+
+    fun setActiveRegion(regionId: String) {
+        viewModelScope.launch {
+            repository.setActiveRegion(regionId)
+        }
+    }
+
+    fun requestDeleteRegion(regionId: String, languageTag: String = "sk") {
+        val provider = regionRegistry.getById(regionId) ?: return
+        localState.update {
+            it.copy(
+                pendingDeleteRegion = PendingDeleteRegion(
+                    regionId = regionId,
+                    regionName = provider.definition.name.forLocale(languageTag),
+                )
+            )
+        }
+    }
+
+    fun confirmDeleteRegion() {
+        val pending = localState.value.pendingDeleteRegion ?: return
+        localState.update { it.copy(pendingDeleteRegion = null) }
+        viewModelScope.launch {
+            repository.deleteRegion(pending.regionId)
+        }
+    }
+
+    fun dismissDeleteRegion() {
+        localState.update { it.copy(pendingDeleteRegion = null) }
+    }
+
+    // --- Settings Actions ---
+
+    fun updateThemeMode(mode: SpojThemeMode) {
+        viewModelScope.launch {
+            repository.updateSettings { it.copy(themeMode = mode.name) }
+        }
+    }
+
+    fun updateDynamicColor(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updateSettings { it.copy(dynamicColor = enabled) }
+        }
+    }
+
+    fun updateAppLanguage(language: AppLanguage) {
+        viewModelScope.launch {
+            repository.updateSettings { it.copy(appLanguage = language.name) }
+        }
+    }
+
+    fun updateAutoUpdateEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updateSettings { it.copy(autoUpdateEnabled = enabled) }
+        }
+    }
+
+    fun updateWifiOnlyUpdates(wifiOnly: Boolean) {
+        viewModelScope.launch {
+            repository.updateSettings { it.copy(wifiOnlyUpdates = wifiOnly) }
+        }
+    }
+
+    fun updateWheelchairOnly(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updateSettings { it.copy(wheelchairAccessibleOnly = enabled) }
+        }
+    }
+
+    fun updateMaxTransfers(maxTransfers: Int) {
+        viewModelScope.launch {
+            repository.updateSettings { it.copy(maxTransfers = maxTransfers.coerceIn(0, 5)) }
+        }
+    }
+
+    fun updateMinTransferTimeSec(seconds: Int) {
+        viewModelScope.launch {
+            repository.updateSettings { it.copy(minTransferTimeSec = seconds.coerceIn(60, 600)) }
+        }
+    }
+
+    fun updateWalkingSpeedMps(speedMps: Double) {
+        viewModelScope.launch {
+            repository.updateSettings { it.copy(walkingSpeedMps = speedMps.coerceIn(0.8, 2.0)) }
+        }
+    }
+
+    private fun launchDownload(regionId: String, force: Boolean) {
+        viewModelScope.launch {
+            val outcome = repository.installOrUpdate(regionId, force)
+            if (outcome is RegionUpdateOutcome.Failed) {
+                localState.update { it.copy(lastCheckMessage = outcome.message) }
+            }
+        }
+    }
+}

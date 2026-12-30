@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_name">Spoj – Nejbližší odjezdy</string>
+    <string name="widget_description">Zobrazuje 4 nejbližší odjezdy z oblíbené zastávky včetně aktuálního zpoždění.</string>
+    <string name="widget_config_title">Nastavení widgetu</string>
+    <string name="widget_select_stop">Vyberte oblíbenou zastávku</string>
+    <string name="widget_select_stop_hint">Klepněte pro výběr zastávky</string>
+    <string name="widget_download_region">Stáhněte datový balíček regionu</string>
+    <string name="widget_download_region_hint">Otevřete aplikaci Spoj a stáhněte region</string>
+    <string name="widget_no_departures">Žádné nejbližší odjezdy</string>
+    <string name="widget_refresh">Obnovit odjezdy</string>
+    <string name="widget_updated_at">Aktual. %1$s</string>
+    <string name="widget_platform_prefix">Nást. %1$s</string>
+    <string name="widget_config_region_section">Region</string>
+    <string name="widget_config_search_placeholder">Hledat zastávku…</string>
+    <string name="widget_config_favorites_section">Oblíbené zastávky</string>
+    <string name="widget_config_search_results_section">Výsledky vyhledávání</string>
+    <string name="widget_config_no_favorites">Zatím nemáte oblíbené zastávky v tomto regionu. Použijte vyhledávání výše.</string>
+    <string name="widget_config_open_app">Otevřít Spoj</string>
+    <string name="widget_config_close">Zavřít</string>
+    <string name="widget_config_platforms_count">%1$d nástupišť</string>
+</resources>

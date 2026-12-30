@@ -1,0 +1,208 @@
+package dev.spoj.transit.feature.regions
+
+import dev.spoj.transit.core.database.meta.AppSettings
+import dev.spoj.transit.core.model.InstalledRegionInfo
+import dev.spoj.transit.core.model.RegionDataStatus
+import dev.spoj.transit.core.model.RegionManifest
+import dev.spoj.transit.core.model.RegionManifestEntry
+import dev.spoj.transit.core.ui.locale.AppLanguage
+import dev.spoj.transit.core.ui.theme.SpojThemeMode
+import dev.spoj.transit.data.gtfs.RegionRegistry
+import dev.spoj.transit.data.gtfs.RegionUpdateOutcome
+import dev.spoj.transit.data.gtfs.RegionUpdateProgress
+import dev.spoj.transit.data.gtfs.UpdateSourceMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.time.LocalDate
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class RegionsViewModelTest {
+
+    private val testDispatcher = StandardTestDispatcher()
+
+    private class FakeRegionsRepository : RegionsRepository {
+        val installedFlow = MutableStateFlow<List<InstalledRegionInfo>>(emptyList())
+        val settingsFlow = MutableStateFlow(AppSettings())
+        val progressFlow = MutableStateFlow<Map<String, RegionUpdateProgress>>(emptyMap())
+
+        var manifestResult: Result<RegionManifest> = Result.success(
+            RegionManifest(
+                schemaVersion = 1,
+                generatedAt = "2026-12-30T02:00:00Z",
+                regions = mapOf(
+                    RegionRegistry.REGION_BRNO_JMK to RegionManifestEntry(
+                        id = RegionRegistry.REGION_BRNO_JMK,
+                        country = "CZ",
+                        version = "20261230",
+                        dbUrl = "https://example.com/region_cz_brno_jmk.db.gz",
+                        dbSha256 = "new_sha_brno",
+                        compressedSizeBytes = 22_300_000L,
+                        uncompressedSizeBytes = 76_400_000L,
+                        validFrom = 20261223,
+                        validTo = 20270501,
+                    )
+                ),
+            )
+        )
+
+        val installedCalls = mutableListOf<Pair<String, Boolean>>()
+        val deletedCalls = mutableListOf<String>()
+
+        override fun observeInstalledRegions(): Flow<List<InstalledRegionInfo>> = installedFlow
+        override fun observeSettings(): Flow<AppSettings> = settingsFlow
+        override fun observeProgress(): StateFlow<Map<String, RegionUpdateProgress>> = progressFlow
+        override suspend fun fetchManifest(): Result<RegionManifest> = manifestResult
+
+        override suspend fun installOrUpdate(regionId: String, force: Boolean): RegionUpdateOutcome {
+            installedCalls.add(regionId to force)
+            val info = InstalledRegionInfo(
+                regionId = regionId,
+                version = "20261230",
+                dbPath = "/tmp/region_$regionId.db",
+                schemaVersion = 1,
+                validFrom = 20261223,
+                validTo = 20270501,
+                installedAtEpochMs = 1_700_000_000_000L,
+                sourceEtag = null,
+                sourceLastModified = null,
+                sourceContentLength = 22_300_000L,
+                dbSha256 = "new_sha_brno",
+                sizeBytes = 76_400_000L,
+                isActive = true,
+            )
+            installedFlow.value = installedFlow.value.filterNot { it.regionId == regionId } + info
+            return RegionUpdateOutcome.Updated(regionId, info, UpdateSourceMode.PREBUILT_DB_GZ)
+        }
+
+        override suspend fun setActiveRegion(regionId: String) {
+            settingsFlow.value = settingsFlow.value.copy(activeRegionId = regionId)
+        }
+
+        override suspend fun deleteRegion(regionId: String) {
+            deletedCalls.add(regionId)
+            installedFlow.value = installedFlow.value.filterNot { it.regionId == regionId }
+        }
+
+        override suspend fun updateSettings(transform: (AppSettings) -> AppSettings) {
+            settingsFlow.value = transform(settingsFlow.value)
+        }
+    }
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `cellular download shows exact size dialog and installs only after confirmation`() = runTest {
+        val repo = FakeRegionsRepository()
+        var isMetered = true
+        val vm = RegionsViewModel(
+            regionRegistry = RegionRegistry(),
+            repository = repo,
+            connectivityChecker = object : RegionConnectivityChecker {
+                override fun isMeteredConnection(): Boolean = isMetered
+            },
+            todayProvider = { LocalDate.of(2026, 12, 30) },
+        )
+
+        val collectJob = launch { vm.uiState.collect() }
+        advanceUntilIdle()
+
+        assertEquals(2, vm.uiState.value.enabledRegions.size)
+        assertTrue(vm.uiState.value.upcomingRegions.isNotEmpty())
+
+        // Fetch manifest first so exact compressed size is known
+        vm.checkForUpdatesNow()
+        advanceUntilIdle()
+
+        // Request download over metered cellular -> must pause for confirmation
+        vm.requestDownloadOrUpdate(RegionRegistry.REGION_BRNO_JMK, force = true, languageTag = "sk")
+        advanceUntilIdle()
+
+        val pending = vm.uiState.value.pendingCellularDownload
+        assertNotNull(pending)
+        assertEquals(22_300_000L, pending!!.estimatedBytes)
+        assertTrue(repo.installedCalls.isEmpty())
+
+        // User confirms cellular download
+        vm.confirmCellularDownload()
+        advanceUntilIdle()
+
+        assertNull(vm.uiState.value.pendingCellularDownload)
+        assertEquals(listOf(RegionRegistry.REGION_BRNO_JMK to true), repo.installedCalls)
+        val brnoCard = vm.uiState.value.enabledRegions.first { it.definition.id == RegionRegistry.REGION_BRNO_JMK }
+        assertTrue(brnoCard.isInstalled)
+        assertEquals(RegionDataStatus.READY, brnoCard.status)
+
+        // Delete flow requires confirmation
+        vm.requestDeleteRegion(RegionRegistry.REGION_BRNO_JMK)
+        advanceUntilIdle()
+        assertNotNull(vm.uiState.value.pendingDeleteRegion)
+        vm.confirmDeleteRegion()
+        advanceUntilIdle()
+        assertEquals(listOf(RegionRegistry.REGION_BRNO_JMK), repo.deletedCalls)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun `settings updates persist theme, language, wifi-only, and routing preferences`() = runTest {
+        val repo = FakeRegionsRepository()
+        val vm = RegionsViewModel(
+            regionRegistry = RegionRegistry(),
+            repository = repo,
+            connectivityChecker = object : RegionConnectivityChecker {
+                override fun isMeteredConnection(): Boolean = false
+            },
+        )
+
+        val collectJob = launch { vm.uiState.collect() }
+        advanceUntilIdle()
+
+        vm.updateThemeMode(SpojThemeMode.AMOLED)
+        vm.updateDynamicColor(false)
+        vm.updateAppLanguage(AppLanguage.CS)
+        vm.updateWifiOnlyUpdates(false)
+        vm.updateWheelchairOnly(true)
+        vm.updateMaxTransfers(1)
+        vm.updateMinTransferTimeSec(300)
+        vm.updateWalkingSpeedMps(1.65)
+        advanceUntilIdle()
+
+        val s = vm.uiState.value.settings
+        assertEquals("AMOLED", s.themeMode)
+        assertFalse(s.dynamicColor)
+        assertEquals("CS", s.appLanguage)
+        assertFalse(s.wifiOnlyUpdates)
+        assertTrue(s.wheelchairAccessibleOnly)
+        assertEquals(1, s.maxTransfers)
+        assertEquals(300, s.minTransferTimeSec)
+        assertEquals(1.65, s.walkingSpeedMps, 1e-6)
+
+        collectJob.cancel()
+    }
+}

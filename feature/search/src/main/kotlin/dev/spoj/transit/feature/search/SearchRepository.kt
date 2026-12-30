@@ -1,0 +1,257 @@
+package dev.spoj.transit.feature.search
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.LocationManager
+import androidx.core.content.ContextCompat
+import dev.spoj.transit.core.database.meta.AppSettings
+import dev.spoj.transit.core.database.meta.FavoriteStopDao
+import dev.spoj.transit.core.database.meta.InstalledRegionDao
+import dev.spoj.transit.core.database.meta.PinnedShortcutDao
+import dev.spoj.transit.core.database.meta.PinnedShortcutEntity
+import dev.spoj.transit.core.database.meta.SearchHistoryDao
+import dev.spoj.transit.core.database.meta.SearchHistoryEntity
+import dev.spoj.transit.core.database.meta.UserPreferencesDao
+import dev.spoj.transit.core.database.region.RegionDatabaseManager
+import dev.spoj.transit.core.database.region.StopGroup
+import dev.spoj.transit.core.model.BoundingBox
+import dev.spoj.transit.core.model.Departure
+import dev.spoj.transit.core.model.FavoriteStop
+import dev.spoj.transit.core.model.GtfsDate
+import dev.spoj.transit.core.model.InstalledRegionInfo
+import dev.spoj.transit.core.model.NearbyStop
+import dev.spoj.transit.core.model.PinnedShortcut
+import dev.spoj.transit.core.model.Route
+import dev.spoj.transit.core.model.SearchHistoryEntry
+import dev.spoj.transit.core.model.ServiceAlert
+import dev.spoj.transit.core.model.ShortcutType
+import dev.spoj.transit.core.model.VehiclePosition
+import dev.spoj.transit.core.network.AddressGeocoder
+import dev.spoj.transit.core.network.GeocoderResult
+import dev.spoj.transit.core.routing.RouteQuery
+import dev.spoj.transit.core.routing.RoutingEngine
+import dev.spoj.transit.core.routing.RoutingResult
+import dev.spoj.transit.data.gtfs.RegionRegistry
+import dev.spoj.transit.data.realtime.RealtimeRegistry
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import java.time.LocalDate
+
+data class LocationSnapshot(
+    val lat: Double,
+    val lon: Double,
+)
+
+interface UserLocationProvider {
+    suspend fun getLastKnownLocation(): LocationSnapshot?
+}
+
+class AndroidLastLocationProvider(
+    private val context: Context,
+) : UserLocationProvider {
+    @SuppressLint("MissingPermission")
+    override suspend fun getLastKnownLocation(): LocationSnapshot? {
+        val fine = ContextCompat.checkSelfPermission(
+            context,
+            android.Manifest.permission.ACCESS_FINE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+        val coarse = ContextCompat.checkSelfPermission(
+            context,
+            android.Manifest.permission.ACCESS_COARSE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!fine && !coarse) return null
+
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+        val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+        val best = providers
+            .mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
+            .maxByOrNull { it.time }
+            ?: return null
+
+        return LocationSnapshot(best.latitude, best.longitude)
+    }
+}
+
+interface SearchRepository {
+    fun observeActiveRegion(): Flow<InstalledRegionInfo?>
+    fun observeSettings(): Flow<AppSettings>
+    fun observeFavorites(regionId: String): Flow<List<FavoriteStop>>
+    fun observePinnedShortcuts(): Flow<List<PinnedShortcut>>
+    fun observeSearchHistory(regionId: String): Flow<List<SearchHistoryEntry>>
+
+    fun getRegionBoundingBox(regionId: String): BoundingBox?
+    fun getRegionTimezone(regionId: String): String
+
+    suspend fun savePinnedShortcut(
+        type: ShortcutType,
+        label: String,
+        regionId: String,
+        stopId: String,
+        stopName: String,
+        lat: Double,
+        lon: Double,
+    )
+
+    suspend fun recordSearchHistory(
+        regionId: String,
+        queryLabel: String,
+        destStopId: String?,
+        destStopName: String?,
+    )
+
+    suspend fun searchStopsGrouped(regionId: String, query: String, limit: Int = 20): List<StopGroup>
+    suspend fun searchAddresses(query: String, bbox: BoundingBox?, limit: Int = 6): GeocoderResult
+    suspend fun loadAllRoutes(regionId: String): List<Route>
+    suspend fun loadNearbyStops(regionId: String, lat: Double, lon: Double, radiusMeters: Double = 800.0, limit: Int = 8): List<NearbyStop>
+    suspend fun loadDeparturesForStop(regionId: String, stopId: String, serviceDate: LocalDate, nowSec: Int, limit: Int = 3): List<Departure>
+    suspend fun loadRealtimeVehicles(regionId: String, routeShortNames: Set<String>? = null): Result<List<VehiclePosition>>
+    suspend fun loadServiceAlerts(regionId: String): Result<List<ServiceAlert>>
+    suspend fun planRoute(query: RouteQuery): RoutingResult
+}
+
+class DefaultSearchRepository(
+    private val regionRegistry: RegionRegistry,
+    private val regionDatabaseManager: RegionDatabaseManager,
+    private val installedRegionDao: InstalledRegionDao,
+    private val favoriteStopDao: FavoriteStopDao,
+    private val pinnedShortcutDao: PinnedShortcutDao,
+    private val searchHistoryDao: SearchHistoryDao,
+    private val userPreferencesDao: UserPreferencesDao,
+    private val addressGeocoder: AddressGeocoder,
+    private val realtimeRegistry: RealtimeRegistry,
+    private val routingEngine: RoutingEngine,
+) : SearchRepository {
+
+    override fun observeActiveRegion(): Flow<InstalledRegionInfo?> = combine(
+        userPreferencesDao.observe(),
+        installedRegionDao.observeAll(),
+    ) { prefs, installed ->
+        val preferred = prefs?.activeRegionId
+        val entity = when {
+            preferred != null -> installed.firstOrNull { it.regionId == preferred }
+            else -> installed.firstOrNull { it.isActive } ?: installed.firstOrNull()
+        }
+        entity?.toModel()
+    }
+
+    override fun observeSettings(): Flow<AppSettings> =
+        userPreferencesDao.observe().map { it?.toAppSettings() ?: AppSettings() }
+
+    override fun observeFavorites(regionId: String): Flow<List<FavoriteStop>> =
+        favoriteStopDao.observeByRegion(regionId).map { list -> list.map { it.toModel() } }
+
+    override fun observePinnedShortcuts(): Flow<List<PinnedShortcut>> =
+        pinnedShortcutDao.observeAll().map { list -> list.map { it.toModel() } }
+
+    override fun observeSearchHistory(regionId: String): Flow<List<SearchHistoryEntry>> =
+        searchHistoryDao.observeRecent(regionId, limit = 15).map { list -> list.map { it.toModel() } }
+
+    override fun getRegionBoundingBox(regionId: String): BoundingBox? =
+        regionRegistry.getById(regionId)?.definition?.bbox
+
+    override fun getRegionTimezone(regionId: String): String =
+        regionRegistry.getById(regionId)?.definition?.timezone ?: "Europe/Prague"
+
+    override suspend fun savePinnedShortcut(
+        type: ShortcutType,
+        label: String,
+        regionId: String,
+        stopId: String,
+        stopName: String,
+        lat: Double,
+        lon: Double,
+    ) {
+        val existing = pinnedShortcutDao.getByType(type.name)
+        pinnedShortcutDao.upsert(
+            PinnedShortcutEntity(
+                id = existing?.id ?: 0L,
+                shortcutType = type.name,
+                label = label,
+                regionId = regionId,
+                stopId = stopId,
+                stopName = stopName,
+                lat = lat,
+                lon = lon,
+            )
+        )
+    }
+
+    override suspend fun recordSearchHistory(
+        regionId: String,
+        queryLabel: String,
+        destStopId: String?,
+        destStopName: String?,
+    ) {
+        searchHistoryDao.insert(
+            SearchHistoryEntity(
+                regionId = regionId,
+                query = queryLabel,
+                stopId = destStopId,
+                stopName = destStopName,
+                searchedAtEpochMs = System.currentTimeMillis(),
+            )
+        )
+        searchHistoryDao.trimTo(keepCount = 50)
+    }
+
+    override suspend fun searchStopsGrouped(regionId: String, query: String, limit: Int): List<StopGroup> =
+        regionDatabaseManager.withRegionDao(regionId) { dao ->
+            dao.searchStopsGrouped(query, limit)
+        }.orEmpty()
+
+    override suspend fun searchAddresses(query: String, bbox: BoundingBox?, limit: Int): GeocoderResult =
+        addressGeocoder.search(query, bbox, limit)
+
+    override suspend fun loadAllRoutes(regionId: String): List<Route> =
+        regionDatabaseManager.withRegionDao(regionId) { dao ->
+            dao.getAllRoutes()
+        }.orEmpty()
+
+    override suspend fun loadNearbyStops(
+        regionId: String,
+        lat: Double,
+        lon: Double,
+        radiusMeters: Double,
+        limit: Int,
+    ): List<NearbyStop> = regionDatabaseManager.withRegionDao(regionId) { dao ->
+        dao.getNearbyStops(lat, lon, radiusMeters, limit)
+    }.orEmpty()
+
+    override suspend fun loadDeparturesForStop(
+        regionId: String,
+        stopId: String,
+        serviceDate: LocalDate,
+        nowSec: Int,
+        limit: Int,
+    ): List<Departure> = regionDatabaseManager.withRegionDao(regionId) { dao ->
+        val stop = dao.getStopById(stopId)
+        val stopIds = if (stop != null && stop.locationType == 1) {
+            val kids = dao.getChildStops(stop.stopId).map { it.stopId }
+            if (kids.isNotEmpty()) kids else listOf(stopId)
+        } else {
+            listOf(stopId)
+        }
+        dao.getDeparturesForStopGroup(
+            stopIds = stopIds,
+            dateYyyymmdd = GtfsDate.toInt(serviceDate),
+            prevDateYyyymmdd = GtfsDate.toInt(serviceDate.minusDays(1)),
+            nowSec = nowSec,
+            windowSec = 10_800,
+            limit = limit,
+        )
+    }.orEmpty()
+
+    override suspend fun loadRealtimeVehicles(
+        regionId: String,
+        routeShortNames: Set<String>?,
+    ): Result<List<VehiclePosition>> =
+        realtimeRegistry.getVehicles(regionId, routeShortNames = routeShortNames, allowEstimatedFallback = true)
+
+    override suspend fun loadServiceAlerts(regionId: String): Result<List<ServiceAlert>> =
+        realtimeRegistry.getAlerts(regionId)
+
+    override suspend fun planRoute(query: RouteQuery): RoutingResult =
+        routingEngine.planRoute(query)
+}

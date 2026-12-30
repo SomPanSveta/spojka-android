@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Home Search Panel -->
+    <string name="search_origin_placeholder">Odkud</string>
+    <string name="search_destination_placeholder">Kam</string>
+    <string name="search_swap_cd">Prohodit odkud a kam</string>
+    <string name="search_my_location">Moje poloha</string>
+    <string name="search_find_button">Hledat spojení</string>
+    <string name="search_time_now">Teď</string>
+    <string name="search_time_depart">Odjezd v</string>
+    <string name="search_time_arrive">Příjezd do</string>
+    <string name="search_chip_plus_15">+15 min</string>
+    <string name="search_chip_plus_30">+30 min</string>
+    <string name="search_chip_tomorrow_morning">Zítra ráno</string>
+    <string name="search_parameters_title">Parametry hledání</string>
+    <string name="search_param_direct_only">Jen přímé spoje</string>
+    <string name="search_param_wheelchair">Jen bezbariérové spoje</string>
+    <string name="search_param_max_transfers">Max. přestupů: %1$d</string>
+    <string name="search_param_min_transfer">Min. čas na přestup: %1$d min</string>
+    <string name="search_param_modes">Dopravní prostředky</string>
+    <string name="search_param_walk_speed">Rychlost chůze</string>
+    <string name="search_walk_slow">Pomalá</string>
+    <string name="search_walk_normal">Běžná</string>
+    <string name="search_walk_fast">Rychlá</string>
+
+    <!-- Pinned Shortcuts & Home Sections -->
+    <string name="shortcut_home">Domov</string>
+    <string name="shortcut_work">Práce</string>
+    <string name="shortcut_set_hint">Nastavit zastávku</string>
+    <string name="shortcut_edit_cd">Upravit zkratku</string>
+    <string name="home_favorites_title">Oblíbené zastávky</string>
+    <string name="home_nearby_title">Blízké zastávky</string>
+    <string name="home_nearby_no_gps">Povolte polohu pro zobrazení nejbližších zastávek.</string>
+    <string name="home_history_title">Nedávná hledání</string>
+    <string name="home_expiry_banner_soon">Jízdní řád regionu vyprší za %1$d dny.</string>
+    <string name="home_expiry_banner_expired">Jízdní řád regionu vypršel — doporučujeme aktualizaci.</string>
+    <string name="home_open_regions">Správce regionů</string>
+    <string name="home_no_region_title">Vyberte si region</string>
+    <string name="home_no_region_body">Stáhněte si offline jízdní řády pro Brno nebo Trenčín.</string>
+
+    <!-- Fuzzy Place Search Picker -->
+    <string name="picker_title_origin">Vybrat začátek cesty</string>
+    <string name="picker_title_destination">Vybrat cíl cesty</string>
+    <string name="picker_title_shortcut">Přiřadit zkratku %1$s</string>
+    <string name="picker_search_hint">Zastávka, adresa nebo číslo linky…</string>
+    <string name="picker_section_stops">Zastávky</string>
+    <string name="picker_section_addresses">Adresy (OSM)</string>
+    <string name="picker_section_lines">Linky</string>
+    <string name="picker_platforms_expand">Nástupiště (%1$d)</string>
+    <string name="picker_platform_item">Nástupiště %1$s</string>
+    <string name="picker_addresses_offline">Vyhledávání adres vyžaduje připojení.</string>
+    <string name="picker_empty">Zadejte alespoň 2 znaky nebo vyberte Moji polohu.</string>
+
+    <!-- Connection Results -->
+    <string name="results_title">Nalezená spojení</string>
+    <string name="results_empty_title">Spojení nenalezeno</string>
+    <string name="results_empty_body">Zkuste změnit čas odjezdu nebo povolit více přestupů.</string>
+    <string name="results_duration_min">%1$d min</string>
+    <string name="results_direct">Přímý spoj</string>
+    <string name="results_transfers_one">1 přestup</string>
+    <string name="results_transfers_many">%1$d přestupy</string>
+    <string name="results_zones">Zóny %1$s</string>
+    <string name="results_risk_tight">Těsný přestup</string>
+    <string name="results_risk_missed">Ohrožený / zmeškaný přestup</string>
+    <string name="results_canceled">Zrušený spoj</string>
+
+    <!-- Connection Detail & Trip Companion -->
+    <string name="detail_title">Detail spojení</string>
+    <string name="detail_mini_map_title">Náhled trasy</string>
+    <string name="detail_show_full_map">Zobrazit na celé mapě</string>
+    <string name="detail_walk_step">Pěšky %1$d m (~%2$d min)</string>
+    <string name="detail_transfer_step">Přestup (%1$d min čekání)</string>
+    <string name="detail_platform_short">Nást. %1$s</string>
+    <string name="detail_intermediate_stops">%1$d mezizastávek</string>
+    <string name="detail_companion_start">Jedu tímto spojem</string>
+    <string name="detail_companion_stop">Ukončit sledování</string>
+    <string name="detail_companion_active">Sledování cesty aktivní</string>
+    <string name="detail_share">Sdílet</string>
+    <string name="detail_add_calendar">Přidat do kalendáře</string>
+    <string name="companion_channel_ongoing">Sledování cesty (Spoj)</string>
+    <string name="companion_channel_alerts">Upozornění na výstup a přestup</string>
+    <string name="companion_notif_title">Linka %1$s → %2$s</string>
+    <string name="companion_notif_body">Zbývá %1$d zastávek • Výstup %2$s za %3$d min</string>
+    <string name="companion_alert_title">Připravte se na výstup: %1$s</string>
+    <string name="companion_alert_transfer_title">Blíží se přestup: %1$s</string>
+    <string name="companion_alert_body">Linka %1$s přijíždí na zastávku %2$s za %3$d min.</string>
+    <string name="action_back">Zpět</string>
+    <string name="action_close">Zavřít</string>
+</resources>

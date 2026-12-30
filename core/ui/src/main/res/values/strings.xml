@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- App & Navigation -->
+    <string name="spoj_app_name">Spoj</string>
+    <string name="nav_search">Spojenie</string>
+    <string name="nav_departures">Odchody</string>
+    <string name="nav_map">Mapa</string>
+    <string name="nav_regions">Regióny</string>
+    <string name="nav_settings">Nastavenia</string>
+
+    <!-- Transport Modes -->
+    <string name="mode_tram">Električka</string>
+    <string name="mode_trolleybus">Trolejbus</string>
+    <string name="mode_city_bus">Mestský autobus</string>
+    <string name="mode_regional_bus">Regionálny autobus</string>
+    <string name="mode_night_line">Nočná linka</string>
+    <string name="mode_rail">Vlak</string>
+    <string name="mode_subway">Metro</string>
+    <string name="mode_ferry">Loď / Iné</string>
+
+    <!-- Delays & Realtime -->
+    <string name="delay_on_time">Načas</string>
+    <string name="delay_late_min">+%1$d min</string>
+    <string name="delay_early_min">-%1$d min</string>
+    <string name="delay_scheduled">Plán</string>
+    <string name="vehicle_source_live_gps">Živá GPS</string>
+    <string name="vehicle_source_estimated">Odhad podľa CP</string>
+
+    <!-- Vehicle Attributes -->
+    <string name="attr_wheelchair">Bezbariérové vozidlo</string>
+    <string name="attr_ac">Klimatizácia</string>
+    <string name="attr_bikes">Preprava bicyklov / kočíkov</string>
+    <string name="attr_wifi">Wi-Fi</string>
+
+    <!-- Service Alerts -->
+    <string name="alerts_banner_title_one">1 aktívna mimoriadnosť</string>
+    <string name="alerts_banner_title_many">%1$d aktívnych mimoriadností</string>
+    <string name="alerts_expand">Zobraziť detail</string>
+    <string name="alerts_collapse">Skryť detail</string>
+
+    <!-- Regions Manager -->
+    <string name="regions_title">Správca regiónov</string>
+    <string name="regions_check_updates">Skontrolovať aktualizácie teraz</string>
+    <string name="regions_checking_updates">Kontrolujem aktualizácie…</string>
+    <string name="regions_available_section">Dostupné regióny</string>
+    <string name="regions_upcoming_section">Pripravované regióny (Fáza 2)</string>
+    <string name="regions_coming_soon">Čoskoro</string>
+    <string name="regions_active_badge">Aktívny</string>
+    <string name="regions_not_installed">Nenainštalovaný</string>
+    <string name="regions_validity">Platnosť: %1$s – %2$s</string>
+    <string name="regions_size_info">Stiahnutie: %1$s • Na disku: %2$s</string>
+    <string name="regions_size_disk_only">Na disku: %1$s</string>
+    <string name="regions_last_updated">Aktualizované: %1$s</string>
+    <string name="regions_expiry_soon">Platnosť cestovného poriadku končí o %1$d dni — odporúčame aktualizáciu.</string>
+    <string name="regions_expiry_today">Platnosť cestovného poriadku končí dnes — aktualizujte dáta.</string>
+    <string name="regions_expired">Cestovný poriadok vypršal — stiahnite novú verziu.</string>
+    <string name="regions_action_download">Stiahnuť</string>
+    <string name="regions_action_update">Aktualizovať</string>
+    <string name="regions_action_activate">Nastaviť aktívny</string>
+    <string name="regions_action_delete">Odstrániť</string>
+    <string name="regions_cap_offline">Offline CP</string>
+    <string name="regions_cap_live_gps">Živá GPS</string>
+    <string name="regions_cap_estimated">Odhad polohy</string>
+    <string name="regions_cap_alerts">Výluky</string>
+
+    <!-- Cellular & Delete Dialogs -->
+    <string name="dialog_cellular_title">Sťahovanie cez mobilné dáta</string>
+    <string name="dialog_cellular_body">Ste pripojení cez mobilnú sieť. Stiahnutie regiónu %1$s spotrebuje približne %2$s dát. Pokračovať?</string>
+    <string name="dialog_cellular_confirm">Stiahnuť cez mobilné dáta</string>
+    <string name="dialog_delete_title">Odstrániť región?</string>
+    <string name="dialog_delete_body">Offline cestovné poriadky pre %1$s budú odstránené zo zariadenia. Kedykoľvek ich môžete stiahnuť znova.</string>
+    <string name="dialog_delete_confirm">Odstrániť</string>
+    <string name="dialog_cancel">Zrušiť</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Nastavenia</string>
+    <string name="settings_section_appearance">Vzhľad</string>
+    <string name="settings_theme_label">Farebná téma</string>
+    <string name="settings_theme_system">Systém</string>
+    <string name="settings_theme_light">Svetlá</string>
+    <string name="settings_theme_dark">Tmavá</string>
+    <string name="settings_theme_amoled">AMOLED</string>
+    <string name="settings_dynamic_color">Dynamické farby (Android 12+)</string>
+    <string name="settings_language_label">Jazyk aplikácie</string>
+    <string name="settings_language_system">Systém</string>
+    <string name="settings_language_sk">Slovenčina</string>
+    <string name="settings_language_cs">Čeština</string>
+    <string name="settings_section_updates">Offline dáta a aktualizácie</string>
+    <string name="settings_auto_update">Automatické aktualizácie (každých 24 h)</string>
+    <string name="settings_wifi_only">Aktualizovať iba cez Wi-Fi</string>
+    <string name="settings_section_routing">Predvolené vyhľadávanie spojení</string>
+    <string name="settings_wheelchair_only">Iba bezbariérové spoje</string>
+    <string name="settings_max_transfers">Max. počet prestupov: %1$d</string>
+    <string name="settings_min_transfer_time">Min. čas na prestup: %1$d min</string>
+    <string name="settings_walking_speed">Rýchlosť chôdze</string>
+    <string name="settings_walk_slow">Pomalá</string>
+    <string name="settings_walk_normal">Bežná</string>
+    <string name="settings_walk_fast">Rýchla</string>
+
+    <!-- Empty & Error -->
+    <string name="empty_no_results">Nenašli sa žiadne výsledky</string>
+</resources>

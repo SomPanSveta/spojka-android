@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Map Filters -->
+    <string name="map_filter_all">Vše</string>
+    <string name="map_filter_tram">Tramvaje</string>
+    <string name="map_filter_bus">Autobusy</string>
+    <string name="map_filter_trolleybus">Trolejbusy</string>
+    <string name="map_filter_rail">Vlaky</string>
+    <string name="map_filter_favorites">Oblíbené</string>
+    <string name="map_filter_line_chip">Linka %1$s</string>
+
+    <!-- Map Status Pill & Controls -->
+    <string name="map_status_live_count">%1$d živě</string>
+    <string name="map_status_estimated_count">%1$d odhad</string>
+    <string name="map_status_no_vehicles">Žádné aktivní spoje</string>
+    <string name="map_status_region_not_installed">Region není stažen offline</string>
+    <string name="map_fab_my_location">Moje poloha</string>
+    <string name="map_fab_switch_region">Přepnout region</string>
+    <string name="map_fab_clear_route">Skrýt trasu</string>
+    <string name="map_switch_region_title">Vyberte region na mapě</string>
+    <string name="map_region_installed_tag">Offline</string>
+
+    <!-- Stop Bottom Sheet -->
+    <string name="map_stop_platform">Nástupiště %1$s</string>
+    <string name="map_stop_action_from">Odtud</string>
+    <string name="map_stop_action_to">Navigovat sem</string>
+    <string name="map_stop_action_departures">Všechny odjezdy</string>
+    <string name="map_stop_next_departures">Nejbližší odjezdy</string>
+    <string name="map_stop_no_departures">Žádné nejbližší odjezdy</string>
+    <string name="map_stop_favorite_add">Přidat do oblíbených</string>
+    <string name="map_stop_favorite_remove">Odebrat z oblíbených</string>
+    <string name="map_departure_now">&lt; 1 min</string>
+    <string name="map_departure_in_min">za %1$d min</string>
+
+    <!-- Vehicle Bottom Sheet -->
+    <string name="map_vehicle_number">Vůz #%1$s</string>
+    <string name="map_vehicle_next_stop">Příští: %1$s</string>
+    <string name="map_vehicle_at_stop">V zastávce: %1$s</string>
+    <string name="map_vehicle_stops_header">Zastávky na trase</string>
+    <string name="map_vehicle_no_stops">Seznam zastávek není k dispozici</string>
+    <string name="map_vehicle_filter_this_line">Filtrovat linku</string>
+    <string name="map_close">Zavřít</string>
+</resources>

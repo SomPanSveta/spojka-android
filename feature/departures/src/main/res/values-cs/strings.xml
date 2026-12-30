@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dep_tab_board">Odjezdy</string>
+    <string name="dep_tab_lines">Linky a řády</string>
+    <string name="dep_stop_search_placeholder">Změnit zastávku…</string>
+    <string name="dep_platform_label">Nást. %1$s</string>
+    <string name="dep_countdown_now">&lt; 1 min</string>
+    <string name="dep_countdown_minutes">za %1$d min</string>
+    <string name="dep_countdown_hours_min">za %1$d h %2$d min</string>
+    <string name="dep_filter_all_lines">Všechny linky</string>
+    <string name="dep_filter_direction">Směr</string>
+    <string name="dep_filter_platform">Nástupiště</string>
+    <string name="dep_filter_reset">Zrušit filtry</string>
+    <string name="dep_favorite_add">Přidat do oblíbených</string>
+    <string name="dep_favorite_remove">Odebrat z oblíbených</string>
+    <string name="dep_empty_no_region_title">Žádný aktivní region</string>
+    <string name="dep_empty_no_region_body">Stáhněte si datový balíček regionu v sekci Regiony pro zobrazení odjezdů.</string>
+    <string name="dep_empty_no_departures_title">Žádné nejbližší odjezdy</string>
+    <string name="dep_empty_no_departures_body">Pro zvolenou zastávku nebo filtr nebyly nalezeny žádné spoje.</string>
+
+    <!-- Trip Timeline -->
+    <string name="trip_timeline_title">Trasa spoje</string>
+    <string name="trip_track_on_map">Sledovat vozidlo na mapě</string>
+    <string name="trip_status_passed">Projeté</string>
+    <string name="trip_status_current">Aktuální poloha</string>
+    <string name="trip_close">Zavřít</string>
+
+    <!-- Classic Line Browser & Stop-Pole Timetable -->
+    <string name="lines_title">Linky v regionu</string>
+    <string name="lines_filter_all">Všechny</string>
+    <string name="lines_direction_prefix">Směr: %1$s</string>
+    <string name="lines_direction_numbered">Směr %1$d</string>
+    <string name="lines_stops_header">Zastávky na trase</string>
+    <string name="timetable_title">Zastávkový jízdní řád</string>
+    <string name="timetable_workdays">Pracovní dny</string>
+    <string name="timetable_saturdays">Sobota</string>
+    <string name="timetable_sundays">Neděle a svátky</string>
+    <string name="timetable_hour_header">Hod</string>
+    <string name="timetable_minutes_header">Minuty</string>
+    <string name="timetable_empty">Pro tento typ dne linka ze zastávky nejezdí.</string>
+    <string name="action_back">Zpět</string>
+</resources>

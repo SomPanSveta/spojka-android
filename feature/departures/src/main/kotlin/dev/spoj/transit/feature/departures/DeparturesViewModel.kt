@@ -1,0 +1,295 @@
+package dev.spoj.transit.feature.departures
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dev.spoj.transit.core.database.region.StopGroup
+import dev.spoj.transit.core.model.Departure
+import dev.spoj.transit.core.model.FavoriteStop
+import dev.spoj.transit.core.model.ServiceAlert
+import dev.spoj.transit.core.model.VehiclePosition
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.Clock
+import java.time.ZoneId
+
+enum class DeparturesModeTab {
+    BOARD,
+    LINES,
+}
+
+data class DeparturesUiState(
+    val activeRegionId: String? = null,
+    val selectedStopGroup: StopGroup? = null,
+    val isFavorite: Boolean = false,
+    val favoriteStops: List<FavoriteStop> = emptyList(),
+    val searchQuery: String = "",
+    val searchResults: List<StopGroup> = emptyList(),
+    val isLoadingInitial: Boolean = true,
+    val isRefreshingRealtime: Boolean = false,
+    val allDepartures: List<DepartureRowUiModel> = emptyList(),
+    val filteredDepartures: List<DepartureRowUiModel> = emptyList(),
+    val filter: DepartureFilterState = DepartureFilterState(),
+    val availableLines: List<String> = emptyList(),
+    val availableHeadsigns: List<String> = emptyList(),
+    val availablePlatforms: List<String> = emptyList(),
+    val relevantAlerts: List<ServiceAlert> = emptyList(),
+    val selectedDepartureForTimeline: DepartureRowUiModel? = null,
+    val selectedTab: DeparturesModeTab = DeparturesModeTab.BOARD,
+)
+
+class DeparturesViewModel(
+    private val repository: DeparturesRepository,
+    private val clock: Clock = Clock.systemDefaultZone(),
+    private val zoneId: ZoneId = ZoneId.of("Europe/Prague"),
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(DeparturesUiState())
+    val uiState: StateFlow<DeparturesUiState> = _uiState.asStateFlow()
+
+    private var scheduledCache: List<Departure> = emptyList()
+    private var vehiclesCache: List<VehiclePosition> = emptyList()
+    private var favoriteObserveJob: Job? = null
+    private var favoritesListJob: Job? = null
+    private var refreshJob: Job? = null
+    private var searchJob: Job? = null
+    private var explicitStopSelection: Pair<String, String>? = null
+
+    init {
+        viewModelScope.launch {
+            repository.observeActiveRegionId().collectLatest { regionId ->
+                if (regionId == null) {
+                    explicitStopSelection = null
+                    _uiState.update {
+                        it.copy(
+                            activeRegionId = null,
+                            selectedStopGroup = null,
+                            isLoadingInitial = false,
+                            allDepartures = emptyList(),
+                            filteredDepartures = emptyList(),
+                        )
+                    }
+                    return@collectLatest
+                }
+
+                // Clear previous stop pin when user switches active region (e.g. Brno -> Trencin)
+                if (explicitStopSelection != null && explicitStopSelection?.first != regionId) {
+                    explicitStopSelection = null
+                }
+
+                val targetRegion = regionId
+                _uiState.update { it.copy(activeRegionId = targetRegion) }
+                observeFavoritesForRegion(targetRegion)
+
+                val stopId = explicitStopSelection?.second
+                val group = if (stopId != null) {
+                    repository.loadStopGroup(targetRegion, stopId)
+                } else {
+                    repository.loadDefaultStopGroup(targetRegion)
+                }
+                if (group != null) {
+                    selectStopGroupInternal(targetRegion, group)
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            selectedStopGroup = null,
+                            isLoadingInitial = false,
+                            allDepartures = emptyList(),
+                            filteredDepartures = emptyList(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun selectTab(tab: DeparturesModeTab) {
+        _uiState.update { it.copy(selectedTab = tab) }
+    }
+
+    /**
+     * Opens a specific stop (e.g. from Search, Map, or Widget deep link).
+     */
+    fun openStop(regionId: String, stopId: String) {
+        explicitStopSelection = regionId to stopId
+        viewModelScope.launch {
+            _uiState.update { it.copy(activeRegionId = regionId, isLoadingInitial = true) }
+            observeFavoritesForRegion(regionId)
+            val group = repository.loadStopGroup(regionId, stopId)
+            if (group != null) {
+                selectStopGroupInternal(regionId, group)
+            } else {
+                _uiState.update { it.copy(isLoadingInitial = false) }
+            }
+        }
+    }
+
+    fun selectStopGroup(group: StopGroup) {
+        val regionId = _uiState.value.activeRegionId ?: return
+        explicitStopSelection = regionId to group.primaryStop.stopId
+        _uiState.update { it.copy(searchQuery = "", searchResults = emptyList()) }
+        selectStopGroupInternal(regionId, group)
+    }
+
+    fun updateStopSearchQuery(query: String) {
+        _uiState.update { it.copy(searchQuery = query) }
+        searchJob?.cancel()
+        val regionId = _uiState.value.activeRegionId ?: return
+        if (query.trim().length < 2) {
+            _uiState.update { it.copy(searchResults = emptyList()) }
+            return
+        }
+        searchJob = viewModelScope.launch {
+            val results = repository.searchStopGroups(regionId, query, limit = 15)
+            _uiState.update { it.copy(searchResults = results) }
+        }
+    }
+
+    fun toggleFavorite() {
+        val regionId = _uiState.value.activeRegionId ?: return
+        val primary = _uiState.value.selectedStopGroup?.primaryStop ?: return
+        viewModelScope.launch {
+            repository.toggleFavorite(regionId, primary)
+        }
+    }
+
+    fun selectLineFilter(line: String?) {
+        updateFilter { current ->
+            current.copy(selectedLine = if (current.selectedLine == line) null else line)
+        }
+    }
+
+    fun selectHeadsignFilter(headsign: String?) {
+        updateFilter { current ->
+            current.copy(selectedHeadsign = if (current.selectedHeadsign == headsign) null else headsign)
+        }
+    }
+
+    fun selectPlatformFilter(platform: String?) {
+        updateFilter { current ->
+            current.copy(selectedPlatform = if (current.selectedPlatform == platform) null else platform)
+        }
+    }
+
+    fun resetFilters() {
+        updateFilter { DepartureFilterState() }
+    }
+
+    fun openTripTimeline(row: DepartureRowUiModel) {
+        _uiState.update { it.copy(selectedDepartureForTimeline = row) }
+    }
+
+    fun dismissTripTimeline() {
+        _uiState.update { it.copy(selectedDepartureForTimeline = null) }
+    }
+
+    fun refreshNow() {
+        val regionId = _uiState.value.activeRegionId ?: return
+        val group = _uiState.value.selectedStopGroup ?: return
+        loadBoardForStopGroup(regionId, group, showSkeleton = false)
+    }
+
+    private fun selectStopGroupInternal(regionId: String, group: StopGroup) {
+        _uiState.update {
+            it.copy(
+                selectedStopGroup = group,
+                filter = DepartureFilterState(),
+                isLoadingInitial = true,
+            )
+        }
+
+        favoriteObserveJob?.cancel()
+        favoriteObserveJob = viewModelScope.launch {
+            repository.observeIsFavorite(regionId, group.primaryStop.stopId).collectLatest { fav ->
+                _uiState.update { it.copy(isFavorite = fav) }
+            }
+        }
+
+        loadBoardForStopGroup(regionId, group, showSkeleton = true)
+    }
+
+    private fun loadBoardForStopGroup(regionId: String, group: StopGroup, showSkeleton: Boolean) {
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
+            val zoned = clock.instant().atZone(zoneId)
+            val serviceDate = zoned.toLocalDate()
+            val nowSec = zoned.hour * 3600 + zoned.minute * 60 + zoned.second
+
+            if (showSkeleton) {
+                _uiState.update { it.copy(isLoadingInitial = true) }
+            }
+
+            // Phase 1: Instant local SQLite schedule render
+            val scheduled = repository.loadDepartures(
+                regionId = regionId,
+                stopIds = group.allStopIds,
+                serviceDate = serviceDate,
+                nowSec = nowSec,
+            )
+            scheduledCache = scheduled
+            vehiclesCache = emptyList()
+
+            val initialRows = DeparturesLogic.mergeLiveDelays(scheduled, emptyList(), nowSec)
+            val lines = scheduled.map { it.routeShortName }.distinct()
+            val headsigns = scheduled.map { it.headsign }.filter { it.isNotBlank() }.distinct()
+            val platforms = scheduled.mapNotNull { it.platformCode?.takeIf(String::isNotBlank) }.distinct().sorted()
+
+            _uiState.update { current ->
+                current.copy(
+                    isLoadingInitial = false,
+                    isRefreshingRealtime = true,
+                    allDepartures = initialRows,
+                    filteredDepartures = DeparturesLogic.applyFilters(initialRows, current.filter),
+                    availableLines = lines,
+                    availableHeadsigns = headsigns,
+                    availablePlatforms = platforms,
+                )
+            }
+
+            // Phase 2: Smooth async overlay of live vehicle delays + contextual service alerts
+            val lineSet = lines.toSet()
+            val vehicles = repository.loadRealtimeVehicles(regionId, lineSet.ifEmpty { null }).getOrDefault(emptyList())
+            val alerts = repository.loadServiceAlerts(regionId).getOrDefault(emptyList())
+            vehiclesCache = vehicles
+
+            val overlaidRows = DeparturesLogic.mergeLiveDelays(scheduled, vehicles, nowSec)
+            val relevantAlerts = DeparturesLogic.filterRelevantAlerts(
+                alerts = alerts,
+                stopIds = group.allStopIds.toSet(),
+                departingLines = lineSet,
+            )
+
+            _uiState.update { current ->
+                current.copy(
+                    isRefreshingRealtime = false,
+                    allDepartures = overlaidRows,
+                    filteredDepartures = DeparturesLogic.applyFilters(overlaidRows, current.filter),
+                    relevantAlerts = relevantAlerts,
+                )
+            }
+        }
+    }
+
+    private fun observeFavoritesForRegion(regionId: String) {
+        favoritesListJob?.cancel()
+        favoritesListJob = viewModelScope.launch {
+            repository.observeFavoriteStops(regionId).collectLatest { favs ->
+                _uiState.update { it.copy(favoriteStops = favs) }
+            }
+        }
+    }
+
+    private fun updateFilter(transform: (DepartureFilterState) -> DepartureFilterState) {
+        _uiState.update { current ->
+            val next = transform(current.filter)
+            current.copy(
+                filter = next,
+                filteredDepartures = DeparturesLogic.applyFilters(current.allDepartures, next),
+            )
+        }
+    }
+}

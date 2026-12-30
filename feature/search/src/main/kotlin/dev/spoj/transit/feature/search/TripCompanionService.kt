@@ -1,0 +1,245 @@
+package dev.spoj.transit.feature.search
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import dev.spoj.transit.core.routing.Itinerary
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.time.Clock
+import java.time.ZoneId
+
+/**
+ * Foreground Service powering "Idem týmto spojom" (Trip Companion):
+ *  - Persistent notification showing remaining stops count & live countdown to next alight/transfer stop
+ *  - High-priority alert notification when approaching alight/transfer stop (deduplicated per leg)
+ *  - "Ukončiť sledovanie" stop action button directly on the notification
+ */
+class TripCompanionService : Service() {
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var trackingJob: Job? = null
+    private val alertedLegIndices = mutableSetOf<Int>()
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopTrackingAndSelf()
+            return START_NOT_STICKY
+        }
+
+        val itinerary = activeItineraryRef
+        ensureChannels()
+        alertedLegIndices.clear()
+
+        val initialSnapshot = itinerary?.let { computeSnapshot(it) }
+        if (itinerary == null || initialSnapshot == null || initialSnapshot.isCompleted) {
+            // Satisfy Android 14+ startForegroundService() contract before stopping immediately
+            val fgType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            } else {
+                0
+            }
+            val placeholder = NotificationCompat.Builder(this, CHANNEL_ONGOING)
+                .setSmallIcon(android.R.drawable.ic_menu_directions)
+                .setContentTitle(getString(R.string.detail_companion_active))
+                .build()
+            ServiceCompat.startForeground(this, ONGOING_NOTIFICATION_ID, placeholder, fgType)
+            stopTrackingAndSelf()
+            return START_NOT_STICKY
+        }
+
+        TripCompanionStateHolder.update(initialSnapshot)
+        val fgType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        } else {
+            0
+        }
+        ServiceCompat.startForeground(
+            this,
+            ONGOING_NOTIFICATION_ID,
+            buildOngoingNotification(initialSnapshot),
+            fgType,
+        )
+
+        trackingJob?.cancel()
+        trackingJob = serviceScope.launch {
+            while (isActive) {
+                delay(POLL_INTERVAL_MS)
+                val snap = computeSnapshot(itinerary)
+                if (snap == null || snap.isCompleted) {
+                    stopTrackingAndSelf()
+                    break
+                }
+                TripCompanionStateHolder.update(snap)
+                notifyOngoing(snap)
+
+                if (snap.isApproachingTarget && alertedLegIndices.add(snap.activeTransitLegIndex)) {
+                    notifyApproachingAlert(snap)
+                }
+            }
+        }
+
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        trackingJob?.cancel()
+        serviceScope.cancel()
+        TripCompanionStateHolder.clear()
+        super.onDestroy()
+    }
+
+    private fun computeSnapshot(itinerary: Itinerary): TripCompanionSnapshot? {
+        val zone = runCatching { ZoneId.of(itinerary.timezone) }.getOrElse { ZoneId.of("Europe/Prague") }
+        val rawNowSec = Clock.systemUTC().instant().atZone(zone).toLocalTime().toSecondOfDay()
+        val effectiveNowSec = if (itinerary.departureTimeSec >= 86_400 && rawNowSec < 6 * 3600) {
+            rawNowSec + 86_400
+        } else {
+            rawNowSec
+        }
+        return TripCompanionTracker.evaluateProgress(itinerary, effectiveNowSec)
+    }
+
+    private fun ensureChannels() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(NotificationManager::class.java) ?: return
+            val ongoing = NotificationChannel(
+                CHANNEL_ONGOING,
+                getString(R.string.companion_channel_ongoing),
+                NotificationManager.IMPORTANCE_LOW,
+            )
+            val alerts = NotificationChannel(
+                CHANNEL_ALERTS,
+                getString(R.string.companion_channel_alerts),
+                NotificationManager.IMPORTANCE_HIGH,
+            )
+            nm.createNotificationChannel(ongoing)
+            nm.createNotificationChannel(alerts)
+        }
+    }
+
+    private fun buildOngoingNotification(snapshot: TripCompanionSnapshot): Notification {
+        val stopIntent = Intent(this, TripCompanionService::class.java).apply {
+            action = ACTION_STOP
+        }
+        val stopPending = PendingIntent.getService(
+            this,
+            101,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val title = getString(
+            R.string.companion_notif_title,
+            snapshot.routeShortName,
+            snapshot.targetStopName,
+        )
+        val body = getString(
+            R.string.companion_notif_body,
+            snapshot.remainingStopsCount,
+            snapshot.targetStopName,
+            snapshot.minutesToTarget,
+        )
+
+        return NotificationCompat.Builder(this, CHANNEL_ONGOING)
+            .setSmallIcon(android.R.drawable.ic_menu_directions)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                getString(R.string.detail_companion_stop),
+                stopPending,
+            )
+            .build()
+    }
+
+    private fun notifyOngoing(snapshot: TripCompanionSnapshot) {
+        val nm = getSystemService(NotificationManager::class.java) ?: return
+        nm.notify(ONGOING_NOTIFICATION_ID, buildOngoingNotification(snapshot))
+    }
+
+    private fun notifyApproachingAlert(snapshot: TripCompanionSnapshot) {
+        val nm = getSystemService(NotificationManager::class.java) ?: return
+        val title = if (snapshot.isTransferTarget) {
+            getString(R.string.companion_alert_transfer_title, snapshot.targetStopName)
+        } else {
+            getString(R.string.companion_alert_title, snapshot.targetStopName)
+        }
+        val body = getString(
+            R.string.companion_alert_body,
+            snapshot.routeShortName,
+            snapshot.targetStopName,
+            snapshot.minutesToTarget,
+        )
+        val notif = NotificationCompat.Builder(this, CHANNEL_ALERTS)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .build()
+        nm.notify(ALERT_NOTIFICATION_ID, notif)
+    }
+
+    private fun stopTrackingAndSelf() {
+        trackingJob?.cancel()
+        activeItineraryRef = null
+        TripCompanionStateHolder.clear()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    companion object {
+        const val ACTION_START = "dev.spoj.transit.action.START_TRIP_COMPANION"
+        const val ACTION_STOP = "dev.spoj.transit.action.STOP_TRIP_COMPANION"
+
+        private const val CHANNEL_ONGOING = "spoj_trip_companion_ongoing"
+        private const val CHANNEL_ALERTS = "spoj_trip_companion_alerts"
+        private const val ONGOING_NOTIFICATION_ID = 4101
+        private const val ALERT_NOTIFICATION_ID = 4102
+        private const val POLL_INTERVAL_MS = 15_000L
+
+        @Volatile
+        private var activeItineraryRef: Itinerary? = null
+
+        fun start(context: Context, itinerary: Itinerary) {
+            activeItineraryRef = itinerary
+            val intent = Intent(context, TripCompanionService::class.java).apply {
+                action = ACTION_START
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+
+        fun stop(context: Context) {
+            activeItineraryRef = null
+            TripCompanionStateHolder.clear()
+            val intent = Intent(context, TripCompanionService::class.java).apply {
+                action = ACTION_STOP
+            }
+            context.startService(intent)
+        }
+    }
+}

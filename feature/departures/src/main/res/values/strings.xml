@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dep_tab_board">Odchody</string>
+    <string name="dep_tab_lines">Linky a poriadky</string>
+    <string name="dep_stop_search_placeholder">Zmeniť zastávku…</string>
+    <string name="dep_platform_label">Nást. %1$s</string>
+    <string name="dep_countdown_now">&lt; 1 min</string>
+    <string name="dep_countdown_minutes">o %1$d min</string>
+    <string name="dep_countdown_hours_min">o %1$d h %2$d min</string>
+    <string name="dep_filter_all_lines">Všetky linky</string>
+    <string name="dep_filter_direction">Smer</string>
+    <string name="dep_filter_platform">Nástupište</string>
+    <string name="dep_filter_reset">Zrušiť filtre</string>
+    <string name="dep_favorite_add">Pridať do obľúbených</string>
+    <string name="dep_favorite_remove">Odstrániť z obľúbených</string>
+    <string name="dep_empty_no_region_title">Žiadny aktívny región</string>
+    <string name="dep_empty_no_region_body">Stiahnite si dátový balíček regiónu v sekcii Regióny pre zobrazenie odchodov.</string>
+    <string name="dep_empty_no_departures_title">Žiadne najbližšie odchody</string>
+    <string name="dep_empty_no_departures_body">Pre zvolenú zastávku alebo filter neboli nájdené žiadne spoje.</string>
+
+    <!-- Trip Timeline -->
+    <string name="trip_timeline_title">Trasa spoja</string>
+    <string name="trip_track_on_map">Sledovať vozidlo na mape</string>
+    <string name="trip_status_passed">Prejdené</string>
+    <string name="trip_status_current">Aktuálna poloha</string>
+    <string name="trip_close">Zavrieť</string>
+
+    <!-- Classic Line Browser & Stop-Pole Timetable -->
+    <string name="lines_title">Linky v regióne</string>
+    <string name="lines_filter_all">Všetky</string>
+    <string name="lines_direction_prefix">Smer: %1$s</string>
+    <string name="lines_direction_numbered">Smer %1$d</string>
+    <string name="lines_stops_header">Zastávky na trase</string>
+    <string name="timetable_title">Zastávkový cestovný poriadok</string>
+    <string name="timetable_workdays">Pracovné dni</string>
+    <string name="timetable_saturdays">Sobota</string>
+    <string name="timetable_sundays">Nedeľa a sviatky</string>
+    <string name="timetable_hour_header">Hod</string>
+    <string name="timetable_minutes_header">Minúty</string>
+    <string name="timetable_empty">Pre tento typ dňa linka zo zastávky nejazdí.</string>
+    <string name="action_back">Späť</string>
+</resources>

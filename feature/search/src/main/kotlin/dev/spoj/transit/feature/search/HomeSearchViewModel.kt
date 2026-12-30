@@ -1,0 +1,542 @@
+package dev.spoj.transit.feature.search
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dev.spoj.transit.core.model.Departure
+import dev.spoj.transit.core.model.FavoriteStop
+import dev.spoj.transit.core.model.InstalledRegionInfo
+import dev.spoj.transit.core.model.PinnedShortcut
+import dev.spoj.transit.core.model.RouteType
+import dev.spoj.transit.core.model.SearchHistoryEntry
+import dev.spoj.transit.core.model.ShortcutType
+import dev.spoj.transit.core.model.Stop
+import dev.spoj.transit.core.model.VehiclePositionSource
+import dev.spoj.transit.core.routing.RoutePlace
+import dev.spoj.transit.core.routing.RouteQuery
+import dev.spoj.transit.core.routing.RoutingPreferences
+import dev.spoj.transit.data.gtfs.RegionExpiryAssessment
+import dev.spoj.transit.data.gtfs.RegionExpiryHelper
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.Clock
+import java.time.ZoneId
+import kotlin.math.roundToInt
+
+data class HomeDepartureSnippet(
+    val departure: Departure,
+    val liveEffectiveTimeSec: Int,
+    val delaySeconds: Int?,
+    val isRealtime: Boolean,
+    val countdownMinutes: Int,
+)
+
+data class FavoriteStopCardUiModel(
+    val favorite: FavoriteStop,
+    val nextDepartures: List<HomeDepartureSnippet>,
+)
+
+data class NearbyStopCardUiModel(
+    val stop: Stop,
+    val distanceMeters: Int,
+    val bearingDegrees: Float,
+    val compassLabel: String,
+    val nextDepartures: List<HomeDepartureSnippet>,
+)
+
+enum class PlacePickerTarget {
+    ORIGIN,
+    DESTINATION,
+    SHORTCUT_HOME,
+    SHORTCUT_WORK,
+}
+
+data class HomeSearchUiState(
+    val activeRegion: InstalledRegionInfo? = null,
+    val expiryAssessment: RegionExpiryAssessment? = null,
+    val origin: RoutePlace? = null,
+    val destination: RoutePlace? = null,
+    val useMyLocationAsOrigin: Boolean = false,
+    val currentLocation: LocationSnapshot? = null,
+    val timeSelection: SearchTimeSelection,
+    val preferences: RoutingPreferences = RoutingPreferences(),
+    val showParametersSheet: Boolean = false,
+    val activePickerTarget: PlacePickerTarget? = null,
+    val homeShortcut: PinnedShortcut? = null,
+    val workShortcut: PinnedShortcut? = null,
+    val favoriteCards: List<FavoriteStopCardUiModel> = emptyList(),
+    val nearbyStops: List<NearbyStopCardUiModel> = emptyList(),
+    val isLoadingNearby: Boolean = false,
+    val searchHistory: List<SearchHistoryEntry> = emptyList(),
+    val activeRouteQuery: RouteQuery? = null,
+) {
+    val canSearch: Boolean
+        get() = activeRegion != null && (origin != null || (useMyLocationAsOrigin && currentLocation != null)) && destination != null
+}
+
+class HomeSearchViewModel(
+    private val repository: SearchRepository,
+    private val locationProvider: UserLocationProvider,
+    private val clock: Clock = Clock.systemDefaultZone(),
+    private val defaultZoneId: ZoneId = ZoneId.of("Europe/Prague"),
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(
+        HomeSearchUiState(
+            timeSelection = SearchTimeSelection.now(clock.instant().atZone(defaultZoneId)),
+        )
+    )
+    val uiState: StateFlow<HomeSearchUiState> = _uiState.asStateFlow()
+
+    private var favoritesJob: Job? = null
+    private var historyJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            repository.observeSettings().collectLatest { settings ->
+                _uiState.update { current ->
+                    current.copy(
+                        preferences = current.preferences.copy(
+                            maxTransfers = settings.maxTransfers,
+                            minTransferTimeSec = settings.minTransferTimeSec,
+                            walkSpeedMps = settings.walkingSpeedMps,
+                            wheelchairOnly = settings.wheelchairAccessibleOnly,
+                        )
+                    )
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            repository.observePinnedShortcuts().collectLatest { shortcuts ->
+                _uiState.update { current ->
+                    current.copy(
+                        homeShortcut = shortcuts.firstOrNull { it.type == ShortcutType.HOME },
+                        workShortcut = shortcuts.firstOrNull { it.type == ShortcutType.WORK },
+                    )
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            repository.observeActiveRegion().collectLatest { region ->
+                val zone = region?.let { ZoneId.of(repository.getRegionTimezone(it.regionId)) } ?: defaultZoneId
+                val today = clock.instant().atZone(zone).toLocalDate()
+                val expiry = RegionExpiryHelper.assess(region, today = today)
+
+                _uiState.update {
+                    it.copy(
+                        activeRegion = region,
+                        expiryAssessment = expiry,
+                    )
+                }
+
+                if (region != null) {
+                    observeFavoritesAndHistory(region.regionId, zone)
+                    refreshLocationAndNearby(region.regionId, zone)
+                } else {
+                    favoritesJob?.cancel()
+                    historyJob?.cancel()
+                    _uiState.update {
+                        it.copy(
+                            favoriteCards = emptyList(),
+                            nearbyStops = emptyList(),
+                            searchHistory = emptyList(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun swapOriginAndDestination() {
+        _uiState.update { current ->
+            current.copy(
+                origin = current.destination,
+                destination = current.origin,
+                useMyLocationAsOrigin = false,
+            )
+        }
+    }
+
+    fun prefillOrigin(place: RoutePlace) {
+        _uiState.update {
+            it.copy(
+                origin = place,
+                useMyLocationAsOrigin = false,
+                activeRouteQuery = null,
+            )
+        }
+    }
+
+    fun prefillDestination(place: RoutePlace) {
+        _uiState.update {
+            it.copy(
+                destination = place,
+                activeRouteQuery = null,
+            )
+        }
+    }
+
+    fun toggleMyLocationAsOrigin() {
+        viewModelScope.launch {
+            val current = _uiState.value
+            if (current.useMyLocationAsOrigin) {
+                _uiState.update { it.copy(useMyLocationAsOrigin = false, origin = null) }
+                return@launch
+            }
+            val loc = locationProvider.getLastKnownLocation() ?: current.currentLocation
+            if (loc != null) {
+                _uiState.update {
+                    it.copy(
+                        currentLocation = loc,
+                        useMyLocationAsOrigin = true,
+                        origin = RoutePlace.CoordinatePlace(loc.lat, loc.lon, label = null),
+                    )
+                }
+            }
+        }
+    }
+
+    fun openPlacePicker(target: PlacePickerTarget) {
+        _uiState.update { it.copy(activePickerTarget = target) }
+    }
+
+    fun dismissPlacePicker() {
+        _uiState.update { it.copy(activePickerTarget = null) }
+    }
+
+    fun onPlaceSelected(place: RoutePlace) {
+        val target = _uiState.value.activePickerTarget ?: return
+        val regionId = _uiState.value.activeRegion?.regionId
+
+        when (target) {
+            PlacePickerTarget.ORIGIN -> {
+                _uiState.update {
+                    it.copy(
+                        origin = place,
+                        useMyLocationAsOrigin = place is RoutePlace.CoordinatePlace && place.label == null,
+                        activePickerTarget = null,
+                    )
+                }
+            }
+            PlacePickerTarget.DESTINATION -> {
+                _uiState.update { it.copy(destination = place, activePickerTarget = null) }
+            }
+            PlacePickerTarget.SHORTCUT_HOME -> {
+                _uiState.update { it.copy(activePickerTarget = null) }
+                if (regionId != null) {
+                    saveShortcut(ShortcutType.HOME, "Domov", regionId, place)
+                }
+            }
+            PlacePickerTarget.SHORTCUT_WORK -> {
+                _uiState.update { it.copy(activePickerTarget = null) }
+                if (regionId != null) {
+                    saveShortcut(ShortcutType.WORK, "Práca", regionId, place)
+                }
+            }
+        }
+    }
+
+    fun setTimeMode(mode: SearchTimeMode) {
+        val zone = activeZone()
+        val nowZdt = clock.instant().atZone(zone)
+        _uiState.update { current ->
+            val updated = if (mode == SearchTimeMode.NOW) {
+                SearchTimeSelection.now(nowZdt)
+            } else {
+                current.timeSelection.copy(mode = mode)
+            }
+            current.copy(timeSelection = updated)
+        }
+    }
+
+    fun applyQuickTimePlusMinutes(minutes: Int) {
+        val zone = activeZone()
+        val base = if (_uiState.value.timeSelection.mode == SearchTimeMode.NOW) {
+            SearchTimeSelection.now(clock.instant().atZone(zone))
+        } else {
+            _uiState.value.timeSelection
+        }
+        _uiState.update { it.copy(timeSelection = base.plusMinutes(minutes)) }
+    }
+
+    fun applyTomorrowMorning() {
+        val zone = activeZone()
+        _uiState.update {
+            it.copy(timeSelection = SearchTimeSelection.tomorrowMorning(clock.instant().atZone(zone)))
+        }
+    }
+
+    fun setCustomTime(hour: Int, minute: Int) {
+        val sec = hour.coerceIn(0, 23) * 3600 + minute.coerceIn(0, 59) * 60
+        _uiState.update { current ->
+            val mode = if (current.timeSelection.mode == SearchTimeMode.NOW) {
+                SearchTimeMode.DEPART_AT
+            } else {
+                current.timeSelection.mode
+            }
+            current.copy(timeSelection = current.timeSelection.copy(mode = mode, timeSec = sec))
+        }
+    }
+
+    fun setShowParametersSheet(show: Boolean) {
+        _uiState.update { it.copy(showParametersSheet = show) }
+    }
+
+    fun updatePreferences(transform: (RoutingPreferences) -> RoutingPreferences) {
+        _uiState.update { it.copy(preferences = transform(it.preferences)) }
+    }
+
+    fun toggleDirectOnly(directOnly: Boolean) {
+        updatePreferences { it.copy(maxTransfers = if (directOnly) 0 else 3) }
+    }
+
+    fun toggleRouteType(routeType: RouteType) {
+        updatePreferences { prefs ->
+            val effective = if (prefs.allowedRouteTypes.isEmpty()) {
+                SELECTABLE_ROUTE_TYPES
+            } else {
+                prefs.allowedRouteTypes
+            }
+            val toggled = if (routeType in effective) {
+                // Keep at least one mode enabled
+                val reduced = effective - routeType
+                if (reduced.isEmpty()) effective else reduced
+            } else {
+                effective + routeType
+            }
+            val normalized = if (toggled.containsAll(SELECTABLE_ROUTE_TYPES)) emptySet() else toggled
+            prefs.copy(allowedRouteTypes = normalized)
+        }
+    }
+
+    /**
+     * 1-tap Home/Work pinned shortcut: immediately triggers an A->B search from GPS/origin to the pinned stop,
+     * or opens the place picker to assign it if not yet configured.
+     */
+    fun triggerPinnedShortcut(type: ShortcutType): RouteQuery? {
+        val state = _uiState.value
+        val shortcut = when (type) {
+            ShortcutType.HOME -> state.homeShortcut
+            ShortcutType.WORK -> state.workShortcut
+            ShortcutType.CUSTOM -> null
+        }
+
+        if (shortcut == null) {
+            openPlacePicker(
+                if (type == ShortcutType.WORK) PlacePickerTarget.SHORTCUT_WORK else PlacePickerTarget.SHORTCUT_HOME
+            )
+            return null
+        }
+
+        val dest = RoutePlace.StopPlace(
+            stopId = shortcut.stopId,
+            stopName = shortcut.stopName,
+            lat = shortcut.lat,
+            lon = shortcut.lon,
+        )
+        val origin = state.currentLocation?.let {
+            RoutePlace.CoordinatePlace(it.lat, it.lon, label = null)
+        } ?: state.origin
+            ?: state.nearbyStops.firstOrNull()?.stop?.let {
+                RoutePlace.StopPlace(it.stopId, it.stopName, it.lat, it.lon)
+            }
+            ?: state.favoriteCards.firstOrNull()?.favorite?.let {
+                RoutePlace.StopPlace(it.stopId, it.stopName, it.lat, it.lon)
+            }
+
+        _uiState.update { it.copy(origin = origin ?: it.origin, destination = dest) }
+        return if (origin != null) launchSearch() else null
+    }
+
+    fun launchSearch(): RouteQuery? {
+        val state = _uiState.value
+        val regionId = state.activeRegion?.regionId ?: return null
+        val origin = state.origin
+            ?: state.currentLocation?.takeIf { state.useMyLocationAsOrigin }?.let {
+                RoutePlace.CoordinatePlace(it.lat, it.lon, label = null)
+            }
+            ?: return null
+        val destination = state.destination ?: return null
+
+        val tz = repository.getRegionTimezone(regionId)
+        val zone = ZoneId.of(tz)
+        val effectiveTime = if (state.timeSelection.mode == SearchTimeMode.NOW) {
+            SearchTimeSelection.now(clock.instant().atZone(zone))
+        } else {
+            state.timeSelection
+        }
+
+        val query = RouteQuery(
+            regionId = regionId,
+            origin = origin,
+            destination = destination,
+            serviceDate = effectiveTime.serviceDate,
+            departureTimeSec = effectiveTime.timeSec,
+            isArriveBy = effectiveTime.mode == SearchTimeMode.ARRIVE_BY,
+            preferences = state.preferences,
+            timezone = tz,
+        )
+
+        _uiState.update { it.copy(activeRouteQuery = query) }
+
+        viewModelScope.launch {
+            val destStopId = (destination as? RoutePlace.StopPlace)?.stopId
+                ?: (destination as? RoutePlace.StationGroupPlace)?.stopIds?.firstOrNull()
+            repository.recordSearchHistory(
+                regionId = regionId,
+                queryLabel = "${origin.displayLabel()} → ${destination.displayLabel()}",
+                destStopId = destStopId,
+                destStopName = destination.displayLabel(),
+            )
+        }
+
+        return query
+    }
+
+    fun clearActiveRouteQuery() {
+        _uiState.update { it.copy(activeRouteQuery = null) }
+    }
+
+    fun repeatHistoryEntry(entry: SearchHistoryEntry) {
+        val stopId = entry.stopId ?: return
+        val stopName = entry.stopName ?: entry.query
+        _uiState.update {
+            it.copy(
+                destination = RoutePlace.StopPlace(stopId, stopName, 0.0, 0.0),
+            )
+        }
+        if (_uiState.value.origin != null) {
+            launchSearch()
+        }
+    }
+
+    fun refreshNearbyAndFavorites() {
+        val regionId = _uiState.value.activeRegion?.regionId ?: return
+        val zone = ZoneId.of(repository.getRegionTimezone(regionId))
+        refreshLocationAndNearby(regionId, zone)
+    }
+
+    private fun observeFavoritesAndHistory(regionId: String, zone: ZoneId) {
+        favoritesJob?.cancel()
+        favoritesJob = viewModelScope.launch {
+            repository.observeFavorites(regionId).collectLatest { favs ->
+                val zoned = clock.instant().atZone(zone)
+                val today = zoned.toLocalDate()
+                val nowSec = zoned.toLocalTime().toSecondOfDay()
+                val vehicles = repository.loadRealtimeVehicles(regionId).getOrDefault(emptyList())
+
+                val cards = favs.map { fav ->
+                    val deps = repository.loadDeparturesForStop(regionId, fav.stopId, today, nowSec, limit = 3)
+                    FavoriteStopCardUiModel(
+                        favorite = fav,
+                        nextDepartures = toSnippets(deps, vehicles, nowSec),
+                    )
+                }
+                _uiState.update { it.copy(favoriteCards = cards) }
+            }
+        }
+
+        historyJob?.cancel()
+        historyJob = viewModelScope.launch {
+            repository.observeSearchHistory(regionId).collectLatest { history ->
+                _uiState.update { it.copy(searchHistory = history) }
+            }
+        }
+    }
+
+    private fun refreshLocationAndNearby(regionId: String, zone: ZoneId) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingNearby = true) }
+            val loc = locationProvider.getLastKnownLocation()
+            if (loc == null) {
+                _uiState.update { it.copy(currentLocation = null, nearbyStops = emptyList(), isLoadingNearby = false) }
+                return@launch
+            }
+
+            val nearby = repository.loadNearbyStops(regionId, loc.lat, loc.lon, radiusMeters = 800.0, limit = 6)
+            val zoned = clock.instant().atZone(zone)
+            val today = zoned.toLocalDate()
+            val nowSec = zoned.toLocalTime().toSecondOfDay()
+            val vehicles = repository.loadRealtimeVehicles(regionId).getOrDefault(emptyList())
+
+            val cards = nearby.map { ns ->
+                val bearing = CompassHelper.bearingDegrees(loc.lat, loc.lon, ns.stop.lat, ns.stop.lon)
+                val deps = repository.loadDeparturesForStop(regionId, ns.stop.stopId, today, nowSec, limit = 2)
+                NearbyStopCardUiModel(
+                    stop = ns.stop,
+                    distanceMeters = ns.distanceMeters.roundToInt(),
+                    bearingDegrees = bearing,
+                    compassLabel = CompassHelper.cardinalLabel(bearing),
+                    nextDepartures = toSnippets(deps, vehicles, nowSec),
+                )
+            }
+            _uiState.update {
+                it.copy(
+                    currentLocation = loc,
+                    nearbyStops = cards,
+                    isLoadingNearby = false,
+                )
+            }
+        }
+    }
+
+    private fun toSnippets(
+        departures: List<Departure>,
+        vehicles: List<dev.spoj.transit.core.model.VehiclePosition>,
+        nowSec: Int,
+    ): List<HomeDepartureSnippet> {
+        val byTrip = vehicles.filter { !it.tripId.isNullOrBlank() }.associateBy { it.tripId!! }
+        return departures.map { dep ->
+            val v = byTrip[dep.tripId]
+            val liveGps = v?.source == VehiclePositionSource.LIVE_GPS
+            val delay = if (liveGps) v?.delaySeconds else dep.delaySeconds
+            val liveSec = dep.effectiveTimeSec + (delay ?: 0)
+            val mins = ((liveSec - nowSec).coerceAtLeast(0)) / 60
+            HomeDepartureSnippet(
+                departure = dep,
+                liveEffectiveTimeSec = liveSec,
+                delaySeconds = delay,
+                isRealtime = liveGps && delay != null,
+                countdownMinutes = mins,
+            )
+        }
+    }
+
+    private fun saveShortcut(type: ShortcutType, label: String, regionId: String, place: RoutePlace) {
+        viewModelScope.launch {
+            val (stopId, stopName, lat, lon) = when (place) {
+                is RoutePlace.StopPlace -> Quad(place.stopId, place.stopName, place.lat, place.lon)
+                is RoutePlace.StationGroupPlace -> Quad(
+                    place.parentStationId ?: place.stopIds.firstOrNull().orEmpty(),
+                    place.stationName,
+                    place.lat,
+                    place.lon,
+                )
+                is RoutePlace.CoordinatePlace -> Quad("coord_${place.lat}_${place.lon}", place.displayLabel(), place.lat, place.lon)
+            }
+            repository.savePinnedShortcut(type, label, regionId, stopId, stopName, lat, lon)
+        }
+    }
+
+    private fun activeZone(): ZoneId {
+        val regionId = _uiState.value.activeRegion?.regionId ?: return defaultZoneId
+        return ZoneId.of(repository.getRegionTimezone(regionId))
+    }
+
+    private data class Quad(val id: String, val name: String, val lat: Double, val lon: Double)
+
+    companion object {
+        val SELECTABLE_ROUTE_TYPES: Set<RouteType> = setOf(
+            RouteType.TRAM,
+            RouteType.TROLLEYBUS,
+            RouteType.BUS,
+            RouteType.RAIL,
+        )
+    }
+}

@@ -1,0 +1,174 @@
+package dev.spoj.transit.di
+
+import dev.spoj.transit.MoreOverviewViewModel
+import dev.spoj.transit.core.database.meta.AppMetaDatabase
+import dev.spoj.transit.core.database.region.RegionDatabaseManager
+import dev.spoj.transit.core.network.AddressGeocoder
+import dev.spoj.transit.core.network.ManifestClient
+import dev.spoj.transit.core.network.SpojHttpClientFactory
+import dev.spoj.transit.data.gtfs.GtfsZipImporter
+import dev.spoj.transit.data.gtfs.RegionRegistry
+import dev.spoj.transit.data.gtfs.RegionUpdater
+import dev.spoj.transit.data.realtime.ActiveTripDataSource
+import dev.spoj.transit.data.realtime.BrnoRealtimeVehicleProvider
+import dev.spoj.transit.data.realtime.BrnoServiceAlertProvider
+import dev.spoj.transit.data.realtime.RealtimeRegistry
+import dev.spoj.transit.data.realtime.ScheduleInterpolatedVehicleProvider
+import dev.spoj.transit.data.realtime.TripInterpolationInput
+import dev.spoj.transit.feature.departures.featureDeparturesModule
+import dev.spoj.transit.feature.map.featureMapModule
+import dev.spoj.transit.feature.regions.AndroidRegionConnectivityChecker
+import dev.spoj.transit.feature.regions.DefaultRegionsRepository
+import dev.spoj.transit.feature.regions.RegionConnectivityChecker
+import dev.spoj.transit.feature.regions.RegionsRepository
+import dev.spoj.transit.feature.regions.RegionsViewModel
+import dev.spoj.transit.feature.search.featureSearchModule
+import dev.spoj.transit.feature.widget.featureWidgetModule
+import org.koin.android.ext.koin.androidContext
+import org.koin.core.module.dsl.viewModel
+import org.koin.dsl.module
+import java.io.File
+import java.time.LocalDate
+import java.time.ZoneId
+
+private class RegionDbActiveTripDataSource(
+    private val regionDatabaseManager: RegionDatabaseManager,
+) : ActiveTripDataSource {
+    override suspend fun loadActiveTrips(
+        regionId: String,
+        serviceDate: LocalDate,
+        currentTimeSec: Int,
+        routeShortNames: Set<String>?,
+    ): List<TripInterpolationInput> {
+        return regionDatabaseManager.withRegionDao(regionId) { dao ->
+            val trips = dao.getActiveTripsAtTime(serviceDate, currentTimeSec)
+                .filter { summary ->
+                    routeShortNames.isNullOrEmpty() || summary.routeShortName in routeShortNames
+                }
+            trips.mapNotNull { trip ->
+                val stopTimes = dao.getTripStopTimes(trip.tripId)
+                if (stopTimes.size < 2) return@mapNotNull null
+                val stopsById = stopTimes.mapNotNull { st ->
+                    dao.getStopById(st.stopId)?.let { st.stopId to it }
+                }.toMap()
+                val shapePoints = trip.shapeId?.let { dao.getShapePoints(it) }.orEmpty()
+                TripInterpolationInput(
+                    tripId = trip.tripId,
+                    regionId = regionId,
+                    routeShortName = trip.routeShortName,
+                    routeId = trip.routeId,
+                    routeType = trip.routeType,
+                    headsign = trip.headsign,
+                    isLowFloor = trip.wheelchairAccessible,
+                    stopTimes = stopTimes,
+                    stopsById = stopsById,
+                    shapePoints = shapePoints,
+                )
+            }
+        }.orEmpty()
+    }
+}
+
+val coreDatabaseModule = module {
+    single { AppMetaDatabase.create(androidContext()) }
+    single { get<AppMetaDatabase>().installedRegionDao() }
+    single { get<AppMetaDatabase>().favoriteStopDao() }
+    single { get<AppMetaDatabase>().pinnedShortcutDao() }
+    single { get<AppMetaDatabase>().searchHistoryDao() }
+    single { get<AppMetaDatabase>().userPreferencesDao() }
+    single {
+        val regionsDir = File(androidContext().filesDir, "regions")
+        RegionDatabaseManager(regionsDir = regionsDir)
+    }
+}
+
+val coreNetworkModule = module {
+    single { SpojHttpClientFactory.create() }
+    single { ManifestClient(get()) }
+    single { AddressGeocoder(get()) }
+}
+
+val dataGtfsModule = module {
+    single { RegionRegistry() }
+    single { GtfsZipImporter() }
+    single {
+        val stagingDir = File(androidContext().cacheDir, "staging")
+        RegionUpdater(
+            regionRegistry = get(),
+            manifestClient = get(),
+            regionDatabaseManager = get(),
+            installedRegionDao = get(),
+            stagingDir = stagingDir,
+            gtfsZipImporter = get(),
+        )
+    }
+}
+
+val dataRealtimeModule = module {
+    single<ActiveTripDataSource> { RegionDbActiveTripDataSource(get()) }
+    single {
+        val registry: RegionRegistry = get()
+        val dataSource: ActiveTripDataSource = get()
+        val estimatedProviders = registry.enabledRegions().map { provider ->
+            ScheduleInterpolatedVehicleProvider(
+                regionId = provider.id,
+                timezone = ZoneId.of(provider.definition.timezone),
+                dataSource = dataSource,
+            )
+        }
+        RealtimeRegistry(
+            liveVehicleProviders = listOf(
+                BrnoRealtimeVehicleProvider(httpClient = get()),
+            ),
+            estimatedVehicleProviders = estimatedProviders,
+            alertProviders = listOf(
+                BrnoServiceAlertProvider(httpClient = get()),
+            ),
+        )
+    }
+}
+
+val featureRegionsModule = module {
+    single<RegionConnectivityChecker> { AndroidRegionConnectivityChecker(androidContext()) }
+    single<RegionsRepository> {
+        DefaultRegionsRepository(
+            context = androidContext(),
+            installedRegionDao = get(),
+            userPreferencesDao = get(),
+            regionDatabaseManager = get(),
+            regionUpdater = get(),
+            manifestClient = get(),
+        )
+    }
+    viewModel {
+        RegionsViewModel(
+            regionRegistry = get(),
+            repository = get(),
+            connectivityChecker = get(),
+        )
+    }
+}
+
+val appShellModule = module {
+    viewModel {
+        MoreOverviewViewModel(
+            installedRegionDao = get(),
+            userPreferencesDao = get(),
+            favoriteStopDao = get(),
+            realtimeRegistry = get(),
+        )
+    }
+}
+
+val spojModules = listOf(
+    coreDatabaseModule,
+    coreNetworkModule,
+    dataGtfsModule,
+    dataRealtimeModule,
+    featureRegionsModule,
+    featureDeparturesModule,
+    featureMapModule,
+    featureSearchModule,
+    featureWidgetModule,
+    appShellModule,
+)

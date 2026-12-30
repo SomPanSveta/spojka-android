@@ -1,0 +1,115 @@
+package dev.spoj.transit.feature.map
+
+import dev.spoj.transit.core.model.BoundingBox
+import dev.spoj.transit.core.model.Departure
+import dev.spoj.transit.core.model.ServiceAlert
+import dev.spoj.transit.core.model.Stop
+import dev.spoj.transit.core.model.VehiclePosition
+
+/**
+ * Pure Kotlin geographic coordinate used for polylines and camera requests.
+ */
+data class GeoPoint(
+    val lat: Double,
+    val lon: Double,
+)
+
+/**
+ * Navigation arguments accepted by [TransitMapScreen].
+ */
+data class MapNavArgs(
+    val regionId: String? = null,
+    val focusStopId: String? = null,
+    val trackTripId: String? = null,
+    val filterRouteShortName: String? = null,
+    val highlightRoutePolyline: List<GeoPoint> = emptyList(),
+)
+
+/**
+ * One-shot camera focus request dispatched from [MapViewModel] to the MapLibre host.
+ */
+data class MapCameraTarget(
+    val lat: Double,
+    val lon: Double,
+    val zoom: Double = 14.0,
+    val animate: Boolean = true,
+    val requestId: Long = 0L,
+)
+
+enum class MapFilterCategory {
+    ALL,
+    TRAM,
+    BUS,
+    TROLLEYBUS,
+    RAIL,
+    FAVORITES,
+}
+
+data class MapFilterState(
+    val category: MapFilterCategory = MapFilterCategory.ALL,
+    val routeShortName: String? = null,
+)
+
+data class VehicleStopEta(
+    val stopSequence: Int,
+    val stopId: String,
+    val stopName: String,
+    val platformCode: String?,
+    val scheduledDepartureSec: Int,
+    val estimatedDepartureSec: Int,
+    val isPassed: Boolean,
+    val isNextStop: Boolean,
+    val wheelchairAccessible: Boolean,
+)
+
+data class SelectedStopDetail(
+    val stop: Stop,
+    val platforms: List<Stop>,
+    val isFavorite: Boolean,
+    val departures: List<Departure>,
+    val alerts: List<ServiceAlert>,
+    val currentTimeSec: Int = 0,
+    val isLoading: Boolean = false,
+)
+
+data class SelectedVehicleDetail(
+    val vehicle: VehiclePosition,
+    val routePolyline: List<GeoPoint>,
+    val routeColorHex: String? = null,
+    val stops: List<VehicleStopEta> = emptyList(),
+    val alerts: List<ServiceAlert> = emptyList(),
+    val hasAirConditioning: Boolean = false,
+    val bikesAllowed: Boolean = false,
+    val isLoading: Boolean = false,
+)
+
+data class MapRegionOption(
+    val regionId: String,
+    val displayName: String,
+    val bbox: BoundingBox,
+    val isInstalled: Boolean,
+)
+
+data class MapUiState(
+    val activeRegionId: String = "",
+    val activeRegionName: String = "",
+    val availableRegions: List<MapRegionOption> = emptyList(),
+    val isRegionInstalled: Boolean = false,
+    val visibleStops: List<Stop> = emptyList(),
+    val favoriteStopIds: Set<String> = emptySet(),
+    val allVehicles: List<VehiclePosition> = emptyList(),
+    val filteredVehicles: List<VehiclePosition> = emptyList(),
+    val liveVehicleCount: Int = 0,
+    val estimatedVehicleCount: Int = 0,
+    val filter: MapFilterState = MapFilterState(),
+    val selectedStop: SelectedStopDetail? = null,
+    val selectedVehicle: SelectedVehicleDetail? = null,
+    val highlightedPolyline: List<GeoPoint> = emptyList(),
+    val highlightedPolylineColorHex: String? = null,
+    val activeAlerts: List<ServiceAlert> = emptyList(),
+    val cameraTarget: MapCameraTarget? = null,
+    val lastVehicleUpdateEpochMs: Long? = null,
+    val isPollingVehicles: Boolean = false,
+    val userLocation: GeoPoint? = null,
+    val errorMessage: String? = null,
+)

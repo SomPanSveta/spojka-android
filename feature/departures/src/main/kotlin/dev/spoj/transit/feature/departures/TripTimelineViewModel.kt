@@ -1,0 +1,75 @@
+package dev.spoj.transit.feature.departures
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dev.spoj.transit.core.model.Departure
+import dev.spoj.transit.core.model.VehiclePosition
+import dev.spoj.transit.core.model.VehiclePositionSource
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.Clock
+import java.time.ZoneId
+
+data class TripTimelineUiState(
+    val regionId: String? = null,
+    val departure: Departure? = null,
+    val isLoading: Boolean = false,
+    val rows: List<TripTimelineRowUiModel> = emptyList(),
+    val matchedVehicle: VehiclePosition? = null,
+    val vehicleSource: VehiclePositionSource = VehiclePositionSource.SCHEDULE_ESTIMATED,
+)
+
+class TripTimelineViewModel(
+    private val repository: DeparturesRepository,
+    private val clock: Clock = Clock.systemDefaultZone(),
+    private val zoneId: ZoneId = ZoneId.of("Europe/Prague"),
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(TripTimelineUiState())
+    val uiState: StateFlow<TripTimelineUiState> = _uiState.asStateFlow()
+
+    private var loadJob: Job? = null
+
+    fun loadTrip(regionId: String, departure: Departure) {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            _uiState.value = TripTimelineUiState(
+                regionId = regionId,
+                departure = departure,
+                isLoading = true,
+            )
+
+            val stops = repository.loadTripTimeline(regionId, departure.tripId)
+            val zoned = clock.instant().atZone(zoneId)
+            val spilloverOffsetSec = (departure.scheduledDepartureSec - departure.effectiveTimeSec)
+                .coerceAtLeast(0)
+            val nowSec = zoned.hour * 3600 + zoned.minute * 60 + zoned.second + spilloverOffsetSec
+
+            val vehicles = repository
+                .loadRealtimeVehicles(regionId, setOf(departure.routeShortName))
+                .getOrDefault(emptyList())
+
+            val matched = vehicles.firstOrNull { it.tripId == departure.tripId }
+                ?: vehicles.firstOrNull { it.routeShortName == departure.routeShortName }
+
+            val timelineRows = DeparturesLogic.buildTripTimelineRows(
+                stops = stops,
+                nowSec = nowSec,
+                matchedVehicle = matched,
+            )
+
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    rows = timelineRows,
+                    matchedVehicle = matched,
+                    vehicleSource = matched?.source ?: VehiclePositionSource.SCHEDULE_ESTIMATED,
+                )
+            }
+        }
+    }
+}

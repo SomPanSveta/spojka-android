@@ -75,6 +75,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -325,19 +326,35 @@ fun ConnectionDetailScreen(
                 ) {
                     OutlinedButton(
                         onClick = { shareItinerary(context, itinerary, summaryLocale) },
-                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp),
                     ) {
                         Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.detail_share))
+                        Text(
+                            text = stringResource(R.string.detail_share),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                     FilledTonalButton(
                         onClick = { addItineraryToCalendar(context, itinerary, serviceDate, summaryLocale) },
-                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp),
                     ) {
                         Icon(Icons.Rounded.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.detail_add_calendar))
+                        Text(
+                            text = stringResource(R.string.detail_add_calendar),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
@@ -384,17 +401,25 @@ private fun DepartureReminderCard(
                     text = stringResource(R.string.detail_reminder_title),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
                 listOf(5, 10).forEach { leadMin ->
+                    val a11yLabel = stringResource(R.string.detail_reminder_chip_min, leadMin)
                     FilterChip(
                         selected = selectedLeadMinutes == leadMin,
                         onClick = { onSelectLeadMinutes(leadMin) },
                         label = {
                             Text(
-                                text = stringResource(R.string.detail_reminder_chip_min, leadMin),
+                                text = "$leadMin min",
                                 maxLines = 1,
+                                softWrap = false,
                             )
+                        },
+                        modifier = Modifier.semantics {
+                            contentDescription = a11yLabel
                         },
                     )
                 }

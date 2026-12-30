@@ -5,6 +5,11 @@ All notable changes to **Spoj** (`dev.spoj.transit`) will be documented in this 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.1] - 2026-12-30
+
+### Fixed
+- **Single-Line Reminder & Action Row (`ConnectionDetailScreen`):** Locked `"Pripomenúť"` to a clean single line (`maxLines = 1`, `softWrap = false`) alongside compact `5 min` / `10 min` reminder chips (preserving full TalkBack `contentDescription`), and tightened the bottom Share / Calendar buttons so labels never wrap onto two broken lines on narrow screens.
+
 ## [0.5.0] - 2026-12-30
 
 ### Added

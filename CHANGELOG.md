@@ -5,6 +5,14 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.1] - 2026-12-30
+
+### Fixed
+- **Crash When Searching Duplicate OSM Addresses in Domov / Práca Shortcut Picker (`PlaceSearchSheet`, `AddressGeocoder`, `HomeSearchViewModel`):**
+  - Fixed a fatal `IllegalArgumentException: Key "addr_..." was already used` crash in `PlaceSearchSheet`'s `LazyColumn` triggered when OpenStreetMap Photon returned duplicate features with identical coordinates and label (e.g., querying `"ponetovicka"` in Brno returned both `municipality` and `cadastral_community` entries for *Ponětovice* at `49.1512118, 16.7495682`).
+  - Deduplicated Photon and Nominatim geocoder results in `AddressGeocoder` by normalized label + rounded coordinates, and hardened `PlaceSearchSheet` `LazyColumn` keys with `itemsIndexed(...)` so duplicate external results can never crash the UI.
+  - Fixed 1-tap routing on address-based **Domov / Práca** shortcuts (`HomeSearchViewModel.triggerPinnedShortcut`) so saved coordinates (`coord_...`) route as `RoutePlace.CoordinatePlace` (with walking to/from nearest stops) instead of an invalid `StopPlace`.
+
 ## [0.10.0] - 2026-12-30
 
 ### Improved

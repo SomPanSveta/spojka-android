@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DirectionsTransit
@@ -170,7 +170,7 @@ fun PlaceSearchSheet(
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }
-                    items(state.stopGroups, key = { "sg_${it.primaryStop.stopId}" }) { group ->
+                    itemsIndexed(state.stopGroups, key = { idx, it -> "sg_${idx}_${it.primaryStop.stopId}" }) { _, group ->
                         val isExpanded = group.primaryStop.stopId in state.expandedStopGroupKeys
                         Column {
                             Row(
@@ -281,7 +281,7 @@ fun PlaceSearchSheet(
                             )
                         }
                     } else {
-                        items(state.addresses, key = { "addr_${it.lat}_${it.lon}_${it.label}" }) { addr ->
+                        itemsIndexed(state.addresses, key = { idx, it -> "addr_${idx}_${it.lat}_${it.lon}_${it.label}" }) { _, addr ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()

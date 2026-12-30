@@ -102,4 +102,36 @@ class AddressGeocoderTest {
         val err = offlineGeocoder.search("Hlavní nádraží")
         assertTrue(err is GeocoderResult.OfflineOrError)
     }
+
+    @Test
+    fun `deduplicates identical Photon municipality and cadastral features for ponetovicka`() = runTest {
+        val engine = MockEngine {
+            respond(
+                content = """
+                    {
+                      "features": [
+                        {
+                          "geometry": {"coordinates": [16.6846889, 49.1726612]},
+                          "properties": {"name": "Ponětovická", "city": "Brno", "countrycode": "CZ"}
+                        },
+                        {
+                          "geometry": {"coordinates": [16.7495682, 49.1512118]},
+                          "properties": {"name": "Ponětovice", "city": "Ponětovice", "countrycode": "CZ"}
+                        },
+                        {
+                          "geometry": {"coordinates": [16.7495682, 49.1512118]},
+                          "properties": {"name": "Ponětovice", "city": "Ponětovice", "countrycode": "CZ"}
+                        }
+                      ]
+                    }
+                """.trimIndent(),
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+        }
+
+        val geocoder = AddressGeocoder(SpojHttpClientFactory.create(engine))
+        val res = geocoder.search("ponetovicka", bbox = brnoBbox) as GeocoderResult.Success
+        assertEquals(listOf("Ponětovická, Brno", "Ponětovice"), res.addresses.map { it.label })
+    }
 }

@@ -977,4 +977,37 @@ class SearchViewModelsTest {
         assertEquals(37_860, updated.arrivalTimeSec)
         assertEquals(TransferRisk.SAFE, (updated.legs[1] as ItineraryLeg.TransitLeg).transferRisk)
     }
+
+    @Test
+    fun `HomeSearchViewModel saves and routes address-based Domov shortcut as CoordinatePlace`() = runTest {
+        val repo = FakeSearchRepository()
+        val locProvider = object : UserLocationProvider {
+            override suspend fun getLastKnownLocation(): LocationSnapshot = LocationSnapshot(49.190, 16.612)
+        }
+        val vm = HomeSearchViewModel(repo, locProvider, fixedClock, pragueZone)
+        advanceUntilIdle()
+
+        vm.openPlacePicker(PlacePickerTarget.SHORTCUT_HOME)
+        vm.onPlaceSelected(
+            RoutePlace.CoordinatePlace(
+                lat = 49.1726612,
+                lon = 16.6846889,
+                label = "Ponětovická, Brno",
+            )
+        )
+        advanceUntilIdle()
+
+        val savedHome = vm.uiState.value.homeShortcut
+        assertNotNull(savedHome)
+        assertEquals("Ponětovická, Brno", savedHome!!.stopName)
+        assertTrue(savedHome.stopId.startsWith("coord_"))
+
+        val launched = vm.triggerPinnedShortcut(ShortcutType.HOME)
+        assertNotNull(launched)
+        val destCoord = launched!!.destination as? RoutePlace.CoordinatePlace
+        assertNotNull("Address shortcut must route as CoordinatePlace, not StopPlace", destCoord)
+        assertEquals("Ponětovická, Brno", destCoord!!.label)
+        assertEquals(49.1726612, destCoord.lat, 1e-6)
+        assertEquals(16.6846889, destCoord.lon, 1e-6)
+    }
 }

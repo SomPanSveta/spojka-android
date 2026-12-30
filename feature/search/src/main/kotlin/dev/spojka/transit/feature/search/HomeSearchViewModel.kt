@@ -419,12 +419,20 @@ class HomeSearchViewModel(
             return null
         }
 
-        val dest = RoutePlace.StopPlace(
-            stopId = shortcut.stopId,
-            stopName = shortcut.stopName,
-            lat = shortcut.lat,
-            lon = shortcut.lon,
-        )
+        val dest: RoutePlace = if (shortcut.stopId.startsWith("coord_")) {
+            RoutePlace.CoordinatePlace(
+                lat = shortcut.lat,
+                lon = shortcut.lon,
+                label = shortcut.stopName,
+            )
+        } else {
+            RoutePlace.StopPlace(
+                stopId = shortcut.stopId,
+                stopName = shortcut.stopName,
+                lat = shortcut.lat,
+                lon = shortcut.lon,
+            )
+        }
         val origin = state.currentLocation?.let {
             RoutePlace.CoordinatePlace(it.lat, it.lon, label = null)
         } ?: state.origin

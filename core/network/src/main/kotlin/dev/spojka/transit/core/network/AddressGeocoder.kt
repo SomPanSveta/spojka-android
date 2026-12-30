@@ -158,26 +158,28 @@ class AddressGeocoder(
             "Photon returned HTTP ${response.status.value}"
         }
         val dto: PhotonResponseDto = response.body()
-        return dto.features.mapNotNull { feature ->
-            val coords = feature.geometry?.coordinates ?: return@mapNotNull null
-            if (coords.size < 2) return@mapNotNull null
-            val lon = coords[0]
-            val lat = coords[1]
-            val props = feature.properties
-            val label = formatPhotonLabel(props)
-            if (label.isBlank()) return@mapNotNull null
-            GeocodedAddress(
-                label = label,
-                street = props?.street,
-                houseNumber = props?.houseNumber,
-                city = props?.city,
-                postcode = props?.postcode,
-                countryCode = props?.countryCode?.uppercase(),
-                lat = lat,
-                lon = lon,
-                source = GeocoderSource.PHOTON,
-            )
-        }
+        return deduplicateAddresses(
+            dto.features.mapNotNull { feature ->
+                val coords = feature.geometry?.coordinates ?: return@mapNotNull null
+                if (coords.size < 2) return@mapNotNull null
+                val lon = coords[0]
+                val lat = coords[1]
+                val props = feature.properties
+                val label = formatPhotonLabel(props)
+                if (label.isBlank()) return@mapNotNull null
+                GeocodedAddress(
+                    label = label,
+                    street = props?.street,
+                    houseNumber = props?.houseNumber,
+                    city = props?.city,
+                    postcode = props?.postcode,
+                    countryCode = props?.countryCode?.uppercase(),
+                    lat = lat,
+                    lon = lon,
+                    source = GeocoderSource.PHOTON,
+                )
+            }
+        )
     }
 
     private suspend fun queryNominatim(
@@ -199,26 +201,28 @@ class AddressGeocoder(
             "Nominatim returned HTTP ${response.status.value}"
         }
         val places: List<NominatimPlaceDto> = response.body()
-        return places.mapNotNull { place ->
-            val lat = place.lat?.toDoubleOrNull() ?: return@mapNotNull null
-            val lon = place.lon?.toDoubleOrNull() ?: return@mapNotNull null
-            val addr = place.address
-            val city = addr?.city ?: addr?.town ?: addr?.village
-            val label = place.displayName?.trim().takeIf { !it.isNullOrEmpty() }
-                ?: listOfNotNull(addr?.road, addr?.houseNumber, city).joinToString(" ")
-            if (label.isBlank()) return@mapNotNull null
-            GeocodedAddress(
-                label = label,
-                street = addr?.road,
-                houseNumber = addr?.houseNumber,
-                city = city,
-                postcode = addr?.postcode,
-                countryCode = addr?.countryCode?.uppercase(),
-                lat = lat,
-                lon = lon,
-                source = GeocoderSource.NOMINATIM,
-            )
-        }
+        return deduplicateAddresses(
+            places.mapNotNull { place ->
+                val lat = place.lat?.toDoubleOrNull() ?: return@mapNotNull null
+                val lon = place.lon?.toDoubleOrNull() ?: return@mapNotNull null
+                val addr = place.address
+                val city = addr?.city ?: addr?.town ?: addr?.village
+                val label = place.displayName?.trim().takeIf { !it.isNullOrEmpty() }
+                    ?: listOfNotNull(addr?.road, addr?.houseNumber, city).joinToString(" ")
+                if (label.isBlank()) return@mapNotNull null
+                GeocodedAddress(
+                    label = label,
+                    street = addr?.road,
+                    houseNumber = addr?.houseNumber,
+                    city = city,
+                    postcode = addr?.postcode,
+                    countryCode = addr?.countryCode?.uppercase(),
+                    lat = lat,
+                    lon = lon,
+                    source = GeocoderSource.NOMINATIM,
+                )
+            }
+        )
     }
 
     private fun formatPhotonLabel(props: PhotonPropertiesDto?): String {
@@ -236,6 +240,15 @@ class AddressGeocoder(
             primary.takeIf { it.isNotBlank() },
             locality?.takeIf { !primary.contains(it, ignoreCase = true) },
         ).joinToString(", ")
+    }
+
+    private fun deduplicateAddresses(addresses: List<GeocodedAddress>): List<GeocodedAddress> {
+        if (addresses.size <= 1) return addresses
+        val seen = LinkedHashSet<String>(addresses.size)
+        return addresses.filter { addr ->
+            val key = "${TextNormalizer.toAsciiLowercase(addr.label)}|${(addr.lat * 10_000).toLong()}|${(addr.lon * 10_000).toLong()}"
+            seen.add(key)
+        }
     }
 
     private fun buildCacheKey(query: String, bbox: BoundingBox?, limit: Int): String {

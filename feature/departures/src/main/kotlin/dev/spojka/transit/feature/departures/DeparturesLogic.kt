@@ -1,9 +1,11 @@
 package dev.spojka.transit.feature.departures
 
+import androidx.compose.runtime.Immutable
 import dev.spojka.transit.core.database.region.StopTimetableGrid
 import dev.spojka.transit.core.database.region.TripTimelineStop
 import dev.spojka.transit.core.model.Departure
 import dev.spojka.transit.core.model.ElevatorOutage
+import dev.spojka.transit.core.model.GtfsStopIdNormalizer
 import dev.spojka.transit.core.model.GtfsTime
 import dev.spojka.transit.core.model.OccupancyStatus
 import dev.spojka.transit.core.model.ServiceAlert
@@ -13,6 +15,7 @@ import dev.spojka.transit.core.model.VehiclePositionSource
 import dev.spojka.transit.data.realtime.ElevatorOutageProvider
 import kotlin.math.max
 
+@Immutable
 data class DepartureFilterState(
     val selectedLine: String? = null,
     val selectedHeadsign: String? = null,
@@ -22,6 +25,7 @@ data class DepartureFilterState(
         get() = selectedLine != null || selectedHeadsign != null || selectedPlatform != null
 }
 
+@Immutable
 data class DepartureRowUiModel(
     val departure: Departure,
     val liveEffectiveTimeSec: Int,
@@ -52,6 +56,7 @@ enum class TripStopStatus {
     UPCOMING,
 }
 
+@Immutable
 data class TripTimelineRowUiModel(
     val stop: TripTimelineStop,
     val status: TripStopStatus,
@@ -62,11 +67,13 @@ data class TripTimelineRowUiModel(
     val formattedTime: String,
 )
 
+@Immutable
 data class TimetableMinuteCell(
     val minute: Int,
     val isNextDeparture: Boolean,
 )
 
+@Immutable
 data class TimetableHourRow(
     val hour: Int,
     val minutes: List<TimetableMinuteCell>,
@@ -100,10 +107,12 @@ object DeparturesLogic {
 
         return scheduled.mapIndexed { index, dep ->
             val matchedVehicle = vehiclesByTripId[dep.tripId]
-                ?: liveGpsByLine[dep.routeShortName]?.firstOrNull { v ->
-                    v.headsign.isNullOrBlank() ||
-                        TextNormalizer.toAsciiLowercase(v.headsign!!) ==
-                        TextNormalizer.toAsciiLowercase(dep.headsign)
+                ?: liveGpsByLine[dep.routeShortName]?.let { candidates ->
+                    val depHeadsignNorm = TextNormalizer.toAsciiLowercase(dep.headsign)
+                    candidates.firstOrNull { v ->
+                        v.headsign.isNullOrBlank() ||
+                            TextNormalizer.toAsciiLowercase(v.headsign!!) == depHeadsignNorm
+                    }
                 }
 
             val isLiveGps = matchedVehicle?.source == VehiclePositionSource.LIVE_GPS
@@ -212,12 +221,25 @@ object DeparturesLogic {
         val delaySec = if (isLiveGps) matchedVehicle?.delaySeconds else null
         val appliedDelay = delaySec ?: 0
 
-        // Determine current stop index from vehicle telemetry if available, else from live clock time
+        // Determine current stop index from vehicle telemetry (supporting zero-padded KORDIS stop IDs)
         val currentIdx: Int = run {
             val vehicleNextId = matchedVehicle?.nextStopId
             if (!vehicleNextId.isNullOrBlank()) {
-                val idx = ordered.indexOfFirst { it.stopId == vehicleNextId }
+                val normNext = GtfsStopIdNormalizer.normalize(vehicleNextId)
+                val idx = ordered.indexOfFirst { GtfsStopIdNormalizer.normalize(it.stopId) == normNext }
                 if (idx >= 0) return@run idx
+            }
+            val vehicleLastId = matchedVehicle?.lastStopId
+            if (!vehicleLastId.isNullOrBlank()) {
+                val normLast = GtfsStopIdNormalizer.normalize(vehicleLastId)
+                val lastIdx = ordered.indexOfFirst { GtfsStopIdNormalizer.normalize(it.stopId) == normLast }
+                if (lastIdx >= 0) {
+                    return@run if (matchedVehicle.isAtStop) {
+                        lastIdx
+                    } else {
+                        (lastIdx + 1).coerceAtMost(ordered.lastIndex)
+                    }
+                }
             }
             val firstNotPassed = ordered.indexOfFirst { stop ->
                 (stop.departureSec + appliedDelay) >= nowSec

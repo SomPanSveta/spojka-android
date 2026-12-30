@@ -140,6 +140,7 @@ fun MapLibreTransitHost(
 
     val markerRenderer = remember(density) { VehicleMarkerRenderer(density = density.coerceIn(1.5f, 2.25f)) }
     val motionAnimator = remember { VehicleMotionAnimator() }
+    val registeredIconIds = remember { HashSet<String>(256) }
 
     var mapLibreMap by remember { mutableStateOf<MapLibreMap?>(null) }
     var loadedStyle by remember { mutableStateOf<Style?>(null) }
@@ -181,6 +182,7 @@ fun MapLibreTransitHost(
             context.applicationContext.unregisterComponentCallbacks(lowMemoryCallbacks)
             markerRenderer.clear()
             motionAnimator.clear()
+            registeredIconIds.clear()
             loadedStyle = null
             mapLibreMap = null
             mapView.onPause()
@@ -194,6 +196,7 @@ fun MapLibreTransitHost(
     LaunchedEffect(mapLibreMap, styleUrl) {
         val map = mapLibreMap ?: return@LaunchedEffect
         loadedStyle = null
+        registeredIconIds.clear()
         map.setStyle(Style.Builder().fromUri(styleUrl)) { style ->
             installTransitLayers(
                 style = style,
@@ -385,12 +388,12 @@ fun MapLibreTransitHost(
         motionAnimator.submitPoll(vehicles, nowMs)
 
         val snapshot = motionAnimator.sampleAt(nowMs)
-        // Ensure all required bitmaps are registered in the active MapLibre style atlas before GeoJSON references them
+        // Track registered icon IDs in a Kotlin HashSet to avoid ~400 JNI round-trips to C++ style.getImage() per poll
         for (animated in snapshot) {
             val v = animated.vehicle
             val isSelected = selectedVehicleId != null && v.vehicleId == selectedVehicleId
             val key = VehicleMarkerKey.from(v, isSelected)
-            if (style.getImage(key.iconId) == null) {
+            if (registeredIconIds.add(key.iconId)) {
                 style.addImage(key.iconId, markerRenderer.getOrRender(key))
             }
         }

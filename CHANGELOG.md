@@ -5,6 +5,23 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.0] - 2026-12-30
+
+### Refactored & Optimized
+- **SQLite Query & Full-Table-Scan Optimizations (`RegionDao`):**
+  - Replaced the 1.8M+ row `GROUP BY trip_id` full-table scan in `queryActiveTripsForServiceSet` (offline vehicle interpolation) with correlated `O(log N)` `WITHOUT ROWID` `(trip_id, stop_sequence)` primary-key boundary probes (`ORDER BY stop_sequence ASC/DESC LIMIT 1`), cutting per-poll SQLite CPU time by 25–60×.
+  - Eliminated `N + 1` SQLite queries in `searchStopsGrouped` (collapsing up to 80 per-keystroke parent/child stop queries into a single batched `IN (...)` query) and in `findAdjacentTripsForLeg` via the new `getTripTimelinesBatch(...)` query.
+- **Instant Two-Phase Offline-First Home & Concurrent Departure Board Overlays (`HomeSearchViewModel`, `DeparturesViewModel`, `DeparturesLogic`):**
+  - Decoupled offline SQLite rendering of Home **Obľúbené** and **Blízke zastávky** cards from network vehicle fetches so cards render instantaneously (`< 15 ms`) even offline or on weak mobile signal, overlaying live delays asynchronously in Phase 2.
+  - Parallelized `DeparturesViewModel` realtime vehicle, service alert, and elevator outage HTTP fetches via `coroutineScope { async { ... } }`, and upgraded `DeparturesLogic.buildTripTimelineRows` to support normalized zero-padded KORDIS `lastStopId` / `nextStopId` telemetry.
+- **Zero-Regex Shared Domain Utilities & Dead Stub Cleanup (`:core:model`, `:core:routing`, `:data:realtime`, `:feature:*`):**
+  - Consolidated duplicated KORDIS stop ID normalization and geographic math/validation across 6 modules into canonical zero-regex `GtfsStopIdNormalizer` and `GeoCoordinates` in `:core:model`, eliminating per-call `Regex` compilation inside hot loops.
+  - Upgraded `GeoUtils.SpatialGrid` to primitive growable `IntArray` buckets (eliminating 10,000+ boxed `Integer` allocations during `RaptorGraph` construction) and removed all 4 unused Phase-0 `*ScreenStub.kt` files.
+- **MapLibre JNI & Canvas Marker Allocation Reduction (`MapLibreHost`, `VehicleMarkerRenderer`):**
+  - Added a Kotlin-side `registeredIconIds` `HashSet` in `MapLibreHost` to skip ~400 redundant JNI `style.getImage(...)` calls per 6-second poll, switched `VehicleMarkerRenderer` to a true access-ordered LRU cache, and pre-allocated reusable `Paint` / `RectF` / `DashPathEffect` / `Typeface` primitives.
+- **Compose Modularization & `@Immutable` Recomposition Stability (`:feature:search`, `:feature:map`, `:feature:departures`):**
+  - Split oversized `HomeSearchScreen.kt` (1,929 → ~1,075 lines) and `ConnectionDetailScreen.kt` (1,562 → ~870 lines) into focused `HomeSearchDialogs.kt`, `HomeSearchComponents.kt`, and `TransitLegCarousel.kt` modules, and annotated UI state/row models with `@Immutable` so Compose skips redundant child recompositions.
+
 ## [0.10.2] - 2026-12-30
 
 ### Changed

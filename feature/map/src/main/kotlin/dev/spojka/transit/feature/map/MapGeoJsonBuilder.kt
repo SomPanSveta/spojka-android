@@ -1,13 +1,13 @@
 package dev.spojka.transit.feature.map
 
 import dev.spojka.transit.core.model.BikeshareStation
+import dev.spojka.transit.core.model.GeoCoordinates
 import dev.spojka.transit.core.model.Stop
 import dev.spojka.transit.core.model.VehiclePosition
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
-import kotlin.math.abs
 
 /**
  * Pure Kotlin GeoJSON builder for MapLibre sources (clustered stops, animated vehicles,
@@ -55,12 +55,7 @@ object MapGeoJsonBuilder {
      * like Trenčín's (-1.0, -1.0) or (0.0, 0.0).
      */
     fun isValidCoordinate(lat: Double, lon: Double): Boolean =
-        lat.isFinite() &&
-            lon.isFinite() &&
-            lat in -90.0..90.0 &&
-            lon in -180.0..180.0 &&
-            abs(lat) > 1.0 &&
-            abs(lon) > 1.0
+        GeoCoordinates.isValid(lat, lon)
 
     fun buildStopsFeatureCollection(
         stops: List<Stop>,

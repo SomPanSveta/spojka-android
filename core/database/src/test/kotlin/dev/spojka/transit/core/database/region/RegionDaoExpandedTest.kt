@@ -129,6 +129,23 @@ class RegionDaoExpandedTest {
                     )
                     assertEquals(1, active.size)
                     assertEquals("T_WORK_1", active[0].tripId)
+
+                    // Batched timelines & surrounding leg trips query
+                    val batched = dao.getTripTimelinesBatch(listOf("T_WORK_1", "T_WORK_2", "T_WORK_3"))
+                    assertEquals(setOf("T_WORK_1", "T_WORK_2", "T_WORK_3"), batched.keys)
+                    assertEquals(2, batched["T_WORK_2"]!!.size)
+
+                    val laterTrips = dao.findAdjacentTripsForLeg(
+                        routeId = "R1",
+                        fromStopId = "HL_P2", // sibling platform of HL_P1 via STATION_HL
+                        toStopId = "CESKA_1",
+                        serviceDate = java.time.LocalDate.of(2026, 12, 28),
+                        currentScheduledDepartureSec = 28_800,
+                        currentTripId = "T_WORK_1",
+                        direction = +1,
+                        limit = 5,
+                    )
+                    assertEquals(listOf("T_WORK_2", "T_WORK_3"), laterTrips.map { it.tripId })
                 }
             }
         } finally {
@@ -183,10 +200,12 @@ class RegionDaoExpandedTest {
                 // 08:00 -> 08:10
                 st.execute("INSERT INTO stop_times VALUES ('T_WORK_1', 1, 'HL_P1', 28800, 28800, 0, 0, NULL)")
                 st.execute("INSERT INTO stop_times VALUES ('T_WORK_1', 2, 'CESKA_1', 29400, 29400, 0, 0, NULL)")
-                // 08:15
+                // 08:15 -> 08:25
                 st.execute("INSERT INTO stop_times VALUES ('T_WORK_2', 1, 'HL_P1', 29700, 29700, 0, 0, NULL)")
-                // 09:05
+                st.execute("INSERT INTO stop_times VALUES ('T_WORK_2', 2, 'CESKA_1', 30300, 30300, 0, 0, NULL)")
+                // 09:05 -> 09:15
                 st.execute("INSERT INTO stop_times VALUES ('T_WORK_3', 1, 'HL_P1', 32700, 32700, 0, 0, NULL)")
+                st.execute("INSERT INTO stop_times VALUES ('T_WORK_3', 2, 'CESKA_1', 33300, 33300, 0, 0, NULL)")
                 // Saturday 09:30
                 st.execute("INSERT INTO stop_times VALUES ('T_SAT_1', 1, 'HL_P1', 34200, 34200, 0, 0, NULL)")
 

@@ -1,5 +1,6 @@
 package dev.spojka.transit.feature.departures
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.spojka.transit.core.database.region.StopGroup
@@ -10,6 +11,8 @@ import dev.spojka.transit.core.model.ServiceAlert
 import dev.spojka.transit.core.model.VehiclePosition
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,6 +27,7 @@ enum class DeparturesModeTab {
     LINES,
 }
 
+@Immutable
 data class DeparturesUiState(
     val activeRegionId: String? = null,
     val selectedStopGroup: StopGroup? = null,
@@ -289,11 +293,24 @@ class DeparturesViewModel(
                     )
                 }
 
-                // Phase 2: Smooth async overlay of live vehicle delays, occupancy, service alerts & elevator outages
+                // Phase 2: Concurrent async overlay of live vehicle delays, service alerts & elevator outages
                 val lineSet = lines.toSet()
-                val vehicles = repository.loadRealtimeVehicles(regionId, lineSet.ifEmpty { null }).getOrDefault(emptyList())
-                val alerts = repository.loadServiceAlerts(regionId).getOrDefault(emptyList())
-                val allElevatorOutages = repository.loadElevatorOutages(regionId).getOrDefault(emptyList())
+                val (vehicles, alerts, allElevatorOutages) = coroutineScope {
+                    val vehiclesDeferred = async {
+                        repository.loadRealtimeVehicles(regionId, lineSet.ifEmpty { null }).getOrDefault(emptyList())
+                    }
+                    val alertsDeferred = async {
+                        repository.loadServiceAlerts(regionId).getOrDefault(emptyList())
+                    }
+                    val outagesDeferred = async {
+                        repository.loadElevatorOutages(regionId).getOrDefault(emptyList())
+                    }
+                    Triple(
+                        vehiclesDeferred.await(),
+                        alertsDeferred.await(),
+                        outagesDeferred.await(),
+                    )
+                }
                 vehiclesCache = vehicles
 
                 val overlaidRows = DeparturesLogic.mergeLiveDelays(scheduled, vehicles, nowSec)

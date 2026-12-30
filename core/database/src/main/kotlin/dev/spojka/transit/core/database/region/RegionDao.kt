@@ -3,6 +3,7 @@ package dev.spojka.transit.core.database.region
 import dev.spojka.transit.core.model.CalendarDateException
 import dev.spojka.transit.core.model.Departure
 import dev.spojka.transit.core.model.FeedMeta
+import dev.spojka.transit.core.model.GeoCoordinates
 import dev.spojka.transit.core.model.GtfsDate
 import dev.spojka.transit.core.model.GtfsTime
 import dev.spojka.transit.core.model.NearbyStop
@@ -17,11 +18,7 @@ import dev.spojka.transit.core.model.TextNormalizer
 import dev.spojka.transit.core.model.Transfer
 import java.time.DayOfWeek
 import java.time.LocalDate
-import kotlin.math.asin
 import kotlin.math.cos
-import kotlin.math.pow
-import kotlin.math.sin
-import kotlin.math.sqrt
 
 data class ActiveTripSummary(
     val tripId: String,
@@ -258,13 +255,32 @@ class RegionDao(
             }
         }.distinct()
 
-        val parentsById = mutableMapOf<String, Stop>()
-        val childrenByParent = mutableMapOf<String, List<Stop>>()
-        for (parentId in parentIdsToLoad) {
-            getStopById(parentId)?.let { parentsById[parentId] = it }
-            val kids = getChildStops(parentId)
-            if (kids.isNotEmpty()) {
-                childrenByParent[parentId] = kids
+        val parentsById = HashMap<String, Stop>(parentIdsToLoad.size)
+        val childrenByParent = HashMap<String, MutableList<Stop>>(parentIdsToLoad.size)
+        if (parentIdsToLoad.isNotEmpty()) {
+            val parentSet = parentIdsToLoad.toHashSet()
+            for (chunk in parentIdsToLoad.chunked(200)) {
+                val ph = chunk.joinToString(",") { "?" }
+                val batchSql = """
+                    SELECT stop_id, stop_name, stop_name_ascii, stop_lat, stop_lon,
+                           location_type, parent_station, platform_code, zone_id, wheelchair_boarding
+                    FROM stops
+                    WHERE stop_id IN ($ph) OR parent_station IN ($ph)
+                    ORDER BY platform_code ASC, stop_id ASC
+                """.trimIndent()
+                val args = Array(chunk.size * 2) { idx -> chunk[idx % chunk.size] }
+                db.rawQuery(batchSql, args).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val row = cursor.readStop()
+                        if (row.stopId in parentSet) {
+                            parentsById[row.stopId] = row
+                        }
+                        val pId = row.parentStation
+                        if (!pId.isNullOrBlank() && pId in parentSet) {
+                            childrenByParent.getOrPut(pId) { ArrayList(4) }.add(row)
+                        }
+                    }
+                }
             }
         }
 
@@ -554,36 +570,50 @@ class RegionDao(
         )
     }
 
-    fun getTripTimeline(tripId: String): List<TripTimelineStop> {
-        val sql = """
-            SELECT st.stop_sequence, st.stop_id, s.stop_name, s.platform_code,
-                   st.arrival_sec, st.departure_sec, s.stop_lat, s.stop_lon, s.wheelchair_boarding,
-                   s.zone_id
-            FROM stop_times st
-            JOIN stops s ON s.stop_id = st.stop_id
-            WHERE st.trip_id = ?
-            ORDER BY st.stop_sequence ASC
-        """.trimIndent()
-        return db.rawQuery(sql, arrayOf(tripId)).use { cursor ->
-            buildList {
+    fun getTripTimeline(tripId: String): List<TripTimelineStop> =
+        getTripTimelinesBatch(listOf(tripId))[tripId].orEmpty()
+
+    /**
+     * Batch-loads ordered stop timelines for multiple [tripIds] in a single SQLite query
+     * (leveraging the `WITHOUT ROWID` `(trip_id, stop_sequence)` primary key).
+     */
+    fun getTripTimelinesBatch(tripIds: Collection<String>): Map<String, List<TripTimelineStop>> {
+        val uniqueIds = tripIds.filter { it.isNotBlank() }.distinct()
+        if (uniqueIds.isEmpty()) return emptyMap()
+
+        val result = HashMap<String, MutableList<TripTimelineStop>>(uniqueIds.size)
+        for (chunk in uniqueIds.chunked(250)) {
+            val ph = chunk.joinToString(",") { "?" }
+            val sql = """
+                SELECT st.trip_id, st.stop_sequence, st.stop_id, s.stop_name, s.platform_code,
+                       st.arrival_sec, st.departure_sec, s.stop_lat, s.stop_lon, s.wheelchair_boarding,
+                       s.zone_id
+                FROM stop_times st
+                JOIN stops s ON s.stop_id = st.stop_id
+                WHERE st.trip_id IN ($ph)
+                ORDER BY st.trip_id ASC, st.stop_sequence ASC
+            """.trimIndent()
+            db.rawQuery(sql, chunk.toTypedArray()).use { cursor ->
                 while (cursor.moveToNext()) {
-                    add(
+                    val tid = cursor.getString(0) ?: continue
+                    result.getOrPut(tid) { ArrayList(24) }.add(
                         TripTimelineStop(
-                            stopSequence = cursor.getInt(0),
-                            stopId = cursor.getString(1).orEmpty(),
-                            stopName = cursor.getString(2).orEmpty(),
-                            platformCode = cursor.getString(3),
-                            arrivalSec = cursor.getInt(4),
-                            departureSec = cursor.getInt(5),
-                            lat = cursor.getDouble(6),
-                            lon = cursor.getDouble(7),
-                            wheelchairBoarding = cursor.getInt(8),
-                            zoneId = cursor.getString(9),
+                            stopSequence = cursor.getInt(1),
+                            stopId = cursor.getString(2).orEmpty(),
+                            stopName = cursor.getString(3).orEmpty(),
+                            platformCode = cursor.getString(4),
+                            arrivalSec = cursor.getInt(5),
+                            departureSec = cursor.getInt(6),
+                            lat = cursor.getDouble(7),
+                            lon = cursor.getDouble(8),
+                            wheelchairBoarding = cursor.getInt(9),
+                            zoneId = cursor.getString(10),
                         )
                     )
                 }
             }
         }
+        return result
     }
 
     /**
@@ -736,8 +766,9 @@ class RegionDao(
                 }
             }
 
+        val timelinesByTrip = getTripTimelinesBatch(deduped.map { it.tripId })
         return deduped.mapNotNull { candidate ->
-            val fullTimeline = getTripTimeline(candidate.tripId)
+            val fullTimeline = timelinesByTrip[candidate.tripId].orEmpty()
             val slice = fullTimeline
                 .filter { it.stopSequence in candidate.boardSeq..candidate.alightSeq }
                 .map { stop ->
@@ -1133,29 +1164,37 @@ class RegionDao(
             ""
         }
 
+        // Probe only the first and last stop_sequence leaf of each active-service trip via the
+        // WITHOUT ROWID primary key (trip_id, stop_sequence) instead of scanning all stop_times rows.
         val sql = """
             SELECT t.trip_id, t.route_id, r.route_short_name, r.route_type,
                    t.trip_headsign, t.shape_id, t.wheelchair_accessible
             FROM trips t
             JOIN routes r ON r.route_id = t.route_id
-            JOIN (
-                SELECT trip_id, MIN(departure_sec) AS first_dep, MAX(arrival_sec) AS last_arr
-                FROM stop_times
-                GROUP BY trip_id
-                HAVING first_dep <= CAST(? AS INTEGER) AND last_arr >= CAST(? AS INTEGER)
-            ) bounds ON bounds.trip_id = t.trip_id
             WHERE t.service_id IN ($servicePlaceholders)
             $routeFilter
+              AND (
+                  SELECT st1.departure_sec FROM stop_times st1
+                  WHERE st1.trip_id = t.trip_id
+                  ORDER BY st1.stop_sequence ASC
+                  LIMIT 1
+              ) <= CAST(? AS INTEGER)
+              AND (
+                  SELECT st2.arrival_sec FROM stop_times st2
+                  WHERE st2.trip_id = t.trip_id
+                  ORDER BY st2.stop_sequence DESC
+                  LIMIT 1
+              ) >= CAST(? AS INTEGER)
             LIMIT ?
         """.trimIndent()
 
         val args = buildList {
-            add(querySec.toString())
-            add(querySec.toString())
             addAll(serviceIds)
             if (!routeIds.isNullOrEmpty()) {
                 addAll(routeIds)
             }
+            add(querySec.toString())
+            add(querySec.toString())
             add(limit.toString())
         }.toTypedArray()
 
@@ -1277,16 +1316,9 @@ class RegionDao(
     )
 
     companion object {
-        private const val EARTH_RADIUS_METERS = 6_371_000.0
         private const val GROUP_PROXIMITY_METERS = 250.0
 
-        fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
-            val dLat = Math.toRadians(lat2 - lat1)
-            val dLon = Math.toRadians(lon2 - lon1)
-            val a = sin(dLat / 2).pow(2) +
-                cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) * sin(dLon / 2).pow(2)
-            val c = 2 * asin(sqrt(a.coerceIn(0.0, 1.0)))
-            return EARTH_RADIUS_METERS * c
-        }
+        fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double =
+            GeoCoordinates.haversineMeters(lat1, lon1, lat2, lon2)
     }
 }

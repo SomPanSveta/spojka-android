@@ -1,5 +1,6 @@
 package dev.spojka.transit.feature.map
 
+import androidx.compose.runtime.Immutable
 import dev.spojka.transit.core.model.BikeshareStation
 import dev.spojka.transit.core.model.BoundingBox
 import dev.spojka.transit.core.model.Departure
@@ -12,6 +13,7 @@ import dev.spojka.transit.core.model.VehiclePosition
 /**
  * Pure Kotlin geographic coordinate used for polylines and camera requests.
  */
+@Immutable
 data class GeoPoint(
     val lat: Double,
     val lon: Double,
@@ -20,6 +22,7 @@ data class GeoPoint(
 /**
  * Navigation arguments accepted by [TransitMapScreen].
  */
+@Immutable
 data class MapNavArgs(
     val regionId: String? = null,
     val focusStopId: String? = null,
@@ -31,6 +34,7 @@ data class MapNavArgs(
 /**
  * One-shot camera focus request dispatched from [MapViewModel] to the MapLibre host.
  */
+@Immutable
 data class MapCameraTarget(
     val lat: Double,
     val lon: Double,
@@ -48,11 +52,13 @@ enum class MapFilterCategory {
     FAVORITES,
 }
 
+@Immutable
 data class MapFilterState(
     val category: MapFilterCategory = MapFilterCategory.ALL,
     val routeShortName: String? = null,
 )
 
+@Immutable
 data class VehicleStopEta(
     val stopSequence: Int,
     val stopId: String,
@@ -67,6 +73,7 @@ data class VehicleStopEta(
     val lon: Double = 0.0,
 )
 
+@Immutable
 data class SelectedStopDetail(
     val stop: Stop,
     val platforms: List<Stop>,
@@ -78,6 +85,7 @@ data class SelectedStopDetail(
     val isLoading: Boolean = false,
 )
 
+@Immutable
 data class SelectedVehicleDetail(
     val vehicle: VehiclePosition,
     val routePolyline: List<GeoPoint>,
@@ -89,6 +97,7 @@ data class SelectedVehicleDetail(
     val isLoading: Boolean = false,
 )
 
+@Immutable
 data class MapRegionOption(
     val regionId: String,
     val displayName: String,
@@ -96,6 +105,7 @@ data class MapRegionOption(
     val isInstalled: Boolean,
 )
 
+@Immutable
 data class MapUiState(
     val activeRegionId: String = "",
     val activeRegionName: String = "",

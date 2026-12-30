@@ -1,6 +1,8 @@
 package dev.spojka.transit.feature.search
 
 import dev.spojka.transit.core.model.ElevatorOutage
+import dev.spojka.transit.core.model.GeoCoordinates
+import dev.spojka.transit.core.model.GtfsStopIdNormalizer
 import dev.spojka.transit.core.model.PinnedRoute
 import dev.spojka.transit.core.model.TextNormalizer
 import dev.spojka.transit.core.routing.Itinerary
@@ -67,16 +69,11 @@ data class SearchTimeSelection(
  * Pure Kotlin compass helper producing Czech/Slovak 8-point cardinal labels (`S`, `SV`, `V`, `JV`, `J`, `JZ`, `Z`, `SZ`).
  */
 object CompassHelper {
-    private val LABELS = listOf("S", "SV", "V", "JV", "J", "JZ", "Z", "SZ")
-
     fun bearingDegrees(fromLat: Double, fromLon: Double, toLat: Double, toLon: Double): Float =
-        GeoMath.bearingDegrees(fromLat, fromLon, toLat, toLon)
+        GeoCoordinates.bearingDegrees(fromLat, fromLon, toLat, toLon)
 
-    fun cardinalLabel(bearingDegrees: Float): String {
-        val normalized = ((bearingDegrees % 360f) + 360f) % 360f
-        val idx = ((normalized + 22.5f) / 45f).toInt() % 8
-        return LABELS[idx]
-    }
+    fun cardinalLabel(bearingDegrees: Float): String =
+        GeoCoordinates.cardinalLabel(bearingDegrees)
 }
 
 fun RoutePlace.displayLabel(myLocationLabel: String = "Moja poloha"): String = when (this) {
@@ -221,20 +218,11 @@ object TripCompanionStateHolder {
  * `lastStopId` telemetry resolves accurately against static GTFS `stops` rows.
  */
 object StopIdNormalizer {
-    private val KORDIS_STOP_ID_REGEX = Regex("^U0*(\\d+)Z0*(\\d+)$", RegexOption.IGNORE_CASE)
+    fun normalize(rawStopId: String): String =
+        GtfsStopIdNormalizer.normalize(rawStopId)
 
-    fun normalize(rawStopId: String): String {
-        val trimmed = rawStopId.trim()
-        val match = KORDIS_STOP_ID_REGEX.matchEntire(trimmed) ?: return trimmed
-        return "U${match.groupValues[1]}Z${match.groupValues[2]}"
-    }
-
-    fun candidateIds(rawStopId: String): List<String> {
-        val trimmed = rawStopId.trim()
-        if (trimmed.isEmpty()) return emptyList()
-        val normalized = normalize(trimmed)
-        return if (normalized != trimmed) listOf(trimmed, normalized) else listOf(trimmed)
-    }
+    fun candidateIds(rawStopId: String): List<String> =
+        GtfsStopIdNormalizer.candidateIds(rawStopId)
 }
 
 /**

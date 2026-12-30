@@ -86,20 +86,56 @@ data class VehicleMarkerKey(
 class VehicleMarkerRenderer(
     private val density: Float = 2f,
 ) {
-    private val cache = LinkedHashMap<VehicleMarkerKey, Bitmap>()
+    private val cache = object : LinkedHashMap<VehicleMarkerKey, Bitmap>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<VehicleMarkerKey, Bitmap>?): Boolean =
+            size > MAX_CACHE_ENTRIES
+    }
     private var liveArrowBitmap: Bitmap? = null
     private var estimatedArrowBitmap: Bitmap? = null
     private var routeChevronBitmap: Bitmap? = null
 
+    // Reusable drawing primitives to avoid allocating 9+ Paint/RectF objects per rendered badge
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = BOLD_TYPEFACE
+        textAlign = Paint.Align.CENTER
+    }
+    private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = COLOR_SELECTED_HALO
+    }
+    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val outerContourPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+    }
+    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+    }
+    private val dotOuterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0xAA0F172A.toInt()
+    }
+    private val dotRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0xFFFFFFFF.toInt()
+    }
+    private val dotFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val pillRect = RectF()
+    private val haloRect = RectF()
+    private val shadowRect = RectF()
+    private val stdEstimatedDash = DashPathEffect(floatArrayOf(5.0f * density, 3.2f * density), 0f)
+    private val selEstimatedDash = DashPathEffect(floatArrayOf(5.0f * density * 1.16f, 3.2f * density * 1.16f), 0f)
+
+    @Synchronized
     fun getOrRender(key: VehicleMarkerKey): Bitmap {
         cache[key]?.takeIf { !it.isRecycled }?.let { return it }
         val bitmap = renderVehicleBadge(key)
-        if (cache.size >= MAX_CACHE_ENTRIES) {
-            val eldestKey = cache.entries.firstOrNull()?.key
-            if (eldestKey != null) {
-                cache.remove(eldestKey)
-            }
-        }
         cache[key] = bitmap
         return bitmap
     }
@@ -122,6 +158,7 @@ class VehicleMarkerRenderer(
         }
     }
 
+    @Synchronized
     fun clear() {
         cache.values.forEach { if (!it.isRecycled) it.recycle() }
         cache.clear()
@@ -144,15 +181,9 @@ class VehicleMarkerRenderer(
         val scale = if (key.isSelected) 1.16f else 1.0f
         val d = density * scale
 
-        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = style.onBadgeColor.toArgb()
-            textSize = 15.5f * d
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
-            if (!isLive) {
-                alpha = 240
-            }
-        }
+        textPaint.color = style.onBadgeColor.toArgb()
+        textPaint.textSize = 15.5f * d
+        textPaint.alpha = if (isLive) 255 else 240
 
         val textWidth = textPaint.measureText(label)
         val minPillWidth = 42f * d
@@ -168,73 +199,54 @@ class VehicleMarkerRenderer(
         }
         val canvas = Canvas(bitmap)
 
-        val rect = RectF(
-            outerPad,
-            outerPad,
-            outerPad + pillWidth,
-            outerPad + pillHeight,
-        )
+        pillRect.set(outerPad, outerPad, outerPad + pillWidth, outerPad + pillHeight)
         val cornerRadius = pillHeight / 2f
 
         // Selected halo ring
         if (key.isSelected) {
-            val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                this.style = Paint.Style.STROKE
-                strokeWidth = 4.0f * d
-                color = COLOR_SELECTED_HALO
-            }
-            val haloRect = RectF(rect).apply { inset(-3.2f * d, -3.2f * d) }
+            haloPaint.strokeWidth = 4.0f * d
+            haloRect.set(pillRect)
+            haloRect.inset(-3.2f * d, -3.2f * d)
             canvas.drawRoundRect(haloRect, cornerRadius + 3.2f * d, cornerRadius + 3.2f * d, haloPaint)
         }
 
         // High-contrast drop shadow for crisp visibility on light vector maps
-        val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.style = Paint.Style.FILL
-            color = if (isLive) 0x66000000 else 0x38000000
-        }
-        val shadowRect = RectF(rect).apply {
-            inset(-1.0f * d, -1.0f * d)
-            offset(0f, 2.2f * d)
-        }
+        shadowPaint.color = if (isLive) 0x66000000 else 0x38000000
+        shadowRect.set(pillRect)
+        shadowRect.inset(-1.0f * d, -1.0f * d)
+        shadowRect.offset(0f, 2.2f * d)
         canvas.drawRoundRect(shadowRect, cornerRadius + 1.0f * d, cornerRadius + 1.0f * d, shadowPaint)
 
         // Pill background fill: full vivid saturation for LIVE_GPS, distinct semi-opaque for SCHEDULE_ESTIMATED
-        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.style = Paint.Style.FILL
-            color = style.badgeColor.toArgb()
-            alpha = if (isLive) 255 else 210
-        }
-        canvas.drawRoundRect(rect, cornerRadius, cornerRadius, fillPaint)
+        fillPaint.color = style.badgeColor.toArgb()
+        fillPaint.alpha = if (isLive) 255 else 210
+        canvas.drawRoundRect(pillRect, cornerRadius, cornerRadius, fillPaint)
 
         // Outer dark hairline contour so white border never vanishes against light streets/buildings
-        val outerContourPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.style = Paint.Style.STROKE
-            strokeWidth = (if (isLive) 4.4f else 3.4f) * d
-            color = if (isLive) 0xCC0F172A.toInt() else 0x88334155.toInt()
-        }
-        canvas.drawRoundRect(rect, cornerRadius, cornerRadius, outerContourPaint)
+        outerContourPaint.strokeWidth = (if (isLive) 4.4f else 3.4f) * d
+        outerContourPaint.color = if (isLive) 0xCC0F172A.toInt() else 0x88334155.toInt()
+        canvas.drawRoundRect(pillRect, cornerRadius, cornerRadius, outerContourPaint)
 
         // Crisp thick white inner border (solid for LIVE_GPS, dashed for SCHEDULE_ESTIMATED)
-        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.style = Paint.Style.STROKE
-            strokeWidth = (if (isLive) 2.8f else 2.2f) * d
-            color = if (isLive) 0xFFFFFFFF.toInt() else 0xF0F1F5F9.toInt()
-            if (!isLive) {
-                pathEffect = DashPathEffect(floatArrayOf(5.0f * d, 3.2f * d), 0f)
-            }
+        borderPaint.strokeWidth = (if (isLive) 2.8f else 2.2f) * d
+        borderPaint.color = if (isLive) 0xFFFFFFFF.toInt() else 0xF0F1F5F9.toInt()
+        borderPaint.pathEffect = when {
+            isLive -> null
+            key.isSelected -> selEstimatedDash
+            else -> stdEstimatedDash
         }
-        canvas.drawRoundRect(rect, cornerRadius, cornerRadius, borderPaint)
+        canvas.drawRoundRect(pillRect, cornerRadius, cornerRadius, borderPaint)
 
         // Centered crisp bold line number
         val fm = textPaint.fontMetrics
-        val baseline = rect.centerY() - (fm.ascent + fm.descent) / 2f
-        canvas.drawText(label, rect.centerX(), baseline, textPaint)
+        val baseline = pillRect.centerY() - (fm.ascent + fm.descent) / 2f
+        canvas.drawText(label, pillRect.centerX(), baseline, textPaint)
 
         // Top-left live telemetry green dot for LIVE_GPS
         if (isLive) {
             val liveDotRadius = 4.6f * d
-            val liveDotX = rect.left + 4.2f * d
-            val liveDotY = rect.top + 4.2f * d
+            val liveDotX = pillRect.left + 4.2f * d
+            val liveDotY = pillRect.top + 4.2f * d
             drawStatusDot(canvas, liveDotX, liveDotY, liveDotRadius, COLOR_LIVE_GREEN, d)
         }
 
@@ -247,8 +259,8 @@ class VehicleMarkerRenderer(
         }
         if (delayDotColor != null) {
             val dotRadius = 4.8f * d
-            val dotX = rect.right - 3.8f * d
-            val dotY = rect.top + 3.8f * d
+            val dotX = pillRect.right - 3.8f * d
+            val dotY = pillRect.top + 3.8f * d
             drawStatusDot(canvas, dotX, dotY, dotRadius, delayDotColor, d)
         }
 
@@ -263,21 +275,10 @@ class VehicleMarkerRenderer(
         fillColor: Int,
         scaleDensity: Float,
     ) {
-        val outerDarkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = 0xAA0F172A.toInt()
-        }
-        val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = 0xFFFFFFFF.toInt()
-        }
-        val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = fillColor
-        }
-        canvas.drawCircle(cx, cy, radius + 2.0f * scaleDensity, outerDarkPaint)
-        canvas.drawCircle(cx, cy, radius + 1.3f * scaleDensity, ringPaint)
-        canvas.drawCircle(cx, cy, radius, dotPaint)
+        dotFillPaint.color = fillColor
+        canvas.drawCircle(cx, cy, radius + 2.0f * scaleDensity, dotOuterPaint)
+        canvas.drawCircle(cx, cy, radius + 1.3f * scaleDensity, dotRingPaint)
+        canvas.drawCircle(cx, cy, radius, dotFillPaint)
     }
 
     /**
@@ -391,5 +392,6 @@ class VehicleMarkerRenderer(
         private const val COLOR_DELAYED_RED = 0xFFD84315.toInt()
         private const val COLOR_EARLY_BLUE = 0xFF1565C0.toInt()
         private const val COLOR_SELECTED_HALO = 0xFF0B57D0.toInt()
+        private val BOLD_TYPEFACE: Typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
 }

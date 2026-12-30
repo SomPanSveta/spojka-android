@@ -1,6 +1,7 @@
 package dev.spojka.transit.data.realtime
 
 import dev.spojka.transit.core.model.BoundingBox
+import dev.spojka.transit.core.model.GtfsStopIdNormalizer
 import dev.spojka.transit.core.model.RouteType
 import dev.spojka.transit.core.model.ServiceAlert
 import dev.spojka.transit.core.model.VehiclePosition
@@ -217,16 +218,12 @@ class GtfsRtRealtimeProvider(
     }
 
     companion object {
-        private val KORDIS_STOP_ID_REGEX = Regex("^U0*(\\d+)Z0*(\\d+)$")
-
         /**
          * Normalizes zero-padded KORDIS stop IDs (`U01664Z01` -> `U1664Z1`) so GTFS-RT stop_ids
-         * match static GTFS `stop_times.stop_id` rows.
+         * match static GTFS `stop_times.stop_id` rows without regex overhead.
          */
-        fun normalizeStopId(stopId: String): String {
-            val match = KORDIS_STOP_ID_REGEX.matchEntire(stopId.trim()) ?: return stopId.trim()
-            return "U${match.groupValues[1]}Z${match.groupValues[2]}"
-        }
+        fun normalizeStopId(stopId: String): String =
+            GtfsStopIdNormalizer.normalize(stopId)
 
         /**
          * Estimates real-time delay in seconds by comparing a vehicle's live GPS fix & target `stop_id`

@@ -1,5 +1,6 @@
 package dev.spojka.transit.feature.search
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.spojka.transit.core.model.ElevatorOutage
@@ -29,12 +30,14 @@ enum class LegShiftDirection {
     LATER,
 }
 
+@Immutable
 data class LegShiftNotice(
     val legIndex: Int,
     val routeShortName: String,
     val direction: LegShiftDirection,
 )
 
+@Immutable
 data class ConnectionResultsUiState(
     val query: RouteQuery? = null,
     val isLoading: Boolean = false,

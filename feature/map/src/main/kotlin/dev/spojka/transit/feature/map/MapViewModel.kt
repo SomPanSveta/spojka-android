@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import dev.spojka.transit.core.database.region.TripTimelineStop
 import dev.spojka.transit.core.model.BoundingBox
 import dev.spojka.transit.core.model.Departure
+import dev.spojka.transit.core.model.GtfsStopIdNormalizer
 import dev.spojka.transit.core.model.OccupancyStatus
 import dev.spojka.transit.core.model.ServiceAlert
 import dev.spojka.transit.core.model.Stop
@@ -946,17 +947,8 @@ class MapViewModel(
             }
         }
 
-        internal fun normalizeStopId(raw: String?): String {
-            if (raw.isNullOrBlank()) return ""
-            val trimmed = raw.trim().uppercase(Locale.ROOT)
-            // Normalize KORDIS zero-padded stop IDs: U01664Z01 -> U1664Z1
-            val match = Regex("^U0*(\\d+)Z0*(\\d+)$").matchEntire(trimmed)
-            return if (match != null) {
-                "U${match.groupValues[1]}Z${match.groupValues[2]}"
-            } else {
-                trimmed
-            }
-        }
+        internal fun normalizeStopId(raw: String?): String =
+            GtfsStopIdNormalizer.normalize(raw).uppercase(Locale.ROOT)
 
         internal fun buildVehicleStopEtas(
             timeline: List<TripTimelineStop>,

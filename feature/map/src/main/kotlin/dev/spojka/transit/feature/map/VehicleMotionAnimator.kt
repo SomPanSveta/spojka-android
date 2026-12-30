@@ -1,13 +1,8 @@
 package dev.spojka.transit.feature.map
 
+import dev.spojka.transit.core.model.GeoCoordinates
 import dev.spojka.transit.core.model.VehiclePosition
-import dev.spojka.transit.data.realtime.GeoMath
 import kotlin.math.abs
-import kotlin.math.asin
-import kotlin.math.cos
-import kotlin.math.pow
-import kotlin.math.sin
-import kotlin.math.sqrt
 
 data class AnimatedVehiclePosition(
     val vehicle: VehiclePosition,
@@ -111,7 +106,7 @@ class VehicleMotionAnimator(
                 } else {
                     val inferredBearing = if (vehicle.bearing == null && jumpDist >= 4.0) {
                         normalizeAngleDegrees(
-                            GeoMath.bearingDegrees(current.lat, current.lon, vehicle.lat, vehicle.lon)
+                            GeoCoordinates.bearingDegrees(current.lat, current.lon, vehicle.lat, vehicle.lon)
                         )
                     } else {
                         null
@@ -183,13 +178,7 @@ class VehicleMotionAnimator(
             return normalizeAngleDegrees(fromDeg + delta * t)
         }
 
-        internal fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
-            val dLat = Math.toRadians(lat2 - lat1)
-            val dLon = Math.toRadians(lon2 - lon1)
-            val a = sin(dLat / 2).pow(2) +
-                cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) * sin(dLon / 2).pow(2)
-            val c = 2 * asin(sqrt(a.coerceIn(0.0, 1.0)))
-            return EARTH_RADIUS_METERS * c
-        }
+        internal fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double =
+            GeoCoordinates.haversineMeters(lat1, lon1, lat2, lon2)
     }
 }

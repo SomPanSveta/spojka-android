@@ -1,5 +1,6 @@
 package dev.spojka.transit.feature.search
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.spojka.transit.core.database.meta.CommuteWatchEntity
@@ -32,6 +33,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.roundToInt
 
+@Immutable
 data class HomeDepartureSnippet(
     val departure: Departure,
     val liveEffectiveTimeSec: Int,
@@ -40,11 +42,13 @@ data class HomeDepartureSnippet(
     val countdownMinutes: Int,
 )
 
+@Immutable
 data class FavoriteStopCardUiModel(
     val favorite: FavoriteStop,
     val nextDepartures: List<HomeDepartureSnippet>,
 )
 
+@Immutable
 data class NearbyStopCardUiModel(
     val stop: Stop,
     val distanceMeters: Int,
@@ -61,6 +65,7 @@ enum class PlacePickerTarget {
     SHORTCUT_WORK,
 }
 
+@Immutable
 data class HomeSearchUiState(
     val activeRegion: InstalledRegionInfo? = null,
     val expiryAssessment: RegionExpiryAssessment? = null,
@@ -595,16 +600,32 @@ class HomeSearchViewModel(
                 val zoned = clock.instant().atZone(zone)
                 val today = zoned.toLocalDate()
                 val nowSec = zoned.toLocalTime().toSecondOfDay()
-                val vehicles = repository.loadRealtimeVehicles(regionId).getOrDefault(emptyList())
 
-                val cards = favs.map { fav ->
-                    val deps = repository.loadDeparturesForStop(regionId, fav.stopId, today, nowSec, limit = 3)
+                // Phase 1: Render local offline SQLite departures immediately without blocking on HTTP
+                val scheduledByStop = favs.map { fav ->
+                    fav to repository.loadDeparturesForStop(regionId, fav.stopId, today, nowSec, limit = 3)
+                }
+                val offlineCards = scheduledByStop.map { (fav, deps) ->
                     FavoriteStopCardUiModel(
                         favorite = fav,
-                        nextDepartures = toSnippets(deps, vehicles, nowSec),
+                        nextDepartures = toSnippets(deps, emptyList(), nowSec),
                     )
                 }
-                _uiState.update { it.copy(favoriteCards = cards) }
+                _uiState.update { it.copy(favoriteCards = offlineCards) }
+
+                // Phase 2: Overlay live vehicle delays asynchronously when available
+                if (scheduledByStop.isNotEmpty()) {
+                    val vehicles = repository.loadRealtimeVehicles(regionId).getOrDefault(emptyList())
+                    if (vehicles.isNotEmpty()) {
+                        val liveCards = scheduledByStop.map { (fav, deps) ->
+                            FavoriteStopCardUiModel(
+                                favorite = fav,
+                                nextDepartures = toSnippets(deps, vehicles, nowSec),
+                            )
+                        }
+                        _uiState.update { it.copy(favoriteCards = liveCards) }
+                    }
+                }
             }
         }
 
@@ -661,25 +682,33 @@ class HomeSearchViewModel(
             val zoned = clock.instant().atZone(zone)
             val today = zoned.toLocalDate()
             val nowSec = zoned.toLocalTime().toSecondOfDay()
-            val vehicles = repository.loadRealtimeVehicles(regionId).getOrDefault(emptyList())
 
-            val cards = groupedNearby.map { (ns, siblingIds) ->
+            // Phase 1: Render nearby stops & local offline departures immediately without waiting on network
+            val scheduledEntries = groupedNearby.map { (ns, siblingIds) ->
                 val bearing = CompassHelper.bearingDegrees(loc.lat, loc.lon, ns.stop.lat, ns.stop.lon)
                 val deps = repository.loadDeparturesForStop(regionId, ns.stop.stopId, today, nowSec, limit = 2)
-                NearbyStopCardUiModel(
-                    stop = ns.stop,
-                    distanceMeters = ns.distanceMeters.roundToInt(),
-                    bearingDegrees = bearing,
-                    compassLabel = CompassHelper.cardinalLabel(bearing),
-                    nextDepartures = toSnippets(deps, vehicles, nowSec),
-                    siblingStopIds = siblingIds,
-                )
+                Triple(ns to siblingIds, bearing, deps)
             }
+
+            fun buildNearbyCards(vehicles: List<dev.spojka.transit.core.model.VehiclePosition>): List<NearbyStopCardUiModel> =
+                scheduledEntries.map { (pair, bearing, deps) ->
+                    val (ns, siblingIds) = pair
+                    NearbyStopCardUiModel(
+                        stop = ns.stop,
+                        distanceMeters = ns.distanceMeters.roundToInt(),
+                        bearingDegrees = bearing,
+                        compassLabel = CompassHelper.cardinalLabel(bearing),
+                        nextDepartures = toSnippets(deps, vehicles, nowSec),
+                        siblingStopIds = siblingIds,
+                    )
+                }
+
+            val offlineCards = buildNearbyCards(emptyList())
             _uiState.update { current ->
                 val shouldAutoFillGpsOrigin = current.origin == null && !userClearedOrigin
                 current.copy(
                     currentLocation = loc,
-                    nearbyStops = cards,
+                    nearbyStops = offlineCards,
                     isLoadingNearby = false,
                     origin = if (shouldAutoFillGpsOrigin) {
                         RoutePlace.CoordinatePlace(loc.lat, loc.lon, label = null)
@@ -688,6 +717,21 @@ class HomeSearchViewModel(
                     },
                     useMyLocationAsOrigin = if (shouldAutoFillGpsOrigin) true else current.useMyLocationAsOrigin,
                 )
+            }
+
+            // Phase 2: Smoothly overlay realtime delays once HTTP/cached feed resolves
+            if (scheduledEntries.isNotEmpty()) {
+                val vehicles = repository.loadRealtimeVehicles(regionId).getOrDefault(emptyList())
+                if (vehicles.isNotEmpty()) {
+                    val liveCards = buildNearbyCards(vehicles)
+                    _uiState.update { current ->
+                        if (current.activeRegion?.regionId == regionId) {
+                            current.copy(nearbyStops = liveCards)
+                        } else {
+                            current
+                        }
+                    }
+                }
             }
         }
     }

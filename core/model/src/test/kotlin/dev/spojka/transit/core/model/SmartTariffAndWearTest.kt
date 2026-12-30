@@ -12,7 +12,7 @@ class SmartTariffAndWearTest {
         SmsTicketOption(
             id = "brno_24",
             phoneNumber = "90206",
-            smsCode = "BRNO24",
+            smsCode = "BRNOD",
             titleSk = "DPMB 24 hod",
             titleCs = "DPMB 24 hod",
             durationMinutes = 1440,
@@ -34,7 +34,7 @@ class SmartTariffAndWearTest {
         SmsTicketOption(
             id = "brno_75",
             phoneNumber = "90206",
-            smsCode = "BRNO75",
+            smsCode = "BRNO",
             titleSk = "DPMB 75 min",
             titleCs = "DPMB 75 min",
             durationMinutes = 75,

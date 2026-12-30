@@ -41,15 +41,14 @@ class RegionRegistryAndExpiryTest {
         assertTrue(brno.supports(RegionCapability.SERVICE_ALERTS))
         assertTrue(brno.supports(RegionCapability.SCHEDULE_INTERPOLATION))
         assertEquals("https://kordis-jmk.cz/gtfs/gtfsReal.dat", brno.definition.realtimeSource?.gtfsRtVehiclePositionsUrl)
-        assertEquals(listOf("BRNO20", "BRNO75", "BRNO24"), brno.definition.smsTickets.map { it.smsCode })
+        assertEquals(listOf("BRNO20", "BRNO", "BRNOD"), brno.definition.smsTickets.map { it.smsCode })
         assertTrue(brno.definition.smsTickets.all { it.phoneNumber == "90206" })
 
         val trencin = registry.getById(RegionRegistry.REGION_TRENCIN_TSK)
         assertNotNull(trencin)
         assertFalse(trencin!!.supports(RegionCapability.LIVE_GPS))
         assertTrue(trencin.supports(RegionCapability.SCHEDULE_INTERPOLATION))
-        assertEquals(listOf("TN"), trencin.definition.smsTickets.map { it.smsCode })
-        assertEquals("1100", trencin.definition.smsTickets.first().phoneNumber)
+        assertTrue(trencin.definition.smsTickets.isEmpty())
 
         val praha = registry.getById(RegionRegistry.REGION_CZ_PRAHA_PID)!!
         assertTrue(praha.supports(RegionCapability.LIVE_GPS))
@@ -66,7 +65,7 @@ class RegionRegistryAndExpiryTest {
             "https://api.golemio.cz/v2/vehiclepositions/gtfsrt/alerts.pb",
             praha.definition.realtimeSource?.gtfsRtAlertsUrl,
         )
-        assertEquals(listOf("DPT31", "DPT42", "DPT120"), praha.definition.smsTickets.map { it.smsCode })
+        assertEquals(listOf("DPT42", "DPT55", "DPT150"), praha.definition.smsTickets.map { it.smsCode })
         assertTrue(praha.definition.smsTickets.all { it.phoneNumber == "90206" })
 
         val czRail = registry.getById(RegionRegistry.REGION_CZ_NATIONAL_RAIL)!!
@@ -100,16 +99,16 @@ class RegionRegistryAndExpiryTest {
         )
 
         val bratislava = registry.getById(RegionRegistry.REGION_SK_BRATISLAVA_IDSBK)!!
-        assertEquals(listOf("BA40", "BA70", "BA24"), bratislava.definition.smsTickets.map { it.smsCode })
-        assertTrue(bratislava.definition.smsTickets.all { it.phoneNumber == "1100" })
+        assertEquals(listOf("1140", "1100", "1124"), bratislava.definition.smsTickets.map { it.phoneNumber })
+        assertTrue(bratislava.definition.smsTickets.all { it.smsCode == "A" })
 
         val kosice = registry.getById(RegionRegistry.REGION_SK_KOSICE_KSK)!!
-        assertEquals(listOf("KE"), kosice.definition.smsTickets.map { it.smsCode })
+        assertEquals(listOf("A"), kosice.definition.smsTickets.map { it.smsCode })
         assertEquals("1166", kosice.definition.smsTickets.first().phoneNumber)
 
         val presov = registry.getById(RegionRegistry.REGION_SK_PRESOV_PSK)!!
-        assertEquals(listOf("PO"), presov.definition.smsTickets.map { it.smsCode })
-        assertEquals("1144", presov.definition.smsTickets.first().phoneNumber)
+        assertEquals(listOf("A", "2"), presov.definition.smsTickets.map { it.smsCode })
+        assertTrue(presov.definition.smsTickets.all { it.phoneNumber == "1144" })
 
         // City center coordinates prefer regional feeds over national feeds
         assertEquals(RegionRegistry.REGION_BRNO_JMK, registry.findByCoordinates(49.1951, 16.6068).first().id)
@@ -139,7 +138,7 @@ class RegionRegistryAndExpiryTest {
         assertEquals(listOf("sk.idsbk.mobileapp"), bratislava.definition.carrierApps.map { it.packageName })
         assertEquals(listOf("cz.cd.mujvlak.an"), czRail.definition.carrierApps.map { it.packageName })
         assertEquals(listOf("sk.zssk.idemevlakom"), skRail.definition.carrierApps.map { it.packageName })
-        assertEquals(listOf("sk.emtest.ubian"), trencin.definition.carrierApps.map { it.packageName })
+        assertEquals(listOf("eu.telmax.bustrencin.app", "sk.emtest.ubian"), trencin.definition.carrierApps.map { it.packageName })
 
         // Verified GBFS bikeshare discovery URLs and PID elevator outage feed
         assertEquals(

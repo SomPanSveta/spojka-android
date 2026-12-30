@@ -5,6 +5,16 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.2] - 2026-12-30
+
+### Fixed
+- **Verified Official SMS Ticket Codes & Carrier Apps (`RegionRegistry`):**
+  - **Brno (DPMB, `90206`):** Corrected 75-minute SMS code from invalid `BRNO75` → **`BRNO`** (29 Kč) and 24-hour code from invalid `BRNO24` → **`BRNOD`** (99 Kč); kept `BRNO20` (20 Kč).
+  - **Trenčín (MHD Transdev / TSK):** Removed unsupported SMS ticket (`TN` on `1100`) and added the official **BUS Trenčín** (`eu.telmax.bustrencin.app`) carrier app link alongside **UBIAN**.
+  - **Praha (PID, `90206`):** Updated SMS codes and fares to current DPP tariff: **`DPT42`** (30 min, 42 Kč), **`DPT55`** (90 min, 55 Kč), and **`DPT150`** (24 hod, 150 Kč).
+  - **Bratislava (DPB):** Corrected to official per-tariff shortcodes **`1140`** (40 min, 1,20 €), **`1100`** (70 min, 1,80 €), and **`1124`** (24 hod, 5,40 €) with text `A`.
+  - **Košice (`1166`) & Prešov (`1144`):** Updated Košice to `A` (60 min, 1,50 €) and Prešov to Zone I `A` (1,50 €) + network-wide `2` (1,60 €).
+
 ## [0.11.1] - 2026-12-30
 
 ### Fixed & Improved

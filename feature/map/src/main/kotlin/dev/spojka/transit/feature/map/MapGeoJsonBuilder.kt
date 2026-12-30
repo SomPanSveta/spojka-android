@@ -33,6 +33,7 @@ object MapGeoJsonBuilder {
     const val PROP_HAS_BEARING = "has_bearing"
     const val PROP_ICON_ID = "icon_id"
     const val PROP_ARROW_ICON_ID = "arrow_icon_id"
+    const val PROP_DELAY_BADGE_ICON_ID = "delay_badge_icon_id"
     const val PROP_IS_SELECTED = "is_selected"
     const val PROP_SORT_KEY = "sort_key"
 
@@ -101,6 +102,7 @@ object MapGeoJsonBuilder {
             feature.addNumberProperty(PROP_BEARING, animated.bearing ?: 0f)
             feature.addBooleanProperty(PROP_HAS_BEARING, animated.bearing != null)
             feature.addStringProperty(PROP_ICON_ID, iconIdResolver(v, isSelected))
+            feature.addStringProperty(PROP_DELAY_BADGE_ICON_ID, DelayBadgeKey.iconIdFor(v).orEmpty())
             feature.addStringProperty(
                 PROP_ARROW_ICON_ID,
                 if (v.source == dev.spojka.transit.core.model.VehiclePositionSource.LIVE_GPS) {

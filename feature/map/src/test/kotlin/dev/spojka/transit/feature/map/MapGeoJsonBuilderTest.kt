@@ -126,6 +126,23 @@ class MapGeoJsonBuilderTest {
         assertEquals(DelayBucket.EARLY, DelayBucket.from(-120, VehiclePositionSource.LIVE_GPS))
         assertEquals(DelayBucket.SCHEDULED, DelayBucket.from(null, VehiclePositionSource.LIVE_GPS))
         assertEquals(DelayBucket.SCHEDULED, DelayBucket.from(180, VehiclePositionSource.SCHEDULE_ESTIMATED))
+
+        val base = VehiclePosition(
+            vehicleId = "v1",
+            regionId = "cz_brno_jmk",
+            routeShortName = "31",
+            routeType = RouteType.TROLLEYBUS,
+            lat = 49.18,
+            lon = 16.65,
+            source = VehiclePositionSource.LIVE_GPS,
+            timestampEpochMs = 1_000L,
+        )
+        assertEquals(null, DelayBadgeKey.from(base.copy(delaySeconds = 20)))
+        assertEquals("+2", DelayBadgeKey.from(base.copy(delaySeconds = 125))?.label)
+        assertEquals("spoj_delay_p2", DelayBadgeKey.iconIdFor(base.copy(delaySeconds = 125)))
+        assertEquals("-1", DelayBadgeKey.from(base.copy(delaySeconds = -70))?.label)
+        assertEquals("spoj_delay_m1", DelayBadgeKey.iconIdFor(base.copy(delaySeconds = -70)))
+        assertEquals(null, DelayBadgeKey.from(base.copy(delaySeconds = 180, source = VehiclePositionSource.SCHEDULE_ESTIMATED)))
     }
 
     @Test

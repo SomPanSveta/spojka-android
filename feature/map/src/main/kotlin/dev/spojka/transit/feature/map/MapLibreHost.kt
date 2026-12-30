@@ -88,6 +88,7 @@ private object MapLayerIds {
     const val VEHICLES_SOURCE = "spoj-vehicles-source"
     const val VEHICLES_BEARING_LAYER = "spoj-vehicles-bearing-layer"
     const val VEHICLES_BADGE_LAYER = "spoj-vehicles-badge-layer"
+    const val VEHICLES_DELAY_BADGE_LAYER = "spoj-vehicles-delay-badge-layer"
 
     const val USER_LOCATION_SOURCE = "spoj-user-location-source"
     const val USER_LOCATION_HALO_LAYER = "spoj-user-location-halo"
@@ -411,6 +412,11 @@ fun MapLibreTransitHost(
             if (registeredIconIds.add(key.iconId)) {
                 style.addImage(key.iconId, markerRenderer.getOrRender(key))
             }
+            DelayBadgeKey.from(v)?.let { delayKey ->
+                if (registeredIconIds.add(delayKey.iconId)) {
+                    style.addImage(delayKey.iconId, markerRenderer.getOrRenderDelayBadge(delayKey.delayMinutes))
+                }
+            }
         }
 
         // Push immediate frame when the user is not actively dragging/pinching the map so
@@ -461,6 +467,11 @@ fun MapLibreTransitHost(
                 val key = VehicleMarkerKey.from(v, isSelected)
                 if (registeredIconIds.add(key.iconId)) {
                     style.addImage(key.iconId, markerRenderer.getOrRender(key))
+                }
+                DelayBadgeKey.from(v)?.let { delayKey ->
+                    if (registeredIconIds.add(delayKey.iconId)) {
+                        style.addImage(delayKey.iconId, markerRenderer.getOrRenderDelayBadge(delayKey.delayMinutes))
+                    }
                 }
             }
             source.setGeoJson(
@@ -961,6 +972,25 @@ private fun installTransitLayers(
                 PropertyFactory.symbolZOrder(Property.SYMBOL_Z_ORDER_AUTO),
             )
     )
+    // Zoom-revealed compact delay pill (+2 red / -1 blue) at top-right of delayed/early live buses
+    val delayBadgeLayer = SymbolLayer(MapLayerIds.VEHICLES_DELAY_BADGE_LAYER, MapLayerIds.VEHICLES_SOURCE)
+        .withFilter(
+            Expression.neq(
+                Expression.get(MapGeoJsonBuilder.PROP_DELAY_BADGE_ICON_ID),
+                Expression.literal(""),
+            )
+        )
+        .withProperties(
+            PropertyFactory.iconImage(Expression.get(MapGeoJsonBuilder.PROP_DELAY_BADGE_ICON_ID)),
+            PropertyFactory.iconOffset(arrayOf(20f, -15f)),
+            PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_VIEWPORT),
+            PropertyFactory.iconAllowOverlap(true),
+            PropertyFactory.iconIgnorePlacement(true),
+            PropertyFactory.symbolSortKey(Expression.get(MapGeoJsonBuilder.PROP_SORT_KEY)),
+            PropertyFactory.symbolZOrder(Property.SYMBOL_Z_ORDER_AUTO),
+        )
+    delayBadgeLayer.minZoom = 14.5f
+    style.addLayer(delayBadgeLayer)
 }
 
 /**

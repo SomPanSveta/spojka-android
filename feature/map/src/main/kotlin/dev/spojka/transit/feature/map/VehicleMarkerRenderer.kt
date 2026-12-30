@@ -72,13 +72,39 @@ data class VehicleMarkerKey(
 }
 
 /**
+ * Key for zoom-revealed floating delay pill badges (`+2`, `-1`) rendered at the top-right corner
+ * of delayed/early live vehicle pills when the user zooms in close (`zoom >= 14.5`).
+ */
+data class DelayBadgeKey(
+    val delayMinutes: Int,
+) {
+    val label: String
+        get() = if (delayMinutes > 0) "+$delayMinutes" else delayMinutes.toString()
+
+    val iconId: String
+        get() = if (delayMinutes > 0) "spoj_delay_p$delayMinutes" else "spoj_delay_m${-delayMinutes}"
+
+    companion object {
+        fun from(vehicle: VehiclePosition): DelayBadgeKey? {
+            if (vehicle.source != VehiclePositionSource.LIVE_GPS) return null
+            val sec = vehicle.delaySeconds ?: return null
+            val minutes = (sec / 60.0).roundToInt().coerceIn(-9, 99)
+            if (minutes == 0) return null
+            return DelayBadgeKey(minutes)
+        }
+
+        fun iconIdFor(vehicle: VehiclePosition): String? = from(vehicle)?.iconId
+    }
+}
+
+/**
  * Renders crisp, high-contrast transit vehicle pill markers onto cached Android [Bitmap]s:
  * - Transport mode color from [TransportModeStyles]
  * - Crisp bold line short name
- * - Small delay status dot (green on-time / orange-red delayed / blue early)
- * - Clear visual distinction between [VehiclePositionSource.LIVE_GPS] (solid high-contrast border
- *   + live green indicator dot) and [VehiclePositionSource.SCHEDULE_ESTIMATED] (muted translucent
- *   fill + dashed border).
+ * - Clear visual distinction between [VehiclePositionSource.LIVE_GPS] (solid high-contrast white
+ *   border) and [VehiclePositionSource.SCHEDULE_ESTIMATED] (muted translucent fill + dashed border).
+ * - Optional compact delay badge (`+2`, `-1`) via [getOrRenderDelayBadge] shown by MapLibre only
+ *   at street-level zoom (`zoom >= 14.5`) so wide map views remain clutter-free.
  *
  * Directional bearing is rendered by a companion rotated arrow layer ([renderBearingArrow]) so
  * line numbers remain upright and readable at all compass headings.
@@ -90,6 +116,7 @@ class VehicleMarkerRenderer(
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<VehicleMarkerKey, Bitmap>?): Boolean =
             size > MAX_CACHE_ENTRIES
     }
+    private val delayBadgeCache = LinkedHashMap<Int, Bitmap>(24, 0.75f, true)
     private var liveArrowBitmap: Bitmap? = null
     private var estimatedArrowBitmap: Bitmap? = null
     private var routeChevronBitmap: Bitmap? = null
@@ -159,9 +186,20 @@ class VehicleMarkerRenderer(
     }
 
     @Synchronized
+    fun getOrRenderDelayBadge(delayMinutes: Int): Bitmap {
+        val clamped = delayMinutes.coerceIn(-9, 99)
+        delayBadgeCache[clamped]?.takeIf { !it.isRecycled }?.let { return it }
+        val bitmap = renderDelayBadge(clamped)
+        delayBadgeCache[clamped] = bitmap
+        return bitmap
+    }
+
+    @Synchronized
     fun clear() {
         cache.values.forEach { if (!it.isRecycled) it.recycle() }
         cache.clear()
+        delayBadgeCache.values.forEach { if (!it.isRecycled) it.recycle() }
+        delayBadgeCache.clear()
         liveArrowBitmap?.takeIf { !it.isRecycled }?.recycle()
         liveArrowBitmap = null
         estimatedArrowBitmap?.takeIf { !it.isRecycled }?.recycle()
@@ -242,43 +280,55 @@ class VehicleMarkerRenderer(
         val baseline = pillRect.centerY() - (fm.ascent + fm.descent) / 2f
         canvas.drawText(label, pillRect.centerX(), baseline, textPaint)
 
-        // Top-left live telemetry green dot for LIVE_GPS
-        if (isLive) {
-            val liveDotRadius = 4.6f * d
-            val liveDotX = pillRect.left + 4.2f * d
-            val liveDotY = pillRect.top + 4.2f * d
-            drawStatusDot(canvas, liveDotX, liveDotY, liveDotRadius, COLOR_LIVE_GREEN, d)
-        }
-
-        // Top-right delay status dot when live delay is known
-        val delayDotColor = when (key.delayBucket) {
-            DelayBucket.ON_TIME -> COLOR_LIVE_GREEN
-            DelayBucket.DELAYED -> COLOR_DELAYED_RED
-            DelayBucket.EARLY -> COLOR_EARLY_BLUE
-            DelayBucket.SCHEDULED -> null
-        }
-        if (delayDotColor != null) {
-            val dotRadius = 4.8f * d
-            val dotX = pillRect.right - 3.8f * d
-            val dotY = pillRect.top + 3.8f * d
-            drawStatusDot(canvas, dotX, dotY, dotRadius, delayDotColor, d)
-        }
-
         return bitmap
     }
 
-    private fun drawStatusDot(
-        canvas: Canvas,
-        cx: Float,
-        cy: Float,
-        radius: Float,
-        fillColor: Int,
-        scaleDensity: Float,
-    ) {
-        dotFillPaint.color = fillColor
-        canvas.drawCircle(cx, cy, radius + 2.0f * scaleDensity, dotOuterPaint)
-        canvas.drawCircle(cx, cy, radius + 1.3f * scaleDensity, dotRingPaint)
-        canvas.drawCircle(cx, cy, radius, dotFillPaint)
+    /**
+     * Renders a compact floating delay pill (`+2` in red or `-1` in blue) displayed at the
+     * top-right corner of delayed/early live vehicles when zoomed in close (`zoom >= 14.5`).
+     */
+    private fun renderDelayBadge(delayMinutes: Int): Bitmap {
+        val d = density
+        val label = if (delayMinutes > 0) "+$delayMinutes" else delayMinutes.toString()
+        val bgColor = if (delayMinutes > 0) COLOR_DELAYED_RED else COLOR_EARLY_BLUE
+
+        textPaint.color = 0xFFFFFFFF.toInt()
+        textPaint.alpha = 255
+        textPaint.textSize = 11.0f * d
+
+        val textWidth = textPaint.measureText(label)
+        val pillWidth = maxOf(24f * d, textWidth + 10f * d)
+        val pillHeight = 18f * d
+        val pad = 3.5f * d
+
+        val widthPx = (pillWidth + pad * 2f).roundToInt().coerceAtLeast(1)
+        val heightPx = (pillHeight + pad * 2f).roundToInt().coerceAtLeast(1)
+        val bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888).apply {
+            density = (this@VehicleMarkerRenderer.density * 160f).roundToInt().coerceAtLeast(160)
+        }
+        val canvas = Canvas(bitmap)
+        val radius = pillHeight / 2f
+        pillRect.set(pad, pad, pad + pillWidth, pad + pillHeight)
+
+        // Subtle dark outer halo + crisp white border so badge pops cleanly over the bus pill
+        outerContourPaint.strokeWidth = 3.2f * d
+        outerContourPaint.color = 0x990F172A.toInt()
+        canvas.drawRoundRect(pillRect, radius, radius, outerContourPaint)
+
+        fillPaint.color = bgColor
+        fillPaint.alpha = 255
+        canvas.drawRoundRect(pillRect, radius, radius, fillPaint)
+
+        borderPaint.strokeWidth = 1.8f * d
+        borderPaint.color = 0xFFFFFFFF.toInt()
+        borderPaint.pathEffect = null
+        canvas.drawRoundRect(pillRect, radius, radius, borderPaint)
+
+        val fm = textPaint.fontMetrics
+        val baseline = pillRect.centerY() - (fm.ascent + fm.descent) / 2f
+        canvas.drawText(label, pillRect.centerX(), baseline, textPaint)
+
+        return bitmap
     }
 
     /**

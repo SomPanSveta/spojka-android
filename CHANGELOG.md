@@ -5,6 +5,12 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.6] - 2026-12-31
+
+### Changed
+- **Scheduled Time + Live Delay Delta in Map Vehicle Stop Timeline (`MapBottomSheets`):**
+  - Updated *Zastávky na trase* rows inside `VehicleDetailBottomSheet` to display the exact scheduled timetable time (`HH:mm`, tabular numerals) paired directly with the live delay delta (e.g. `12:36 +4 min` / `12:36 -1 min`) matching the vehicle's live delay badge.
+
 ## [0.14.5] - 2026-12-31
 
 ### Changed

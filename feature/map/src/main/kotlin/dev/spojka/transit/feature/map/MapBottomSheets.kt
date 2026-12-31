@@ -91,7 +91,9 @@ import dev.spojka.transit.core.ui.components.VehicleAttributeRow
 import dev.spojka.transit.core.ui.components.VehicleSourceBadge
 import dev.spojka.transit.core.ui.theme.ContrastUtils
 import dev.spojka.transit.core.ui.theme.TransportModeStyles
+import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 /**
  * Material 3 bottom sheet displaying details for a selected transit stop:
@@ -625,8 +627,11 @@ fun VehicleDetailBottomSheet(
                             VehicleTimelineRow(
                                 stopEta = stopEta,
                                 lineColor = modeStyle.badgeColor,
-                                hasDelay = vehicle.source == VehiclePositionSource.LIVE_GPS &&
-                                    (vehicle.delaySeconds ?: 0) != 0,
+                                delaySeconds = if (vehicle.source == VehiclePositionSource.LIVE_GPS) {
+                                    vehicle.delaySeconds
+                                } else {
+                                    null
+                                },
                             )
                         }
                     }
@@ -640,14 +645,19 @@ fun VehicleDetailBottomSheet(
 private fun VehicleTimelineRow(
     stopEta: VehicleStopEta,
     lineColor: Color,
-    hasDelay: Boolean,
+    delaySeconds: Int?,
 ) {
     val rowAlpha = if (stopEta.isPassed) 0.48f else 1.0f
+    val rowBg = if (stopEta.isNextStop) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.50f)
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
     val rowModifier = if (stopEta.isNextStop) {
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.50f))
+            .background(rowBg)
             .padding(horizontal = 8.dp, vertical = 7.dp)
     } else {
         Modifier
@@ -692,12 +702,15 @@ private fun VehicleTimelineRow(
             }
         }
 
-        Column(horizontalAlignment = Alignment.End) {
-            val estimatedText = GtfsTime.formatToDisplayTime(stopEta.estimatedDepartureSec)
-            val scheduledText = GtfsTime.formatToDisplayTime(stopEta.scheduledDepartureSec)
+        val scheduledText = GtfsTime.formatToDisplayTime(stopEta.scheduledDepartureSec)
+        val delayMin = delaySeconds?.let { (it / 60.0).roundToInt() } ?: 0
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             Text(
-                text = estimatedText,
-                style = MaterialTheme.typography.labelLarge,
+                text = scheduledText,
+                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                 fontWeight = if (stopEta.isNextStop) FontWeight.Bold else FontWeight.SemiBold,
                 color = if (stopEta.isNextStop) {
                     MaterialTheme.colorScheme.onPrimaryContainer
@@ -705,15 +718,22 @@ private fun VehicleTimelineRow(
                     MaterialTheme.colorScheme.onSurface
                 },
             )
-            if (hasDelay && estimatedText != scheduledText) {
+            if (delayMin != 0) {
+                val delayLabel = if (delayMin > 0) {
+                    stringResource(dev.spojka.transit.core.ui.R.string.delay_late_min, delayMin)
+                } else {
+                    stringResource(dev.spojka.transit.core.ui.R.string.delay_early_min, abs(delayMin))
+                }
+                val delayColor = if (delayMin > 0) {
+                    ContrastUtils.errorForeground(rowBg)
+                } else {
+                    MaterialTheme.colorScheme.primary
+                }
                 Text(
-                    text = scheduledText,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (stopEta.isNextStop) {
-                        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
+                    text = delayLabel,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.Bold,
+                    color = delayColor,
                 )
             }
         }

@@ -125,6 +125,80 @@ fun NearbyDeparturesRadarStrip(
             modifier = Modifier.semantics { heading() },
         )
 
+        if (items.size == 1) {
+            val item = items.first()
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button) { onOpenStop(item.stopId) },
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = cardBg),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    LineBadge(
+                        routeShortName = item.routeShortName,
+                        routeType = item.routeType,
+                        routeColorHex = item.routeColor,
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = item.headsign,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val metaSuffix = if (item.delayMinutes > 0) " • +${item.delayMinutes} min" else ""
+                        Text(
+                            text = "${item.stopName} · ${item.distanceMeters} m$metaSuffix",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        if (item.isRealtime) {
+                            PulsingLiveDot(
+                                color = if (item.delayMinutes >= 3) delayRed else liveGreen,
+                                size = 7.dp,
+                            )
+                        }
+                        val countdownText = if (item.countdownMinutes <= 0) {
+                            stringResource(R.string.home_radar_now)
+                        } else {
+                            stringResource(R.string.home_radar_in_min, item.countdownMinutes)
+                        }
+                        Text(
+                            text = countdownText,
+                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.Bold,
+                            color = when {
+                                item.delayMinutes >= 3 -> delayRed
+                                item.isRealtime -> liveGreen
+                                else -> MaterialTheme.colorScheme.onSurface
+                            },
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+            }
+            return
+        }
+
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(end = 4.dp),

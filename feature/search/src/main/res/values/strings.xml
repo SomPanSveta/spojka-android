@@ -192,8 +192,8 @@
     <string name="companion_wear_stop_short">Ukončiť</string>
 
     <!-- Shortcut Live Preview, Result Leave Countdown & Carousel Hint -->
-    <string name="shortcut_preview_now">&lt; 1 min · %1$d min</string>
-    <string name="shortcut_preview_in_min">o %1$d min · %2$d min</string>
+    <string name="shortcut_preview_now">&lt; 1 min (%1$dm)</string>
+    <string name="shortcut_preview_in_min">o %1$d min (%2$dm)</string>
     <string name="results_leave_in_walk">Vyraz o %1$d min · pešo %2$d min</string>
     <string name="results_leave_in">Vyraz o %1$d min</string>
     <string name="results_depart_in">Odchod o %1$d min</string>

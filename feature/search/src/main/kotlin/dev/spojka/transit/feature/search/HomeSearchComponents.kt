@@ -502,6 +502,8 @@ internal fun ShortcutCard(
     icon: ImageVector,
     preview: ShortcutLivePreviewUiModel? = null,
     isAtLocation: Boolean = false,
+    iconContainerColor: Color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.88f),
+    iconContentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
     onClick: () -> Unit,
     onEdit: () -> Unit,
     modifier: Modifier = Modifier,
@@ -533,14 +535,14 @@ internal fun ShortcutCard(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f),
+                        color = iconContainerColor,
                         modifier = Modifier.size(28.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = icon,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                tint = iconContentColor,
                                 modifier = Modifier.size(16.dp),
                             )
                         }

@@ -5,6 +5,17 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.0] - 2026-12-31
+
+### Changed
+- **Nordic Cobalt Brand Palette (`SpojTheme`, `AppMetaEntities`):**
+  - Applied the **Nordic Cobalt** Material 3 palette across Light (`#2563EB` primary, `#0EA5E9` sky accent, `#F3F6FB` canvas), Dark (`#3B82F6`, `#38BDF8`, `#0B1120`), and AMOLED (`#000000` with deep cobalt-slate `#0F1626` cards) modes.
+  - Set `dynamicColor = false` by default so monochrome Android wallpapers do not wash out Spojka's brand palette (still opt-in via Settings → *Dynamické farby*).
+- **Home Screen Visual Polish (`HomeSearchScreen`, `HomeSearchComponents`, `NearbyDeparturesRadar`):**
+  - Tinted the inactive **Hľadať spojenie** CTA with soft Nordic Cobalt (`primaryContainer`) instead of flat gray.
+  - Distinct cobalt (`Domov`) and sky-blue (`Práca`) icon badges plus compact `o X min (Ym)` preview strings that never clip.
+  - Full-width horizontal layout in **Radar najbližších liniek** when only 1 imminent departure is available (e.g. night lines).
+
 ## [0.19.1] - 2026-12-31
 
 ### Changed

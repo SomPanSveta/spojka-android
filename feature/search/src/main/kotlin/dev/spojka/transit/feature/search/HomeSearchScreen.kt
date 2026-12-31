@@ -63,6 +63,7 @@ import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalIconButton
@@ -1051,6 +1052,12 @@ private fun HomeQuickStartContent(
                 Button(
                     onClick = onSearchClick,
                     enabled = state.canSearch,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        disabledContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                        disabledContentColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.80f),
+                    ),
                     contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
                     shape = RoundedCornerShape(50),
                     modifier = Modifier
@@ -1289,6 +1296,8 @@ private fun HomeQuickStartContent(
                         icon = Icons.Rounded.Work,
                         preview = state.workShortcutPreview,
                         isAtLocation = isAtWork,
+                        iconContainerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.88f),
+                        iconContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                         onClick = { onTriggerShortcut(ShortcutType.WORK) },
                         onEdit = { onEditShortcut(ShortcutType.WORK) },
                         modifier = Modifier

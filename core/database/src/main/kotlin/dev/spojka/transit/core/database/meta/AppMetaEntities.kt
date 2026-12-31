@@ -296,7 +296,7 @@ data class AppSettings(
     val wheelchairAccessibleOnly: Boolean = false,
     val expiryWarningDays: Int = 3,
     val themeMode: String = "SYSTEM",
-    val dynamicColor: Boolean = true,
+    val dynamicColor: Boolean = false,
     val appLanguage: String = "SYSTEM",
     val maxTransfers: Int = 3,
     val minTransferTimeSec: Int = 180,
@@ -324,7 +324,7 @@ data class UserPreferencesEntity(
     @ColumnInfo(name = "theme_mode")
     val themeMode: String = "SYSTEM",
     @ColumnInfo(name = "dynamic_color")
-    val dynamicColor: Boolean = true,
+    val dynamicColor: Boolean = false,
     @ColumnInfo(name = "app_language")
     val appLanguage: String = "SYSTEM",
     @ColumnInfo(name = "max_transfers")

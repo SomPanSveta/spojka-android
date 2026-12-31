@@ -11,6 +11,7 @@ import dev.spojka.transit.data.gtfs.RegionAutoUpdateWorker
 import dev.spojka.transit.data.gtfs.RegionUpdater
 import dev.spojka.transit.data.realtime.RealtimeRegistry
 import dev.spojka.transit.di.spojModules
+import dev.spojka.transit.update.AppUpdateCheckWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -47,6 +48,9 @@ class SpojApplication : Application() {
                 lastTimestamps = updates
             }
         }
+
+        // Schedule daily background check for newer Spojka GitHub Releases
+        runCatching { AppUpdateCheckWorker.schedulePeriodic(this@SpojApplication) }
 
         // Sync 24h periodic offline GTFS auto-update worker AND perform a silent startup check on Wi-Fi
         appScope.launch {

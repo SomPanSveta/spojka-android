@@ -39,6 +39,9 @@
                 <data
                     android:host="route"
                     android:scheme="spojka" />
+                <data
+                    android:host="update"
+                    android:scheme="spojka" />
             </intent-filter>
         </activity>
 

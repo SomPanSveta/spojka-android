@@ -110,6 +110,9 @@ import dev.spojka.transit.feature.regions.OnboardingRegionPicker
 import dev.spojka.transit.feature.regions.RegionsScreen
 import dev.spojka.transit.feature.regions.RegionsViewModel
 import dev.spojka.transit.feature.regions.SettingsScreen
+import dev.spojka.transit.feature.regions.launchApkInstaller
+import dev.spojka.transit.update.AppAutoUpdateController
+import dev.spojka.transit.update.AppUpdateDialog
 import dev.spojka.transit.feature.search.ConnectionResultsViewModel
 import dev.spojka.transit.feature.search.HomeSearchScreen
 import dev.spojka.transit.feature.search.HomeSearchViewModel
@@ -151,6 +154,10 @@ sealed interface SpojDeepLink {
         val pinnedRouteId: Long,
         override val requestId: Long = System.nanoTime(),
     ) : SpojDeepLink
+
+    data class AppUpdate(
+        override val requestId: Long = System.nanoTime(),
+    ) : SpojDeepLink
 }
 
 /**
@@ -172,6 +179,7 @@ fun SpojAppShell(
     var onboardingDismissed by rememberSaveable { mutableStateOf(false) }
 
     val regionRegistry: RegionRegistry = koinInject()
+    val autoUpdateController: AppAutoUpdateController = koinInject()
     val homeSearchViewModel: HomeSearchViewModel = koinViewModel()
     val placeSearchViewModel: PlaceSearchViewModel = koinViewModel()
     val connectionResultsViewModel: ConnectionResultsViewModel = koinViewModel()
@@ -186,7 +194,14 @@ fun SpojAppShell(
 
     val regionsState by regionsViewModel.uiState.collectAsStateWithLifecycle()
     val homeState by homeSearchViewModel.uiState.collectAsStateWithLifecycle()
+    val autoUpdateState by autoUpdateController.uiState.collectAsStateWithLifecycle()
     val languageTag = LocaleHelper.effectiveLanguageTag(AppLanguage.fromStored(settings.appLanguage))
+    val shellContext = LocalContext.current
+
+    // Automatic silent GitHub Release check on app startup (6h cooldown, respects skipped version)
+    LaunchedEffect(Unit) {
+        autoUpdateController.checkOnStartupIfDue(force = false)
+    }
 
     LaunchedEffect(homeState.currentLocation) {
         val loc = homeState.currentLocation ?: return@LaunchedEffect
@@ -222,6 +237,11 @@ fun SpojAppShell(
                     }
                 }
                 homeSearchViewModel.launchPinnedRouteById(deepLinkTarget.pinnedRouteId)
+                onDeepLinkConsumed()
+            }
+            is SpojDeepLink.AppUpdate -> {
+                onboardingDismissed = true
+                autoUpdateController.checkOnStartupIfDue(force = true)
                 onDeepLinkConsumed()
             }
             null -> Unit
@@ -484,6 +504,24 @@ fun SpojAppShell(
             )
             }
         }
+    }
+
+    if (autoUpdateState.availableRelease != null) {
+        AppUpdateDialog(
+            state = autoUpdateState,
+            onStartDownload = {
+                autoUpdateController.startDownload { apkFile ->
+                    val launched = launchApkInstaller(shellContext, apkFile)
+                    autoUpdateController.markAwaitingInstallPermission(!launched)
+                }
+            },
+            onLaunchInstall = { apkFile ->
+                val launched = launchApkInstaller(shellContext, apkFile)
+                autoUpdateController.markAwaitingInstallPermission(!launched)
+            },
+            onDismissLater = autoUpdateController::dismissLater,
+            onSkipVersion = autoUpdateController::skipCurrentVersion,
+        )
     }
 }
 

@@ -20,4 +20,19 @@
     <string name="exit_dialog_message">Opravdu chcete ukončit aplikaci Spojka?</string>
     <string name="exit_dialog_confirm">Ukončit</string>
     <string name="exit_dialog_cancel">Zůstat</string>
+
+    <string name="app_update_dialog_title">Nová verze Spojky</string>
+    <string name="app_update_version_transition">v%1$s → %2$s</string>
+    <string name="app_update_dialog_default_body">Na GitHubu je dostupná nová verze %1$s. Stažení a instalace zachová všechny vaše uložené zastávky a regiony.</string>
+    <string name="app_update_action_now">Aktualizovat</string>
+    <string name="app_update_install_now">Nainstalovat</string>
+    <string name="app_update_downloading">Stahuji aktualizaci (%1$d %%)</string>
+    <string name="app_update_downloading_short">Stahuji…</string>
+    <string name="app_update_later">Později</string>
+    <string name="app_update_skip_version">Přeskočit tuto verzi</string>
+    <string name="app_update_permission_hint">Povolte instalaci z tohoto zdroje v nastavení Androidu a poté klepněte na Nainstalovat.</string>
+    <string name="app_update_download_error">Stažení selhalo: %1$s</string>
+    <string name="app_update_notif_channel">Aktualizace aplikace</string>
+    <string name="app_update_notif_title">Dostupná nová verze Spojky</string>
+    <string name="app_update_notif_body">Verze %1$s je připravena ke stažení a instalaci.</string>
 </resources>

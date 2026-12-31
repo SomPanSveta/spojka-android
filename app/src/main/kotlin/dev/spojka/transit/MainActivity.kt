@@ -82,6 +82,9 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+            "update" -> {
+                deepLinkFlow.value = SpojDeepLink.AppUpdate()
+            }
             "route" -> {
                 val segments = uri.pathSegments
                 val target = segments.firstOrNull()?.lowercase()

@@ -34,6 +34,9 @@ import dev.spojka.transit.feature.regions.RegionsRepository
 import dev.spojka.transit.feature.regions.RegionsViewModel
 import dev.spojka.transit.feature.search.featureSearchModule
 import dev.spojka.transit.feature.widget.featureWidgetModule
+import dev.spojka.transit.update.AppAutoUpdateController
+import dev.spojka.transit.update.AppUpdatePreferences
+import dev.spojka.transit.update.SharedPreferencesAppUpdatePreferences
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
@@ -225,6 +228,15 @@ val featureRegionsModule = module {
 }
 
 val appShellModule = module {
+    single<AppUpdatePreferences> { SharedPreferencesAppUpdatePreferences(androidContext()) }
+    single {
+        AppAutoUpdateController(
+            appUpdateChecker = get(),
+            apkSelfUpdater = get(),
+            preferences = get(),
+            currentVersionName = BuildConfig.VERSION_NAME,
+        )
+    }
     viewModel {
         MoreOverviewViewModel(
             installedRegionDao = get(),

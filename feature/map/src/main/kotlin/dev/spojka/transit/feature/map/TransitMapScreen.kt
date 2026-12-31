@@ -294,6 +294,7 @@ fun TransitMapScreen(
             selectedStop = uiState.selectedStop?.stop,
             vehicles = uiState.filteredVehicles,
             selectedVehicleId = selectedVehicleId,
+            highlightedRouteVehicleId = uiState.highlightedVehicleId,
             highlightedPolyline = uiState.highlightedPolyline,
             highlightedPolylineColorHex = uiState.highlightedPolylineColorHex,
             selectedVehicleStops = uiState.selectedVehicle?.stops ?: uiState.highlightedRouteStops,
@@ -433,11 +434,12 @@ fun TransitMapScreen(
         }
 
         // 4. Contextual Bottom Sheet (Stop Detail, Vehicle Detail, or Bikeshare Station)
-        val sheetKey = Triple(
-            uiState.selectedStop?.stop?.stopId,
-            uiState.selectedVehicle?.vehicle?.vehicleId,
-            uiState.selectedBikeshareStation?.stationId,
-        )
+        val sheetKey: String? = when {
+            uiState.selectedStop != null -> "stop_${uiState.selectedStop!!.stop.stopId}"
+            uiState.selectedVehicle != null -> "vehicle_${uiState.selectedVehicle!!.vehicle.vehicleId}"
+            uiState.selectedBikeshareStation != null -> "bike_${uiState.selectedBikeshareStation!!.stationId}"
+            else -> null
+        }
         AnimatedVisibility(
             visible = hasBottomSheet,
             enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
@@ -923,7 +925,7 @@ private fun readBestLastKnownLocation(context: Context): GeoPoint? {
  */
 @Composable
 private fun ExpandableDismissibleSheetContainer(
-    sheetKey: Any,
+    sheetKey: String?,
     canExpand: Boolean,
     isExpanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
@@ -942,10 +944,14 @@ private fun ExpandableDismissibleSheetContainer(
     var sheetHeightPx by remember { mutableIntStateOf(0) }
     var dismissed by remember { mutableStateOf(false) }
 
+    // Only reset drag offset when a NEW non-null sheet opens; when dismissing (sheetKey -> null),
+    // keep offsetY at its off-screen target so AnimatedVisibility never flickers the sheet back up.
     LaunchedEffect(sheetKey) {
-        dismissed = false
-        if (offsetY.value != 0f) {
-            offsetY.snapTo(0f)
+        if (sheetKey != null) {
+            dismissed = false
+            if (offsetY.value != 0f) {
+                offsetY.snapTo(0f)
+            }
         }
     }
 

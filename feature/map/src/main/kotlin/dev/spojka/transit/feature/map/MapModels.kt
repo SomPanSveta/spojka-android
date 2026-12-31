@@ -124,6 +124,7 @@ data class MapUiState(
     val selectedVehicle: SelectedVehicleDetail? = null,
     val highlightedPolyline: List<GeoPoint> = emptyList(),
     val highlightedPolylineColorHex: String? = null,
+    val highlightedVehicleId: String? = null,
     val highlightedRouteStops: List<VehicleStopEta> = emptyList(),
     val highlightedRouteType: RouteType? = null,
     val highlightedRouteShortName: String? = null,

@@ -5,6 +5,13 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.5] - 2026-12-31
+
+### Fixed
+- **Flicker-Free Sheet Swipe-Down & Persistent Passed/Upcoming Route Split (`TransitMapScreen`, `MapLibreHost`, `MapViewModel`, `MapModels`):**
+  - Fixed a 1-frame flicker where swiping down a map bottom sheet snapped `offsetY` back to `0` when `sheetKey` became `null` during the `AnimatedVisibility` exit transition.
+  - Preserved `highlightedVehicleId` after dismissing a vehicle sheet so the route polyline continues splitting live around the vehicle's current GPS position — keeping the already-passed section dashed and muted while the upcoming section stays solid in the line's color.
+
 ## [0.13.4] - 2026-12-31
 
 ### Improved

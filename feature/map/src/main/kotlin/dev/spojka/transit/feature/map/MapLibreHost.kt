@@ -113,6 +113,7 @@ fun MapLibreTransitHost(
     selectedStop: Stop?,
     vehicles: List<VehiclePosition>,
     selectedVehicleId: String?,
+    highlightedRouteVehicleId: String? = null,
     highlightedPolyline: List<GeoPoint>,
     highlightedPolylineColorHex: String?,
     selectedVehicleStops: List<VehicleStopEta> = emptyList(),
@@ -301,10 +302,13 @@ fun MapLibreTransitHost(
     }
 
     // Update selected route polyline (split into passed vs upcoming around live vehicle position)
-    // + vivid transport mode color + highlighted route stop markers
-    val selectedVehicleLivePos = remember(vehicles, selectedVehicleId) {
-        if (selectedVehicleId == null) null
-        else vehicles.firstOrNull { it.vehicleId == selectedVehicleId }
+    // + vivid transport mode color + highlighted route stop markers.
+    // Keeps splitting passed (dashed muted) vs upcoming (solid vivid) using `highlightedRouteVehicleId`
+    // even after the user swipes down the vehicle bottom sheet.
+    val activeRouteVehicleId = selectedVehicleId ?: highlightedRouteVehicleId
+    val selectedVehicleLivePos = remember(vehicles, activeRouteVehicleId) {
+        if (activeRouteVehicleId == null) null
+        else vehicles.firstOrNull { it.vehicleId == activeRouteVehicleId }
             ?.takeIf { MapGeoJsonBuilder.isValidCoordinate(it.lat, it.lon) }
             ?.let { GeoPoint(it.lat, it.lon) }
     }

@@ -60,6 +60,7 @@ class SpojkaPlusControllerTest {
             billingGateway = PreLaunchBillingGateway(),
             preferences = prefs,
             enforcementEnabled = false,
+            uiEnabled = true,
             clockMs = { 1_700_000_000_000L },
             scope = CoroutineScope(Dispatchers.Unconfined),
         )

@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
  * UI state for the optional Spojka+ & Support sheet.
  */
 data class SpojkaPlusUiState(
+    val isUiEnabled: Boolean = false,
     val isSheetVisible: Boolean = false,
     val offers: List<StoreProductOffer> = emptyList(),
     val isStoreAvailable: Boolean = false,
@@ -38,6 +39,7 @@ class SpojkaPlusController(
     private val billingGateway: BillingGateway,
     private val preferences: EntitlementPreferences,
     private val enforcementEnabled: Boolean = false,
+    private val uiEnabled: Boolean = false,
     private val clockMs: () -> Long = { System.currentTimeMillis() },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) : EntitlementChecker {
@@ -47,6 +49,7 @@ class SpojkaPlusController(
 
     private val _uiState = MutableStateFlow(
         SpojkaPlusUiState(
+            isUiEnabled = uiEnabled,
             isStoreAvailable = billingGateway.isStoreAvailable,
             offers = SpojkaPlusProduct.entries.map {
                 StoreProductOffer(
@@ -80,6 +83,7 @@ class SpojkaPlusController(
     }
 
     fun openSheet() {
+        if (!uiEnabled) return
         _uiState.update { it.copy(isSheetVisible = true, lastOutcome = null) }
         refreshOffers()
     }

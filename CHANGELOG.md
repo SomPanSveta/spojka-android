@@ -5,6 +5,12 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.1] - 2026-12-31
+
+### Changed
+- **Hide Spojka+ UI Entry Points Until Launch (`SpojkaPlusController`, `SpojAppShell`, `SpojKoinModules`):**
+  - Gated `SpojkaPlusEntryCard` and `SpojkaPlusDialog` behind `uiEnabled = false` so no Spojka+ mentions or banners appear anywhere in the app UI while keeping the entire billing/entitlement architecture intact in code for future activation.
+
 ## [0.19.0] - 2026-12-31
 
 ### Added

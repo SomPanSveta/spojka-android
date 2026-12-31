@@ -508,6 +508,7 @@ fun SpojAppShell(
                     selectedTab = SpojRootTab.DEPARTURES
                 },
                 entitlementSnapshot = entitlementSnapshot,
+                showSpojkaPlusUi = spojkaPlusUiState.isUiEnabled,
                 onOpenSpojkaPlus = spojkaPlusController::openSheet,
                 modifier = contentModifier,
             )
@@ -515,13 +516,15 @@ fun SpojAppShell(
         }
     }
 
-    SpojkaPlusDialog(
-        uiState = spojkaPlusUiState,
-        snapshot = entitlementSnapshot,
-        onSelectProduct = spojkaPlusController::purchase,
-        onRestorePurchases = spojkaPlusController::restorePurchases,
-        onDismiss = spojkaPlusController::closeSheet,
-    )
+    if (spojkaPlusUiState.isUiEnabled) {
+        SpojkaPlusDialog(
+            uiState = spojkaPlusUiState,
+            snapshot = entitlementSnapshot,
+            onSelectProduct = spojkaPlusController::purchase,
+            onRestorePurchases = spojkaPlusController::restorePurchases,
+            onDismiss = spojkaPlusController::closeSheet,
+        )
+    }
 
     if (autoUpdateState.availableRelease != null) {
         AppUpdateDialog(
@@ -550,6 +553,7 @@ private fun MoreHubScreen(
     regionsViewModel: RegionsViewModel,
     onOpenFavoriteDepartures: (regionId: String, stopId: String) -> Unit,
     entitlementSnapshot: EntitlementSnapshot,
+    showSpojkaPlusUi: Boolean,
     onOpenSpojkaPlus: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -699,11 +703,13 @@ private fun MoreHubScreen(
                     }
                 }
 
-                item(key = "spojka_plus_card") {
-                    SpojkaPlusEntryCard(
-                        snapshot = entitlementSnapshot,
-                        onClick = onOpenSpojkaPlus,
-                    )
+                if (showSpojkaPlusUi) {
+                    item(key = "spojka_plus_card") {
+                        SpojkaPlusEntryCard(
+                            snapshot = entitlementSnapshot,
+                            onClick = onOpenSpojkaPlus,
+                        )
+                    }
                 }
             }
 

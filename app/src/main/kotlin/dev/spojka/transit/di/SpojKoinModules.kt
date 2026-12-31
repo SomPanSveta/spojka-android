@@ -250,6 +250,7 @@ val appShellModule = module {
             billingGateway = get(),
             preferences = get(),
             enforcementEnabled = false, // Phase 1: all features unlocked; flip to true for Phase 2 Spojka+
+            uiEnabled = false, // Hidden from UI until Google Play Billing is ready
         )
     }
     single<EntitlementChecker> { get<SpojkaPlusController>() }

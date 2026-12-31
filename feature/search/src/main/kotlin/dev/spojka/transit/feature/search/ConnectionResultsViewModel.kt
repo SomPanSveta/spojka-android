@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.spojka.transit.core.model.ElevatorOutage
+import dev.spojka.transit.core.model.GeoCoordinates
 import dev.spojka.transit.core.model.ServiceAlert
 import dev.spojka.transit.core.model.VehiclePosition
 import dev.spojka.transit.core.model.VehiclePositionSource
@@ -11,8 +12,10 @@ import dev.spojka.transit.core.routing.Itinerary
 import dev.spojka.transit.core.routing.ItineraryLeg
 import dev.spojka.transit.core.routing.ItineraryLegShifter
 import dev.spojka.transit.core.routing.RealtimeItineraryOverlay
+import dev.spojka.transit.core.routing.RealtimeTripStatus
 import dev.spojka.transit.core.routing.RouteQuery
 import dev.spojka.transit.core.routing.RoutingResult
+import dev.spojka.transit.core.routing.TransferRisk
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -71,6 +74,7 @@ class ConnectionResultsViewModel(
     private var laterJob: Job? = null
     private var pinnedObserveJob: Job? = null
     private var liveStopsJob: Job? = null
+    private var silentRealtimeRefreshJob: Job? = null
     private var elevatorOutagesJob: Job? = null
     private var shiftLegJob: Job? = null
     private var carouselPreloadJob: Job? = null
@@ -124,6 +128,7 @@ class ConnectionResultsViewModel(
         earlierJob?.cancel()
         laterJob?.cancel()
         liveStopsJob?.cancel()
+        silentRealtimeRefreshJob?.cancel()
         elevatorOutagesJob?.cancel()
         observePinnedState(query)
 
@@ -674,6 +679,137 @@ class ConnectionResultsViewModel(
         }
     }
 
+    /**
+     * Quietly re-fetches live vehicle delays and service alerts for the active [RouteQuery] and
+     * re-applies [RealtimeItineraryOverlay.applyDelays] onto both [ConnectionResultsUiState.itineraries]
+     * and [ConnectionResultsUiState.selectedItinerary] (preserving any user-swiped carousel legs
+     * and updating [ConnectionResultsUiState.liveVehicleStopsByTripId] + [ConnectionResultsUiState.relevantAlerts]).
+     *
+     * Guarantees zero flicker: never sets `isLoading = true`, never clears `itineraries`, and keeps
+     * [itineraryStableKey] stable so list scroll position and carousel pager state never jump.
+     */
+    fun refreshRealtimeSilently() {
+        val snapshot = _uiState.value
+        val query = snapshot.query ?: return
+        if (snapshot.isLoading) return
+        if (snapshot.itineraries.isEmpty() && snapshot.selectedItinerary == null) return
+        if (silentRealtimeRefreshJob?.isActive == true) return
+
+        silentRealtimeRefreshJob = viewModelScope.launch {
+            val startState = _uiState.value
+            if (startState.query != query || startState.isLoading) return@launch
+
+            val affectedLines = buildSet {
+                startState.itineraries.forEach { itin ->
+                    itin.transitLegs.forEach { leg ->
+                        if (leg.routeShortName.isNotBlank()) add(leg.routeShortName)
+                    }
+                }
+                startState.selectedItinerary?.transitLegs?.forEach { leg ->
+                    if (leg.routeShortName.isNotBlank()) add(leg.routeShortName)
+                }
+            }
+
+            val vehiclesResult = repository.loadRealtimeVehicles(
+                regionId = query.regionId,
+                routeShortNames = affectedLines.ifEmpty { null },
+            )
+            val alertsResult = repository.loadServiceAlerts(query.regionId)
+            if (vehiclesResult.isFailure && alertsResult.isFailure) return@launch
+
+            val vehicles = vehiclesResult.getOrNull()
+            val delaysByTripId = vehicles
+                ?.filter {
+                    it.source == VehiclePositionSource.LIVE_GPS &&
+                        !it.tripId.isNullOrBlank() &&
+                        it.delaySeconds != null
+                }
+                ?.associate { it.tripId!! to it.delaySeconds!! }
+
+            val preUpdateState = _uiState.value
+            if (preUpdateState.query != query || preUpdateState.isLoading) return@launch
+
+            val selectedSnapshot = preUpdateState.selectedItinerary
+            val resolvedLiveStops = if (vehicles != null && selectedSnapshot != null) {
+                resolveLiveVehicleStopsMap(query.regionId, selectedSnapshot, vehicles)
+            } else {
+                null
+            }
+
+            _uiState.update { current ->
+                if (current.query != query || current.isLoading) return@update current
+
+                val minTransferSec = query.preferences.minTransferTimeSec
+                val updatedItineraries = if (delaysByTripId != null && current.itineraries.isNotEmpty()) {
+                    val baseItineraries = current.itineraries.map(::stripRealtimeFromItinerary)
+                    RealtimeItineraryOverlay.applyDelays(
+                        itineraries = baseItineraries,
+                        delaysByTripId = delaysByTripId,
+                        minTransferTimeSec = minTransferSec,
+                    )
+                } else {
+                    current.itineraries
+                }
+
+                val updatedSelected = if (delaysByTripId != null && current.selectedItinerary != null) {
+                    val baseSelected = stripRealtimeFromItinerary(current.selectedItinerary)
+                    RealtimeItineraryOverlay.applyDelays(
+                        itinerary = baseSelected,
+                        delaysByTripId = delaysByTripId,
+                        minTransferTimeSec = minTransferSec,
+                    )
+                } else {
+                    current.selectedItinerary
+                }
+
+                val currentLines = buildSet {
+                    updatedItineraries.forEach { itin ->
+                        itin.transitLegs.forEach { leg ->
+                            if (leg.routeShortName.isNotBlank()) add(leg.routeShortName)
+                        }
+                    }
+                    updatedSelected?.transitLegs?.forEach { leg ->
+                        if (leg.routeShortName.isNotBlank()) add(leg.routeShortName)
+                    }
+                }
+                val updatedAlerts = alertsResult.getOrNull()?.filter { alert ->
+                    alert.affectedRouteShortNames.any { it in currentLines }
+                } ?: current.relevantAlerts
+
+                val updatedCarousels = if (updatedSelected != null && current.legCarouselOptions.isNotEmpty()) {
+                    current.legCarouselOptions.mapValues { (legIdx, opts) ->
+                        val activeTransit = updatedSelected.legs.getOrNull(legIdx) as? ItineraryLeg.TransitLeg
+                        if (activeTransit != null) {
+                            val activeKey = legIdentityKey(activeTransit)
+                            opts.map { opt -> if (legIdentityKey(opt) == activeKey) activeTransit else opt }
+                        } else {
+                            opts
+                        }
+                    }
+                } else {
+                    current.legCarouselOptions
+                }
+
+                val canUpdateLiveStops = resolvedLiveStops != null &&
+                    selectedSnapshot != null &&
+                    current.selectedItinerary != null &&
+                    itineraryStableKey(current.selectedItinerary) == itineraryStableKey(selectedSnapshot)
+
+                current.copy(
+                    itineraries = updatedItineraries,
+                    selectedItinerary = updatedSelected,
+                    legCarouselOptions = updatedCarousels,
+                    relevantAlerts = updatedAlerts,
+                    liveVehicleStopsByTripId = if (canUpdateLiveStops) {
+                        resolvedLiveStops!!
+                    } else {
+                        current.liveVehicleStopsByTripId
+                    },
+                )
+            }
+        }
+    }
+
     fun refreshLiveVehicleStops() {
         val query = _uiState.value.query ?: return
         val itinerary = _uiState.value.selectedItinerary ?: return
@@ -687,21 +823,7 @@ class ConnectionResultsViewModel(
                 .loadRealtimeVehicles(query.regionId, lines.ifEmpty { null })
                 .getOrDefault(emptyList())
 
-            val liveByTrip = vehicles
-                .filter { it.source == VehiclePositionSource.LIVE_GPS && !it.tripId.isNullOrBlank() }
-                .associateBy { it.tripId!! }
-
-            val resolved = linkedMapOf<String, LiveVehicleStopInfo>()
-            for (leg in activeLegs) {
-                val vehicle = liveByTrip[leg.tripId] ?: continue
-                val stopName = resolveVehicleStopName(query.regionId, vehicle, leg) ?: continue
-                resolved[leg.tripId] = LiveVehicleStopInfo(
-                    tripId = leg.tripId,
-                    stopName = stopName,
-                    delaySeconds = vehicle.delaySeconds ?: leg.delaySeconds,
-                    isLiveGps = true,
-                )
-            }
+            val resolved = resolveLiveVehicleStopsMap(query.regionId, itinerary, vehicles)
 
             _uiState.update { current ->
                 if (current.selectedItinerary == itinerary) {
@@ -711,6 +833,31 @@ class ConnectionResultsViewModel(
                 }
             }
         }
+    }
+
+    private suspend fun resolveLiveVehicleStopsMap(
+        regionId: String,
+        itinerary: Itinerary,
+        vehicles: List<VehiclePosition>,
+    ): Map<String, LiveVehicleStopInfo> {
+        val activeLegs = itinerary.transitLegs.filter { it.tripId.isNotBlank() }
+        if (activeLegs.isEmpty()) return emptyMap()
+        val liveByTrip = vehicles
+            .filter { it.source == VehiclePositionSource.LIVE_GPS && !it.tripId.isNullOrBlank() }
+            .associateBy { it.tripId!! }
+
+        val resolved = linkedMapOf<String, LiveVehicleStopInfo>()
+        for (leg in activeLegs) {
+            val vehicle = liveByTrip[leg.tripId] ?: continue
+            val stopName = resolveVehicleStopName(regionId, vehicle, leg) ?: continue
+            resolved[leg.tripId] = LiveVehicleStopInfo(
+                tripId = leg.tripId,
+                stopName = stopName,
+                delaySeconds = vehicle.delaySeconds ?: leg.delaySeconds,
+                isLiveGps = true,
+            )
+        }
+        return resolved
     }
 
     private suspend fun overlayRealtimeForCurrentList(query: RouteQuery) {
@@ -810,7 +957,29 @@ class ConnectionResultsViewModel(
                 mid.stopId == rawLastStopId || StopIdNormalizer.normalize(mid.stopId) == normalizedTarget
             }?.let { return it.stopName }
         }
-        return vehicle.nextStopName?.takeIf { it.isNotBlank() }
+        vehicle.nextStopName?.takeIf { it.isNotBlank() }?.let { return it }
+
+        // Pure-GTFS-RT VehiclePositions fallback: snap to closest stop along this leg within 1.2 km
+        if (GeoCoordinates.isValid(vehicle.lat, vehicle.lon)) {
+            var bestStopName: String? = null
+            var bestDistMeters = 1_200.0
+            fun checkCandidate(name: String, lat: Double, lon: Double) {
+                if (name.isBlank() || !GeoCoordinates.isValid(lat, lon)) return
+                val dist = GeoCoordinates.haversineMeters(vehicle.lat, vehicle.lon, lat, lon)
+                if (dist <= bestDistMeters) {
+                    bestDistMeters = dist
+                    bestStopName = name
+                }
+            }
+            checkCandidate(leg.fromStopName, leg.fromLat, leg.fromLon)
+            for (mid in leg.intermediateStops) {
+                checkCandidate(mid.stopName, mid.lat, mid.lon)
+            }
+            checkCandidate(leg.toStopName, leg.toLat, leg.toLon)
+            if (bestStopName != null) return bestStopName
+        }
+
+        return null
     }
 
     private fun observePinnedState(query: RouteQuery) {
@@ -839,6 +1008,40 @@ class ConnectionResultsViewModel(
 
         fun legIdentityKey(leg: ItineraryLeg.TransitLeg): String =
             "${leg.tripId}_${leg.scheduledStartTimeSec}"
+
+        private fun stripRealtimeFromItinerary(itinerary: Itinerary): Itinerary {
+            val cleanLegs = itinerary.legs.map { leg ->
+                if (leg is ItineraryLeg.TransitLeg) {
+                    val priorDelay = leg.delaySeconds ?: 0
+                    val baseIntermediates = if (priorDelay != 0 && leg.realtimeStatus == RealtimeTripStatus.LIVE) {
+                        leg.intermediateStops.map { mid ->
+                            mid.copy(
+                                arrivalSec = mid.arrivalSec - priorDelay,
+                                departureSec = mid.departureSec - priorDelay,
+                            )
+                        }
+                    } else {
+                        leg.intermediateStops
+                    }
+                    leg.copy(
+                        startTimeSec = leg.scheduledStartTimeSec,
+                        endTimeSec = leg.scheduledEndTimeSec,
+                        intermediateStops = baseIntermediates,
+                        delaySeconds = null,
+                        realtimeStatus = RealtimeTripStatus.SCHEDULED,
+                        transferRisk = TransferRisk.SAFE,
+                        transferMarginSec = null,
+                    )
+                } else {
+                    leg
+                }
+            }
+            return itinerary.copy(
+                legs = cleanLegs,
+                hasAtRiskTransfer = false,
+                hasCanceledLeg = false,
+            )
+        }
 
         private fun mergeCarouselLegs(
             existing: List<ItineraryLeg.TransitLeg>,

@@ -5,7 +5,6 @@ import dev.spojka.transit.core.database.region.RegionDatabaseManager
 import dev.spojka.transit.core.model.Departure
 import dev.spojka.transit.core.model.GtfsDate
 import dev.spojka.transit.core.model.GtfsTime
-import dev.spojka.transit.core.model.RouteType
 import dev.spojka.transit.core.model.Stop
 import dev.spojka.transit.core.model.TextNormalizer
 import dev.spojka.transit.core.model.VehiclePosition
@@ -21,45 +20,6 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
-
-enum class WidgetDelayStatus {
-    ON_TIME,
-    LATE,
-    EARLY,
-    SCHEDULED,
-}
-
-data class WidgetDepartureItem(
-    val tripId: String,
-    val routeId: String,
-    val routeShortName: String,
-    val routeType: RouteType,
-    val routeColorHex: String?,
-    val routeTextColorHex: String?,
-    val headsign: String,
-    val platformCode: String?,
-    val countdownLabel: String,
-    val exactTimeLabel: String,
-    val delayLabel: String,
-    val delayStatus: WidgetDelayStatus,
-    val isRealtime: Boolean,
-    val minutesUntilDeparture: Int,
-)
-
-sealed interface WidgetUiState {
-    data object NoRegionInstalled : WidgetUiState
-    data object NoStopSelected : WidgetUiState
-    data class Ready(
-        val regionId: String,
-        val regionLabel: String,
-        val stopId: String,
-        val stopName: String,
-        val platformLabel: String?,
-        val departures: List<WidgetDepartureItem>,
-        val lastRefreshedLabel: String,
-        val isLiveData: Boolean,
-    ) : WidgetUiState
-}
 
 data class WidgetStopInfo(
     val stop: Stop,
@@ -197,7 +157,7 @@ class RegionDatabaseWidgetScheduleSource(
 }
 
 /**
- * Production [WidgetRealtimeSource] backed by [RealtimeRegistry] (live GPS telemetry only).
+ * Production [WidgetRealtimeSource] backed by [RealtimeRegistry] (`LIVE_GPS` telemetry only).
  */
 class RealtimeRegistryWidgetRealtimeSource(
     private val realtimeRegistry: RealtimeRegistry,
@@ -219,8 +179,8 @@ class RealtimeRegistryWidgetRealtimeSource(
 
 /**
  * Loads the next 4 upcoming departures for a pinned widget stop from offline GTFS data,
- * overlays live GPS delays from [WidgetRealtimeSource] with a fast timeout, and falls back
- * safely to scheduled departures when offline or when realtime fails.
+ * overlays live GPS delays from [WidgetRealtimeSource] with a tight 2,500 ms timeout, and falls
+ * back seamlessly to scheduled departures when offline or when realtime times out.
  */
 class WidgetDataLoader(
     private val scheduleSource: WidgetScheduleSource,
@@ -285,10 +245,15 @@ class WidgetDataLoader(
             emptyList()
         }
 
+        val liveByTripId = liveVehicles
+            .filter { !it.tripId.isNullOrBlank() }
+            .associateBy { it.tripId!! }
+
         val enriched = rawDepartures.mapNotNull { departure ->
-            val matchedVehicle = matchLiveVehicle(departure, liveVehicles)
+            val matchedVehicle = matchLiveVehicle(departure, liveByTripId, liveVehicles)
             val delaySec = matchedVehicle?.delaySeconds ?: departure.delaySeconds
-            val isRealtime = matchedVehicle != null || departure.isRealtime
+            val isRealtime = (matchedVehicle != null && delaySec != null) ||
+                (departure.isRealtime && delaySec != null)
             val adjustedEffectiveSec = departure.effectiveTimeSec + (if (isRealtime) delaySec ?: 0 else 0)
             val diffSec = adjustedEffectiveSec - nowSec
 
@@ -297,6 +262,11 @@ class WidgetDataLoader(
                 return@mapNotNull null
             }
 
+            val delayMinutes = if (isRealtime && delaySec != null) {
+                (delaySec / 60.0).roundToInt()
+            } else {
+                null
+            }
             val (delayLabel, delayStatus) = formatDelay(delaySec, isRealtime, isCzech = isCzech)
             val countdownLabel = formatCountdown(diffSec, isCzech = isCzech)
             val minutesUntil = if (diffSec < 60) 0 else diffSec / 60
@@ -314,6 +284,7 @@ class WidgetDataLoader(
                 exactTimeLabel = GtfsTime.formatToDisplayTime(departure.scheduledDepartureSec),
                 delayLabel = delayLabel,
                 delayStatus = delayStatus,
+                delayMinutes = delayMinutes,
                 isRealtime = isRealtime,
                 minutesUntilDeparture = minutesUntil,
             )
@@ -359,39 +330,39 @@ class WidgetDataLoader(
 
     private fun matchLiveVehicle(
         departure: Departure,
+        liveByTripId: Map<String, VehiclePosition>,
         liveVehicles: List<VehiclePosition>,
     ): VehiclePosition? {
         if (liveVehicles.isEmpty()) return null
 
-        // 1. Exact tripId match
-        liveVehicles.firstOrNull { !it.tripId.isNullOrBlank() && it.tripId == departure.tripId }
-            ?.let { return it }
+        // 1. Primary: exact GTFS tripId match
+        liveByTripId[departure.tripId]?.let { return it }
 
-        // 2. Same route short name + matching normalized headsign
-        val sameLine = liveVehicles.filter {
-            it.routeShortName.equals(departure.routeShortName, ignoreCase = true)
+        // 2. Fallback ONLY for live feeds without tripId (e.g. raw line + headsign JSON feeds),
+        // so a vehicle tagged with a different tripId never contaminates another scheduled trip.
+        val untaggedSameLine = liveVehicles.filter {
+            it.tripId.isNullOrBlank() &&
+                it.routeShortName.equals(departure.routeShortName, ignoreCase = true)
         }
-        if (sameLine.isEmpty()) return null
+        if (untaggedSameLine.isEmpty()) return null
 
         val normalizedHeadsign = TextNormalizer.toAsciiLowercase(departure.headsign)
         if (normalizedHeadsign.isNotEmpty()) {
-            sameLine.firstOrNull { v ->
+            return untaggedSameLine.firstOrNull { v ->
                 val vHeadsign = v.headsign?.let { TextNormalizer.toAsciiLowercase(it) }.orEmpty()
-                vHeadsign.isNotEmpty() && (
+                vHeadsign.isEmpty() ||
                     vHeadsign == normalizedHeadsign ||
-                        vHeadsign.contains(normalizedHeadsign) ||
-                        normalizedHeadsign.contains(vHeadsign)
-                    )
-            }?.let { return it }
+                    vHeadsign.contains(normalizedHeadsign) ||
+                    normalizedHeadsign.contains(vHeadsign)
+            }
         }
 
-        // 3. Most recently updated live vehicle on the same line
-        return sameLine.maxByOrNull { it.timestampEpochMs }
+        return untaggedSameLine.maxByOrNull { it.timestampEpochMs }
     }
 
     companion object {
         const val MAX_DEPARTURES = 4
-        const val DEFAULT_REALTIME_TIMEOUT_MS = 3_000L
+        const val DEFAULT_REALTIME_TIMEOUT_MS = 2_500L
         private const val DEFAULT_TIMEZONE = "Europe/Prague"
         private const val LATE_VEHICLE_LOOKBACK_SEC = 5 * 60
         private const val DEPARTURE_GRACE_SEC = 30

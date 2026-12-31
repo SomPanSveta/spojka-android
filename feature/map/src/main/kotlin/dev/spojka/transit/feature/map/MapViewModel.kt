@@ -6,11 +6,13 @@ import dev.spojka.transit.core.database.region.StopGroup
 import dev.spojka.transit.core.database.region.TripTimelineStop
 import dev.spojka.transit.core.model.BoundingBox
 import dev.spojka.transit.core.model.Departure
+import dev.spojka.transit.core.model.GeoCoordinates
 import dev.spojka.transit.core.model.GtfsStopIdNormalizer
 import dev.spojka.transit.core.model.OccupancyStatus
 import dev.spojka.transit.core.model.ServiceAlert
 import dev.spojka.transit.core.model.Stop
 import dev.spojka.transit.core.model.TextNormalizer
+import dev.spojka.transit.core.model.TransitRegionProvider
 import dev.spojka.transit.core.model.VehiclePosition
 import dev.spojka.transit.core.model.VehiclePositionSource
 import dev.spojka.transit.data.gtfs.RegionRegistry
@@ -48,7 +50,11 @@ class MapViewModel(
     private var pendingTrackTripId: String? = null
     private var externalHighlightPolyline: List<GeoPoint> = emptyList()
     private var selectedVehicleTimeline: List<TripTimelineStop> = emptyList()
+    private var installedRegionIds: Set<String> = emptySet()
+    private var lastObservedStoredRegionId: String? = null
+    private var hasLoadedInitialActiveRegion: Boolean = false
     private var hasExplicitRegionOverride: Boolean = false
+    private var lastAutoSwitchedRegionId: String? = null
 
     private var pollingJob: Job? = null
     private var viewportJob: Job? = null
@@ -109,6 +115,7 @@ class MapViewModel(
     private fun observeInstalledAndActiveRegions() {
         viewModelScope.launch {
             repository.observeInstalledRegionIds().collectLatest { installedIds ->
+                installedRegionIds = installedIds
                 val languageTag = Locale.getDefault().language
                 _uiState.update { state ->
                     val options = regionRegistry.enabledRegions().map { provider ->
@@ -124,15 +131,18 @@ class MapViewModel(
                         isRegionInstalled = state.activeRegionId in installedIds,
                     )
                 }
+                _uiState.value.userLocation?.let { loc ->
+                    maybeAutoSwitchRegionForLocation(loc.lat, loc.lon)
+                }
             }
         }
 
         viewModelScope.launch {
-            var lastObservedStoredRegion: String? = null
             repository.observeActiveRegionId().collectLatest { storedRegionId ->
-                val isFirstEmission = lastObservedStoredRegion == null
-                val changedGlobally = !isFirstEmission && storedRegionId != lastObservedStoredRegion
-                lastObservedStoredRegion = storedRegionId
+                val isFirstEmission = !hasLoadedInitialActiveRegion
+                val changedGlobally = !isFirstEmission && storedRegionId != lastObservedStoredRegionId
+                lastObservedStoredRegionId = storedRegionId
+                hasLoadedInitialActiveRegion = true
                 val shouldApply = if (isFirstEmission) !hasExplicitRegionOverride else changedGlobally
                 if (shouldApply &&
                     !storedRegionId.isNullOrBlank() &&
@@ -143,6 +153,11 @@ class MapViewModel(
                     // Keep the camera on the user's GPS position if already known on initial launch
                     val shouldMoveToRegionCenter = !isFirstEmission || _uiState.value.userLocation == null
                     switchToRegionInternal(storedRegionId, moveCamera = shouldMoveToRegionCenter)
+                }
+                if (isFirstEmission) {
+                    _uiState.value.userLocation?.let { loc ->
+                        maybeAutoSwitchRegionForLocation(loc.lat, loc.lon)
+                    }
                 }
             }
         }
@@ -188,9 +203,16 @@ class MapViewModel(
     fun applyNavArgs(args: MapNavArgs) {
         val targetRegion = args.regionId?.takeIf { regionRegistry.getById(it) != null }
         if (targetRegion != null) {
-            hasExplicitRegionOverride = true
+            if (!hasLoadedInitialActiveRegion || targetRegion != lastObservedStoredRegionId) {
+                hasExplicitRegionOverride = true
+            }
             if (targetRegion != _uiState.value.activeRegionId) {
-                switchToRegionInternal(targetRegion, moveCamera = args.focusStopId == null && args.highlightRoutePolyline.isEmpty())
+                switchToRegionInternal(
+                    targetRegion,
+                    moveCamera = args.focusStopId == null &&
+                        args.trackTripId.isNullOrBlank() &&
+                        args.highlightRoutePolyline.isEmpty(),
+                )
             }
         }
 
@@ -438,7 +460,18 @@ class MapViewModel(
         }
 
         _uiState.update { state ->
-            state.copy(
+            val isVisibleUnderFilter = MapVehicleFilter.filter(
+                vehicles = listOf(vehicle),
+                filterState = state.filter,
+                favoriteRouteShortNames = favoriteRouteShortNames,
+                favoriteStopIds = state.favoriteStopIds,
+            ).isNotEmpty()
+            val baseState = if (!isVisibleUnderFilter) {
+                applyFilterToState(state, MapFilterState())
+            } else {
+                state
+            }
+            baseState.copy(
                 selectedStop = null,
                 selectedBikeshareStation = null,
                 selectedVehicle = SelectedVehicleDetail(
@@ -451,7 +484,7 @@ class MapViewModel(
                 cameraTarget = if (focusCamera && MapGeoJsonBuilder.isValidCoordinate(vehicle.lat, vehicle.lon)) {
                     createCameraTarget(vehicle.lat, vehicle.lon, zoom = VEHICLE_FOCUS_ZOOM, animate = true)
                 } else {
-                    state.cameraTarget
+                    baseState.cameraTarget
                 },
             )
         }
@@ -729,6 +762,8 @@ class MapViewModel(
     }
 
     fun onRecenterToUserLocation(lat: Double, lon: Double, animate: Boolean = true) {
+        hasExplicitRegionOverride = false
+        lastAutoSwitchedRegionId = null
         onUserLocationUpdated(lat = lat, lon = lon, moveCamera = true, animate = animate)
     }
 
@@ -748,6 +783,35 @@ class MapViewModel(
                     state.cameraTarget
                 },
             )
+        }
+        maybeAutoSwitchRegionForLocation(lat, lon)
+    }
+
+    private fun maybeAutoSwitchRegionForLocation(lat: Double, lon: Double) {
+        if (!MapGeoJsonBuilder.isValidCoordinate(lat, lon)) return
+        if (hasExplicitRegionOverride || !hasLoadedInitialActiveRegion || installedRegionIds.isEmpty()) return
+
+        val currentActiveId = _uiState.value.activeRegionId
+        val currentProvider = regionRegistry.getById(currentActiveId)
+        if (currentProvider?.definition?.bbox?.contains(lat, lon) == true) {
+            lastAutoSwitchedRegionId = currentActiveId
+            return
+        }
+
+        val matchedId = findBestInstalledRegionAt(
+            lat = lat,
+            lon = lon,
+            regionRegistry = regionRegistry,
+            installedIds = installedRegionIds,
+            excludeRegionId = currentActiveId,
+        ) ?: return
+
+        if (matchedId == lastAutoSwitchedRegionId) return
+        lastAutoSwitchedRegionId = matchedId
+
+        switchToRegionInternal(matchedId, moveCamera = false)
+        viewModelScope.launch {
+            repository.setActiveRegion(matchedId)
         }
     }
 
@@ -1070,6 +1134,40 @@ class MapViewModel(
         const val STOP_FOCUS_ZOOM = 16.0
         const val VEHICLE_FOCUS_ZOOM = 15.0
         const val USER_LOCATION_ZOOM = 15.5
+
+        internal fun findBestInstalledRegionAt(
+            lat: Double,
+            lon: Double,
+            regionRegistry: RegionRegistry,
+            installedIds: Set<String>,
+            excludeRegionId: String? = null,
+        ): String? {
+            if (!MapGeoJsonBuilder.isValidCoordinate(lat, lon) || installedIds.isEmpty()) return null
+            return regionRegistry.enabledRegions()
+                .filter { provider ->
+                    provider.id in installedIds &&
+                        provider.id != excludeRegionId &&
+                        provider.definition.bbox.contains(lat, lon)
+                }
+                .minWithOrNull(
+                    compareBy<TransitRegionProvider>(
+                        { provider -> provider.id.contains("national", ignoreCase = true) },
+                        { provider ->
+                            GeoCoordinates.haversineMeters(
+                                lat,
+                                lon,
+                                provider.definition.defaultCenterLat,
+                                provider.definition.defaultCenterLon,
+                            )
+                        },
+                        { provider ->
+                            val b = provider.definition.bbox
+                            (b.maxLat - b.minLat) * (b.maxLon - b.minLon)
+                        },
+                    )
+                )
+                ?.id
+        }
 
         internal fun snapRadiusForZoom(zoom: Double): Double = when {
             zoom >= 16.0 -> 50.0

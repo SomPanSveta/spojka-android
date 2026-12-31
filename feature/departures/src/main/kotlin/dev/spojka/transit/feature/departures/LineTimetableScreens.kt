@@ -10,9 +10,12 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -139,9 +142,17 @@ fun LineBrowserScreen(
             }
         }
 
+        val floatingPillBottomClearance =
+            108.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                top = 8.dp,
+                end = 16.dp,
+                bottom = floatingPillBottomClearance,
+            ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             val grouped = state.filteredRoutes.groupBy {
@@ -246,9 +257,17 @@ private fun RouteStopsScreen(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
         )
 
+        val floatingPillBottomClearance =
+            108.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                top = 4.dp,
+                end = 16.dp,
+                bottom = floatingPillBottomClearance,
+            ),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             itemsIndexed(state.routeStops, key = { idx, stop -> "${idx}_${stop.stopId}" }) { _, stop ->
@@ -402,9 +421,12 @@ fun StopPoleTimetableScreen(
             )
         }
 
+        val floatingPillBottomClearance =
+            108.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 24.dp),
+            contentPadding = PaddingValues(bottom = floatingPillBottomClearance),
         ) {
             items(rows, key = { it.hour }) { row ->
                 Row(

@@ -11,9 +11,12 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -53,6 +56,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,7 +71,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import dev.spojka.transit.core.model.CarrierAppLink
 import dev.spojka.transit.core.model.ElevatorOutage
 import dev.spojka.transit.core.model.GtfsTime
@@ -79,12 +86,15 @@ import dev.spojka.transit.core.routing.SummaryLocale
 import dev.spojka.transit.core.routing.TransferRisk
 import dev.spojka.transit.core.ui.theme.ContrastUtils
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.abs
+
+private const val DETAIL_REALTIME_REFRESH_INTERVAL_MS = 25_000L
 
 @Composable
 fun ConnectionDetailScreen(
@@ -93,6 +103,8 @@ fun ConnectionDetailScreen(
     itinerary: Itinerary,
     onBack: () -> Unit,
     onShowOnFullMap: (Itinerary) -> Unit,
+    onTrackVehicleOnMap: (tripId: String) -> Unit = {},
+    onRefreshRealtime: () -> Unit = {},
     smsTickets: List<SmsTicketOption> = emptyList(),
     carrierApps: List<CarrierAppLink> = emptyList(),
     elevatorOutages: List<ElevatorOutage> = emptyList(),
@@ -106,6 +118,8 @@ fun ConnectionDetailScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val latestOnRefreshRealtime by rememberUpdatedState(onRefreshRealtime)
     val companionState by TripCompanionStateHolder.activeTrip.collectAsStateWithLifecycle()
     val isTrackingThis = companionState != null && companionState?.itinerary == itinerary
     val expandedIntermediates = remember { mutableStateMapOf<Int, Boolean>() }
@@ -117,6 +131,16 @@ fun ConnectionDetailScreen(
     }
     val worstRisk = remember(itinerary) {
         itinerary.legs.maxOfOrNull { it.transferRisk } ?: TransferRisk.SAFE
+    }
+
+    // Silent lifecycle-safe periodic live delay & vehicle stop auto-refresh every 25s
+    LaunchedEffect(lifecycleOwner, regionId, serviceDate) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                delay(DETAIL_REALTIME_REFRESH_INTERVAL_MS)
+                latestOnRefreshRealtime()
+            }
+        }
     }
 
     // Auto-refreshing current time in itinerary timezone (every 15s) for Smart Leave-Now Banner
@@ -184,9 +208,11 @@ fun ConnectionDetailScreen(
             }
         }
 
+        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 14.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(top = 14.dp, bottom = 108.dp + navBarBottom),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             // Smart "Kedy vyraziť" (Leave-Now) Banner (auto-refreshing every 15s)
@@ -318,6 +344,11 @@ fun ConnectionDetailScreen(
                             },
                             onNavigateToStop = { lat, lon, name ->
                                 openExternalMapsForStop(context, lat, lon, name)
+                            },
+                            onTrackVehicleClick = { tripId ->
+                                if (tripId.isNotBlank()) {
+                                    onTrackVehicleOnMap(tripId)
+                                }
                             },
                         )
                     }

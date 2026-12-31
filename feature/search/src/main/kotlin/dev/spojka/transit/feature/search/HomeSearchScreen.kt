@@ -1,5 +1,14 @@
 package dev.spojka.transit.feature.search
 
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Bundle
+import android.os.Looper
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -14,13 +23,17 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -63,11 +76,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,6 +98,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -93,8 +110,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.spojka.transit.core.model.CarrierAppLink
+import dev.spojka.transit.core.model.GeoCoordinates
 import dev.spojka.transit.core.model.GtfsTime
 import dev.spojka.transit.core.model.PinnedRoute
 import dev.spojka.transit.core.model.RegionDataStatus
@@ -104,7 +126,6 @@ import dev.spojka.transit.core.model.SmsTicketOption
 import dev.spojka.transit.core.routing.Itinerary
 import dev.spojka.transit.core.routing.RoutePlace
 import dev.spojka.transit.core.ui.components.EmptyStateCard
-import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -124,6 +145,7 @@ fun HomeSearchScreen(
     onOpenStopDepartures: (regionId: String, stopId: String) -> Unit = { _, _ -> },
     onOpenRoute: (regionId: String, route: Route) -> Unit = { _, _ -> },
     onShowItineraryOnMap: (regionId: String, itinerary: Itinerary) -> Unit = { _, _ -> },
+    onTrackVehicleOnMap: (regionId: String, tripId: String) -> Unit = { _, _ -> },
     smsTicketsForRegion: (regionId: String) -> List<SmsTicketOption> = { homeViewModel.getSmsTickets(it) },
     carrierAppsForRegion: (regionId: String) -> List<CarrierAppLink> = { homeViewModel.getCarrierApps(it) },
     searchBarAtBottom: Boolean = false,
@@ -133,18 +155,15 @@ fun HomeSearchScreen(
     val resultsState by resultsViewModel.uiState.collectAsStateWithLifecycle()
     val activeQuery = homeState.activeRouteQuery
 
+    // Lifecycle-aware GPS observer for automatic cross-region switching & nearby stop refresh
+    HomeLiveLocationObserver(
+        onLocationUpdated = homeViewModel::onUserLocationUpdated,
+        onResumeRefresh = homeViewModel::refreshNearbyAndFavorites,
+    )
+
     LaunchedEffect(activeQuery) {
         if (activeQuery != null) {
             resultsViewModel.search(activeQuery)
-        }
-    }
-
-    LaunchedEffect(activeQuery, resultsState.selectedItinerary) {
-        if (activeQuery != null && resultsState.selectedItinerary != null) {
-            while (true) {
-                delay(20_000L)
-                resultsViewModel.refreshLiveVehicleStops()
-            }
         }
     }
 
@@ -164,6 +183,14 @@ fun HomeSearchScreen(
                 itinerary = resultsState.selectedItinerary!!,
                 onBack = resultsViewModel::clearSelectedItinerary,
                 onShowOnFullMap = { onShowItineraryOnMap(activeQuery.regionId, it) },
+                onTrackVehicleOnMap = { tripId ->
+                    val resolvedRegionId = resultsState.query?.regionId
+                        ?: homeState.activeRegion?.regionId
+                    if (!resolvedRegionId.isNullOrBlank() && tripId.isNotBlank()) {
+                        onTrackVehicleOnMap(resolvedRegionId, tripId)
+                    }
+                },
+                onRefreshRealtime = resultsViewModel::refreshRealtimeSilently,
                 smsTickets = smsTicketsForRegion(activeQuery.regionId),
                 carrierApps = carrierAppsForRegion(activeQuery.regionId),
                 elevatorOutages = resultsState.relevantElevatorOutages,
@@ -190,6 +217,7 @@ fun HomeSearchScreen(
                 onLoadLater = resultsViewModel::loadLater,
                 onTogglePinRoute = resultsViewModel::togglePinCurrentRoute,
                 onFindAlternative = resultsViewModel::findAlternativeFor,
+                onRefreshRealtime = resultsViewModel::refreshRealtimeSilently,
                 modifier = modifier,
             )
         }
@@ -229,6 +257,8 @@ fun HomeSearchScreen(
                         delayThresholdMinutes = delayThreshold,
                     )
                 },
+                onDismissAutoSwitchedBanner = homeViewModel::dismissAutoSwitchedRegionBanner,
+                onDismissSuggestedRegion = homeViewModel::dismissSuggestedUninstalledRegion,
                 onOpenRegions = onOpenRegions,
                 onOpenStopDepartures = onOpenStopDepartures,
                 onOpenRoute = onOpenRoute,
@@ -312,6 +342,8 @@ private fun HomeQuickStartContent(
     onLaunchPinnedRoute: (PinnedRoute) -> Unit,
     onUnpinRoute: (PinnedRoute) -> Unit,
     onSaveCommuteWatch: (PinnedRoute, Boolean, Int, Int, Int) -> Unit,
+    onDismissAutoSwitchedBanner: () -> Unit = {},
+    onDismissSuggestedRegion: () -> Unit = {},
     onOpenRegions: () -> Unit,
     onOpenStopDepartures: (regionId: String, stopId: String) -> Unit,
     onOpenRoute: (regionId: String, route: Route) -> Unit,
@@ -1043,6 +1075,9 @@ private fun HomeQuickStartContent(
     }
 
     val useBottomDock = searchBarAtBottom && activeRegionId != null
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+    val listBottomClearance = if (useBottomDock) 16.dp else (108.dp + navBarBottom)
 
     Column(
         modifier = modifier
@@ -1053,9 +1088,103 @@ private fun HomeQuickStartContent(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 12.dp,
+                bottom = listBottomClearance,
+            ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // 0a. Automatic GPS Region Switch Chip (subtle & dismissible)
+            state.autoSwitchedRegionBanner?.takeIf { it.isNotBlank() }?.let { regionName ->
+                item(key = "gps_auto_switched_region_banner") {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f),
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MyLocation,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.home_region_auto_switched_banner, regionName),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = onDismissAutoSwitchedBanner,
+                                modifier = Modifier.size(36.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.action_close),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 0b. Uninstalled Region Detected by GPS Suggestion Banner (1-tap open Regions)
+            state.suggestedUninstalledRegionName?.takeIf { it.isNotBlank() }?.let { suggestedName ->
+                item(key = "gps_suggested_uninstalled_region_banner") {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f),
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Public,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.home_region_suggest_install_banner, suggestedName),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = onOpenRegions) {
+                                Text(
+                                    text = stringResource(R.string.home_region_suggest_install_action),
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            IconButton(
+                                onClick = onDismissSuggestedRegion,
+                                modifier = Modifier.size(36.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.action_close),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // 1. Expiry warning banner (3-day or expired)
             val expiry = state.expiryAssessment
             if (expiry != null && expiry.needsWarning) {
@@ -1287,10 +1416,16 @@ private fun HomeQuickStartContent(
 
         // Bottom-docked one-handed thumb-zone hero card (configurable in Settings)
         if (useBottomDock) {
+            val dockBottomClearance = if (imeBottom > navBarBottom) 8.dp else (88.dp + navBarBottom)
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(
+                        start = 12.dp,
+                        end = 12.dp,
+                        top = 6.dp,
+                        bottom = dockBottomClearance,
+                    ),
                 shape = RoundedCornerShape(22.dp),
                 color = spojCardSurfaceColor(),
                 shadowElevation = 6.dp,
@@ -1324,5 +1459,95 @@ private fun HomeQuickStartContent(
             },
             onDismiss = { editingWatchRoute = null },
         )
+    }
+}
+
+@SuppressLint("MissingPermission")
+@Composable
+private fun HomeLiveLocationObserver(
+    onLocationUpdated: (lat: Double, lon: Double) -> Unit,
+    onResumeRefresh: () -> Unit,
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val latestOnLocationUpdated by rememberUpdatedState(onLocationUpdated)
+    val latestOnResumeRefresh by rememberUpdatedState(onResumeRefresh)
+
+    DisposableEffect(context, lifecycleOwner) {
+        val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        var registered = false
+
+        val listener = object : LocationListener {
+            override fun onLocationChanged(location: Location) {
+                if (GeoCoordinates.isValid(location.latitude, location.longitude)) {
+                    latestOnLocationUpdated(location.latitude, location.longitude)
+                }
+            }
+
+            @Deprecated("Deprecated in Java")
+            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+            override fun onProviderEnabled(provider: String) = Unit
+            override fun onProviderDisabled(provider: String) = Unit
+        }
+
+        fun hasGrantedLocationPermission(): Boolean {
+            val fine = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACCESS_FINE_LOCATION,
+            ) == PackageManager.PERMISSION_GRANTED
+            val coarse = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACCESS_COARSE_LOCATION,
+            ) == PackageManager.PERMISSION_GRANTED
+            return fine || coarse
+        }
+
+        fun startListening() {
+            if (registered || manager == null || !hasGrantedLocationPermission()) return
+            val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+            providers.forEach { provider ->
+                runCatching {
+                    if (manager.isProviderEnabled(provider)) {
+                        manager.requestLocationUpdates(
+                            provider,
+                            8_000L,
+                            50f,
+                            listener,
+                            Looper.getMainLooper(),
+                        )
+                        registered = true
+                    }
+                }
+            }
+        }
+
+        fun stopListening() {
+            if (!registered || manager == null) return
+            runCatching { manager.removeUpdates(listener) }
+            registered = false
+        }
+
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    startListening()
+                    if (hasGrantedLocationPermission()) {
+                        latestOnResumeRefresh()
+                    }
+                }
+                Lifecycle.Event.ON_PAUSE -> stopListening()
+                else -> Unit
+            }
+        }
+
+        lifecycleOwner.lifecycle.addObserver(observer)
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            startListening()
+        }
+
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            stopListening()
+        }
     }
 }

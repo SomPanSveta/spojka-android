@@ -29,6 +29,7 @@ import dev.spojka.transit.core.model.InstalledRegionInfo
 import dev.spojka.transit.core.model.NearbyStop
 import dev.spojka.transit.core.model.PinnedRoute
 import dev.spojka.transit.core.model.PinnedShortcut
+import dev.spojka.transit.core.model.RegionDefinition
 import dev.spojka.transit.core.model.Route
 import dev.spojka.transit.core.model.SearchHistoryEntry
 import dev.spojka.transit.core.model.ServiceAlert
@@ -92,6 +93,7 @@ class AndroidLastLocationProvider(
 
 interface SearchRepository {
     fun observeActiveRegion(): Flow<InstalledRegionInfo?>
+    fun observeInstalledRegionIds(): Flow<Set<String>> = emptyFlow()
     fun observeSettings(): Flow<AppSettings>
     fun observeFavorites(regionId: String): Flow<List<FavoriteStop>>
     fun observePinnedShortcuts(): Flow<List<PinnedShortcut>>
@@ -99,8 +101,10 @@ interface SearchRepository {
     fun observeIsRoutePinned(regionId: String, originId: String, destId: String): Flow<Boolean>
     fun observeSearchHistory(regionId: String): Flow<List<SearchHistoryEntry>>
 
+    fun getAllRegionDefinitions(): List<RegionDefinition> = emptyList()
     fun getRegionBoundingBox(regionId: String): BoundingBox?
     fun getRegionTimezone(regionId: String): String
+    suspend fun setActiveRegion(regionId: String) {}
 
     suspend fun savePinnedShortcut(
         type: ShortcutType,
@@ -190,6 +194,9 @@ class DefaultSearchRepository(
         entity?.toModel()
     }
 
+    override fun observeInstalledRegionIds(): Flow<Set<String>> =
+        installedRegionDao.observeAll().map { list -> list.map { it.regionId }.toSet() }
+
     override fun observeSettings(): Flow<AppSettings> =
         userPreferencesDao.observe().map { it?.toAppSettings() ?: AppSettings() }
 
@@ -208,11 +215,19 @@ class DefaultSearchRepository(
     override fun observeSearchHistory(regionId: String): Flow<List<SearchHistoryEntry>> =
         searchHistoryDao.observeRecent(regionId, limit = 15).map { list -> list.map { it.toModel() } }
 
+    override fun getAllRegionDefinitions(): List<RegionDefinition> =
+        regionRegistry.enabledRegions().map { it.definition }
+
     override fun getRegionBoundingBox(regionId: String): BoundingBox? =
         regionRegistry.getById(regionId)?.definition?.bbox
 
     override fun getRegionTimezone(regionId: String): String =
         regionRegistry.getById(regionId)?.definition?.timezone ?: "Europe/Prague"
+
+    override suspend fun setActiveRegion(regionId: String) {
+        installedRegionDao.setActiveRegion(regionId)
+        userPreferencesDao.updateActiveRegion(regionId)
+    }
 
     override suspend fun savePinnedShortcut(
         type: ShortcutType,

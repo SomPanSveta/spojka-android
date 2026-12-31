@@ -843,4 +843,44 @@ class MapViewModelTest {
         assertEquals("U1664Z1", vm.uiState.value.selectedStop?.stop?.stopId)
         assertEquals(49.1976, vm.uiState.value.cameraTarget!!.lat, 1e-4)
     }
+
+    @Test
+    fun `onUserLocationUpdated auto-switches installed region from Brno to Trencin and back while respecting explicit override`() = runTest {
+        val repo = FakeMapDataRepository()
+        repo.installedRegionsFlow.value = setOf(
+            RegionRegistry.REGION_BRNO_JMK,
+            RegionRegistry.REGION_TRENCIN_TSK,
+            RegionRegistry.REGION_SK_NATIONAL_RAIL,
+            RegionRegistry.REGION_CZ_NATIONAL_RAIL,
+        )
+        val vm = createViewModel(repo)
+        advanceUntilIdle()
+        assertEquals(RegionRegistry.REGION_BRNO_JMK, vm.uiState.value.activeRegionId)
+
+        // GPS moves outside Brno bbox into Trenčín -> prefers sk_trencin_tsk over sk_national_rail
+        vm.onUserLocationUpdated(lat = 48.8945, lon = 18.0444, moveCamera = true)
+        advanceUntilIdle()
+        assertEquals(RegionRegistry.REGION_TRENCIN_TSK, vm.uiState.value.activeRegionId)
+        assertEquals(RegionRegistry.REGION_TRENCIN_TSK, repo.activeRegionFlow.value)
+        assertEquals(48.8945, vm.uiState.value.cameraTarget!!.lat, 1e-4)
+        assertEquals(18.0444, vm.uiState.value.cameraTarget!!.lon, 1e-4)
+
+        // GPS moves back to Brno -> prefers cz_brno_jmk over cz_national_rail
+        vm.onUserLocationUpdated(lat = 49.1951, lon = 16.6068, moveCamera = false)
+        advanceUntilIdle()
+        assertEquals(RegionRegistry.REGION_BRNO_JMK, vm.uiState.value.activeRegionId)
+        assertEquals(RegionRegistry.REGION_BRNO_JMK, repo.activeRegionFlow.value)
+
+        // Manual region switch on Map sets explicit override -> passive GPS does not yank region away
+        vm.onSwitchRegion(RegionRegistry.REGION_TRENCIN_TSK)
+        advanceUntilIdle()
+        vm.onUserLocationUpdated(lat = 49.1951, lon = 16.6068, moveCamera = false)
+        advanceUntilIdle()
+        assertEquals(RegionRegistry.REGION_TRENCIN_TSK, vm.uiState.value.activeRegionId)
+
+        // Explicit recenter on user clears manual override and switches back to user's installed region
+        vm.onRecenterToUserLocation(lat = 49.1951, lon = 16.6068)
+        advanceUntilIdle()
+        assertEquals(RegionRegistry.REGION_BRNO_JMK, vm.uiState.value.activeRegionId)
+    }
 }

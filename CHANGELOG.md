@@ -5,6 +5,26 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.0] - 2026-12-31
+
+### Added
+- **1-Tap Live Vehicle Map Tracking from Connection Detail (`TransitLegCarousel`, `ConnectionDetailScreen`, `HomeSearchScreen`, `SpojAppShell`, `MapViewModel`):**
+  - Made `LiveVehicleCurrentStopPill` (*Vozidlo práve na: …*) clickable (`Role.Button`, haptic feedback, map icon + chevron cue, plus `TrackLiveVehicleOnMapPill` fallback for active live legs) so a single tap jumps directly to `Mapa` tracking that exact live vehicle (`trackTripId`) with its route polyline and `VehicleDetailBottomSheet` (automatically clearing any incompatible active map filter).
+- **Silent 25-Second Live Delay Auto-Refresh on Results & Connection Detail (`ConnectionResultsViewModel`, `ConnectionResultsScreen`, `ConnectionDetailScreen`):**
+  - Added lifecycle-safe (`Lifecycle.State.STARTED`) 25-second silent periodic realtime refresh (`refreshRealtimeSilently()`) re-fetching live GPS vehicle delays and service alerts, stripping prior live offsets without double-counting, and updating `itineraries`, `selectedItinerary` (preserving user-swiped carousel legs), transfer-risk warnings, and `liveVehicleStopsByTripId` with zero loading flicker or scroll/pager jumps.
+- **Automatic Cross-Region GPS Detection & Switching (`GpsRegionMatcher`, `HomeSearchViewModel`, `HomeSearchScreen`, `MapViewModel`):**
+  - Added pure-Kotlin `GpsRegionMatcher` ranking installed and available `RegionDefinition`s by geographic specificity (city/regional packs always outranking `*_national*` packs, tie-broken by great-circle distance to `defaultCenterLat`/`defaultCenterLon`).
+  - Automatically switches the active region across both `Spojenie` (`HomeLiveLocationObserver`) and `Mapa` when GPS leaves the current active region's `BoundingBox` into another installed region (e.g. Brno ↔ Trenčín), displaying a localized dismissible *Región prepnutý podľa polohy* banner (or a 1-tap *Dostupný región pre vašu polohu* install suggestion for uninstalled regions) while respecting manual region overrides.
+- **Precomputed Offline OpenStreetMap Route Geometries (`shapes`) for Brno (`transit-data-pipeline` `v0.4.0` + `data-v1` CDN):**
+  - Released `transit-data-pipeline` `v0.4.0` with automatic Overpass API transit route relation `shapes` enrichment (`enrich_osm_shapes: true` for feeds without official `shapes.txt`), rebuilding live `data-v1` `region_cz_brno_jmk.db.gz` with `775,894` offline `shapes` rows (`1,516` trimmed polylines across `269` routes / `46,063` trips — 100% of Brno trams & trolleybuses) so Brno route polylines render in **0 ms offline** on `Mapa`.
+- **Glance Widget Live GTFS-RT Delay Pills, 1-Tap Refresh & Android Quick Settings Commute Tile (`NextDeparturesWidget`, `WidgetDataLoader`, `QuickCommuteTileService`):**
+  - Added live `LIVE_GPS` delay overlay (`withTimeoutOrNull(2_500L)` with seamless offline schedule fallback) to `NextDeparturesWidget`, rendering high-contrast WCAG AA delay pills (`+X min` `#C62828` red, `-X min` `#1565C0` blue, `Načas`/`Včas` `#2E7D32` green) and immediate 1-tap `RefreshWidgetAction` header refresh.
+  - Added `QuickCommuteTileService` (`BIND_QUICK_SETTINGS_TILE` / `QS_TILE`) powered by pure-JVM `QuickCommuteTileResolver` (400 m GPS proximity to *Domov*/*Práca* + morning `04:00–11:59` vs. afternoon/evening smart target selection, API 29+ localized `→ Práca` / `→ Domov` subtitle, and API 34+ `PendingIntent` `startActivityAndCollapse` launching `spojka://route/work` or `spojka://route/home`).
+
+### Fixed
+- **Edge-to-Edge Scroll-Under & Full Bottom Clearance Above `SpojFloatingPillBottomBar` (`SpojAppShell`, `HomeSearchScreen`, `ConnectionResultsScreen`, `ConnectionDetailScreen`, `DeparturesScreen`, `LineTimetableScreens`, `RegionsScreen`, `OfflineSchemasScreen`):**
+  - Removed the hard bottom `innerPadding` clip in `SpojAppShell` so scrollable screens glide smoothly behind the translucent floating glass pill navigation bar, and added `108.dp + WindowInsets.navigationBars` bottom clearance across all tabs and sub-tabs (`Spojenie`, `Výsledky`, `Detail`, `Odchody`, `Prehľad`, `Schémy`, `Regióny`, `Nastavenia`) so bottom cards and CTAs (*Idem týmto spojom*, *Lístky a dopravca*, PDF zoom controls) always scroll completely clear above the pill.
+
 ## [0.15.0] - 2026-12-31
 
 ### Changed

@@ -96,14 +96,17 @@ private val SpojGlanceColorProviders = ColorProviders(
     dark = SpojGlanceDarkColors,
 )
 
+// High-contrast WCAG AA live GTFS-RT delay pill colors
 private val DelayOnTimeColor = Color(0xFF2E7D32)
-private val DelayLateColor = Color(0xFFD84315)
-private val DelayEarlyColor = Color(0xFF1565C0)
+private val DelayLatePillColor = Color(0xFFC62828)
+private val DelayEarlyPillColor = Color(0xFF1565C0)
+private val DelayPillTextColor = Color.White
 
 /**
  * Jetpack Glance home-screen widget displaying the next 4 upcoming departures for a pinned stop,
- * with live relative countdown, exact time, delay badge, transport-mode badge, manual refresh,
- * and deep link launch into the main Spoj app (`spojka://departures/{regionId}/{stopId}`).
+ * with live relative countdown, exact time, high-contrast GTFS-RT delay pill badge, transport-mode
+ * badge, 1-tap manual refresh ([RefreshWidgetAction]), and deep link launch into Spojka
+ * (`spojka://departures/{regionId}/{stopId}`).
  */
 class NextDeparturesWidget : GlanceAppWidget() {
 
@@ -120,9 +123,15 @@ class NextDeparturesWidget : GlanceAppWidget() {
         val initialPrefs = getAppWidgetState(context, PreferencesGlanceStateDefinition, id)
         val initialBinding = initialPrefs.toWidgetStopBinding()
 
-        val preloadedState = WidgetServiceLocator.dataLoader(context).load(initialBinding)
-        if (appWidgetId != -1) {
-            WidgetSnapshotCache.put(appWidgetId, preloadedState)
+        val recentCached = if (appWidgetId != -1) {
+            WidgetSnapshotCache.getFresh(appWidgetId, maxAgeMs = FRESH_SNAPSHOT_WINDOW_MS)
+        } else {
+            null
+        }
+        val preloadedState = recentCached ?: WidgetServiceLocator.dataLoader(context).load(initialBinding).also {
+            if (appWidgetId != -1) {
+                WidgetSnapshotCache.put(appWidgetId, it)
+            }
         }
 
         provideContent {
@@ -149,6 +158,7 @@ class NextDeparturesWidget : GlanceAppWidget() {
     }
 
     companion object {
+        private const val FRESH_SNAPSHOT_WINDOW_MS = 1_500L
         val COMPACT_SIZE = DpSize(250.dp, 110.dp)
         val MEDIUM_SIZE = DpSize(250.dp, 175.dp)
         val EXPANDED_SIZE = DpSize(250.dp, 240.dp)
@@ -156,17 +166,24 @@ class NextDeparturesWidget : GlanceAppWidget() {
 }
 
 /**
- * One-tap manual refresh Glance [ActionCallback] immediately reloading schedule + live delays.
+ * Immediate 1-tap manual refresh Glance [ActionCallback] reloading offline schedule + live GTFS-RT
+ * delays via [WidgetDataLoader] and pushing `NextDeparturesWidget().update(context, glanceId)` right away.
  */
-class RefreshDeparturesAction : ActionCallback {
+class RefreshWidgetAction : ActionCallback {
     override suspend fun onAction(
         context: Context,
         glanceId: GlanceId,
         parameters: ActionParameters,
     ) {
-        WidgetRefreshCoordinator.refreshWidget(context, glanceId)
+        WidgetRefreshCoordinator.refreshWidget(
+            context = context,
+            glanceId = glanceId,
+            forceFreshRealtime = true,
+        )
     }
 }
+
+typealias RefreshDeparturesAction = RefreshWidgetAction
 
 @Composable
 private fun NextDeparturesWidgetRoot(
@@ -224,7 +241,7 @@ private fun ReadyDeparturesContent(
     val subtitleText = subtitleParts.joinToString(" • ")
 
     Column(modifier = GlanceModifier.fillMaxSize()) {
-        // Header row: Stop name + platform/region label + refreshed timestamp + manual refresh button
+        // Header row: Stop name + platform/region label + live indicator + timestamp + 1-tap refresh
         Row(
             modifier = GlanceModifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -257,10 +274,22 @@ private fun ReadyDeparturesContent(
 
             Spacer(GlanceModifier.width(6.dp))
 
-            // Compact timestamp + manual refresh button
+            // Compact live indicator + timestamp + 1-tap manual refresh button
             Row(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (state.isLiveData && !isExpanded) {
+                    Text(
+                        text = "●",
+                        style = TextStyle(
+                            color = ColorProvider(DelayOnTimeColor),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        maxLines = 1,
+                    )
+                    Spacer(GlanceModifier.width(3.dp))
+                }
                 Text(
                     text = state.lastRefreshedLabel,
                     style = TextStyle(
@@ -275,7 +304,7 @@ private fun ReadyDeparturesContent(
                         .size(28.dp)
                         .cornerRadius(14.dp)
                         .background(GlanceTheme.colors.surfaceVariant)
-                        .clickable(actionRunCallback<RefreshDeparturesAction>()),
+                        .clickable(actionRunCallback<RefreshWidgetAction>()),
                     contentAlignment = Alignment.Center,
                 ) {
                     Image(
@@ -370,13 +399,6 @@ private fun DepartureRow(
         routeTextColorHex = item.routeTextColorHex,
     )
 
-    val delayColor = when (item.delayStatus) {
-        WidgetDelayStatus.ON_TIME -> ColorProvider(DelayOnTimeColor)
-        WidgetDelayStatus.LATE -> ColorProvider(DelayLateColor)
-        WidgetDelayStatus.EARLY -> ColorProvider(DelayEarlyColor)
-        WidgetDelayStatus.SCHEDULED -> GlanceTheme.colors.onSurfaceVariant
-    }
-
     Row(
         modifier = GlanceModifier
             .fillMaxWidth()
@@ -426,7 +448,7 @@ private fun DepartureRow(
 
         Spacer(GlanceModifier.width(6.dp))
 
-        // Countdown + exact time + delay badge
+        // Countdown + exact time + high-contrast live delay badge
         Column(horizontalAlignment = Alignment.End) {
             Text(
                 text = item.countdownLabel,
@@ -447,16 +469,90 @@ private fun DepartureRow(
                     maxLines = 1,
                 )
                 Spacer(GlanceModifier.width(4.dp))
+                DelayBadge(item = item)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DelayBadge(item: WidgetDepartureItem) {
+    val delayMin = item.delayMinutes
+    when {
+        // Late (+X min): crisp high-contrast red pill (#C62828) with white bold text
+        item.isRealtime && delayMin != null && delayMin > 0 -> {
+            Box(
+                modifier = GlanceModifier
+                    .cornerRadius(6.dp)
+                    .background(DelayLatePillColor)
+                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                contentAlignment = Alignment.Center,
+            ) {
                 Text(
                     text = item.delayLabel,
                     style = TextStyle(
-                        color = delayColor,
+                        color = ColorProvider(DelayPillTextColor),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                     ),
                     maxLines = 1,
                 )
             }
+        }
+
+        // Early (-X min): crisp high-contrast blue pill (#1565C0) with white bold text
+        item.isRealtime && delayMin != null && delayMin < 0 -> {
+            Box(
+                modifier = GlanceModifier
+                    .cornerRadius(6.dp)
+                    .background(DelayEarlyPillColor)
+                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = item.delayLabel,
+                    style = TextStyle(
+                        color = ColorProvider(DelayPillTextColor),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    maxLines = 1,
+                )
+            }
+        }
+
+        // Live on-time (Načas / Včas): crisp green indicator pill (#2E7D32) with white bold text
+        item.isRealtime && (delayMin == null || delayMin == 0) -> {
+            Box(
+                modifier = GlanceModifier
+                    .cornerRadius(6.dp)
+                    .background(DelayOnTimeColor)
+                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = item.delayLabel,
+                    style = TextStyle(
+                        color = ColorProvider(DelayPillTextColor),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    maxLines = 1,
+                )
+            }
+        }
+
+        // Offline / scheduled fallback (Plán / JŘ)
+        else -> {
+            Text(
+                text = item.delayLabel,
+                style = TextStyle(
+                    color = GlanceTheme.colors.onSurfaceVariant,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                maxLines = 1,
+            )
         }
     }
 }

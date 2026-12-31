@@ -23,4 +23,7 @@
     <string name="quick_home_widget_description">Rýchle vyhľadanie spoja Domov alebo do Práce jedným kliknutím.</string>
     <string name="quick_home_label">Domov</string>
     <string name="quick_work_label">Práca</string>
+    <string name="qs_tile_spojka_label">Spojka</string>
+    <string name="qs_tile_subtitle_home">→ Domov</string>
+    <string name="qs_tile_subtitle_work">→ Práca</string>
 </resources>

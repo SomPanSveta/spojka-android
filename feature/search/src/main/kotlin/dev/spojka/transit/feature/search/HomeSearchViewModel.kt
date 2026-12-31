@@ -7,9 +7,11 @@ import dev.spojka.transit.core.database.meta.CommuteWatchEntity
 import dev.spojka.transit.core.model.CarrierAppLink
 import dev.spojka.transit.core.model.Departure
 import dev.spojka.transit.core.model.FavoriteStop
+import dev.spojka.transit.core.model.GeoCoordinates
 import dev.spojka.transit.core.model.InstalledRegionInfo
 import dev.spojka.transit.core.model.PinnedRoute
 import dev.spojka.transit.core.model.PinnedShortcut
+import dev.spojka.transit.core.model.RegionDefinition
 import dev.spojka.transit.core.model.RouteType
 import dev.spojka.transit.core.model.SearchHistoryEntry
 import dev.spojka.transit.core.model.ShortcutType
@@ -35,6 +37,7 @@ import kotlinx.coroutines.launch
 import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @Immutable
@@ -104,6 +107,10 @@ data class HomeSearchUiState(
     val isLoadingNearby: Boolean = false,
     val searchHistory: List<SearchHistoryEntry> = emptyList(),
     val activeRouteQuery: RouteQuery? = null,
+    val autoSwitchedRegionId: String? = null,
+    val autoSwitchedRegionBanner: String? = null,
+    val suggestedUninstalledRegionId: String? = null,
+    val suggestedUninstalledRegionName: String? = null,
 ) {
     val canSearch: Boolean
         get() = activeRegion != null && (origin != null || (useMyLocationAsOrigin && currentLocation != null)) && destination != null
@@ -131,21 +138,45 @@ class HomeSearchViewModel(
     private var commuteWatchesJob: Job? = null
     private var preloadGraphJob: Job? = null
     private var shortcutPreviewsJob: Job? = null
+    private var nearbyRefreshJob: Job? = null
     private var userClearedOrigin: Boolean = false
+
+    private var installedRegionIds: Set<String> = emptySet()
+    private var currentAppLanguage: String = "SYSTEM"
+    private var lastObservedActiveRegionId: String? = null
+    private var pendingAutoSwitchRegionId: String? = null
+    private var lastGpsBestInstalledRegionId: String? = null
+    private var suppressedAutoSwitchTargetId: String? = null
+    private var dismissedSuggestedRegionId: String? = null
+    private var latestPushedLocation: LocationSnapshot? = null
 
     init {
         viewModelScope.launch {
             repository.observeSettings().collectLatest { settings ->
+                currentAppLanguage = settings.appLanguage
                 val walkChanged = _uiState.value.preferences.includeWalkingTime != settings.includeWalkingTime
                 _uiState.update { current ->
+                    val allDefs = if (current.autoSwitchedRegionId != null || current.suggestedUninstalledRegionId != null) {
+                        repository.getAllRegionDefinitions()
+                    } else {
+                        emptyList()
+                    }
+                    val updatedAutoBanner = current.autoSwitchedRegionId?.let { id ->
+                        allDefs.firstOrNull { it.id == id }?.let(::localizeRegionName) ?: current.autoSwitchedRegionBanner
+                    }
+                    val updatedSuggestedName = current.suggestedUninstalledRegionId?.let { id ->
+                        allDefs.firstOrNull { it.id == id }?.let(::localizeRegionName) ?: current.suggestedUninstalledRegionName
+                    }
                     current.copy(
+                        autoSwitchedRegionBanner = updatedAutoBanner,
+                        suggestedUninstalledRegionName = updatedSuggestedName,
                         preferences = current.preferences.copy(
                             maxTransfers = settings.maxTransfers,
                             minTransferTimeSec = settings.minTransferTimeSec,
                             walkSpeedMps = settings.walkingSpeedMps,
                             wheelchairOnly = settings.wheelchairAccessibleOnly,
                             includeWalkingTime = settings.includeWalkingTime,
-                        )
+                        ),
                     )
                 }
                 if (walkChanged) {
@@ -167,7 +198,35 @@ class HomeSearchViewModel(
         }
 
         viewModelScope.launch {
+            repository.observeInstalledRegionIds().collectLatest { ids ->
+                installedRegionIds = ids
+                val loc = _uiState.value.currentLocation
+                if (loc != null) {
+                    evaluateAndApplyGpsRegion(loc.lat, loc.lon)
+                }
+            }
+        }
+
+        viewModelScope.launch {
             repository.observeActiveRegion().collectLatest { region ->
+                val prevRegionId = lastObservedActiveRegionId
+                val newRegionId = region?.regionId
+                val wasAutoSwitch = newRegionId != null && newRegionId == pendingAutoSwitchRegionId
+                if (wasAutoSwitch) {
+                    pendingAutoSwitchRegionId = null
+                } else if (prevRegionId != null && newRegionId != null && newRegionId != prevRegionId) {
+                    // Respect manual region changes so we do not immediately auto-switch back
+                    // while the user remains in the same GPS region.
+                    suppressedAutoSwitchTargetId = lastGpsBestInstalledRegionId
+                    _uiState.update {
+                        it.copy(
+                            autoSwitchedRegionId = null,
+                            autoSwitchedRegionBanner = null,
+                        )
+                    }
+                }
+                lastObservedActiveRegionId = newRegionId
+
                 val zone = region?.let { ZoneId.of(repository.getRegionTimezone(it.regionId)) } ?: defaultZoneId
                 val zonedNow = clock.instant().atZone(zone)
                 val today = zonedNow.toLocalDate()
@@ -198,6 +257,7 @@ class HomeSearchViewModel(
                     pinnedRoutesJob?.cancel()
                     commuteWatchesJob?.cancel()
                     preloadGraphJob?.cancel()
+                    nearbyRefreshJob?.cancel()
                     _uiState.update {
                         it.copy(
                             pinnedRoutes = emptyList(),
@@ -206,6 +266,15 @@ class HomeSearchViewModel(
                             nearbyStops = emptyList(),
                             searchHistory = emptyList(),
                         )
+                    }
+                    // Even with no active region yet, check GPS once so an installed or uninstalled
+                    // region matching the user's location can be selected or suggested.
+                    viewModelScope.launch {
+                        val loc = latestPushedLocation ?: locationProvider.getLastKnownLocation()
+                        if (loc != null && GeoCoordinates.isValid(loc.lat, loc.lon)) {
+                            _uiState.update { it.copy(currentLocation = loc) }
+                            evaluateAndApplyGpsRegion(loc.lat, loc.lon)
+                        }
                     }
                 }
             }
@@ -618,9 +687,170 @@ class HomeSearchViewModel(
     }
 
     fun refreshNearbyAndFavorites() {
-        val regionId = _uiState.value.activeRegion?.regionId ?: return
+        latestPushedLocation = null
+        val regionId = _uiState.value.activeRegion?.regionId
+        if (regionId == null) {
+            viewModelScope.launch {
+                val loc = locationProvider.getLastKnownLocation()
+                if (loc != null && GeoCoordinates.isValid(loc.lat, loc.lon)) {
+                    _uiState.update { it.copy(currentLocation = loc) }
+                    evaluateAndApplyGpsRegion(loc.lat, loc.lon)
+                }
+            }
+            return
+        }
         val zone = ZoneId.of(repository.getRegionTimezone(regionId))
         refreshLocationAndNearby(regionId, zone)
+    }
+
+    /**
+     * Handles live GPS location updates while `HomeSearchScreen` is visible, automatically
+     * switching to another installed region (or suggesting an uninstalled region) when the user
+     * leaves the active region's bounding box.
+     */
+    fun onUserLocationUpdated(lat: Double, lon: Double) {
+        if (!GeoCoordinates.isValid(lat, lon)) return
+        val prev = _uiState.value.currentLocation
+        val movedMeters = if (prev != null) {
+            GeoCoordinates.haversineMeters(prev.lat, prev.lon, lat, lon)
+        } else {
+            Double.MAX_VALUE
+        }
+        val snapshot = LocationSnapshot(lat, lon)
+        latestPushedLocation = snapshot
+
+        _uiState.update { current ->
+            val shouldSyncGpsOrigin = (current.origin == null && !userClearedOrigin) || current.useMyLocationAsOrigin
+            current.copy(
+                currentLocation = snapshot,
+                origin = if (shouldSyncGpsOrigin) {
+                    RoutePlace.CoordinatePlace(lat, lon, label = null)
+                } else {
+                    current.origin
+                },
+                useMyLocationAsOrigin = if (shouldSyncGpsOrigin) true else current.useMyLocationAsOrigin,
+            )
+        }
+
+        viewModelScope.launch {
+            val switched = evaluateAndApplyGpsRegion(lat, lon)
+            if (!switched && movedMeters >= 45.0) {
+                val activeId = _uiState.value.activeRegion?.regionId
+                if (activeId != null) {
+                    val zone = ZoneId.of(repository.getRegionTimezone(activeId))
+                    refreshLocationAndNearby(activeId, zone)
+                }
+            }
+        }
+    }
+
+    fun dismissAutoSwitchedRegionBanner() {
+        _uiState.update {
+            it.copy(
+                autoSwitchedRegionId = null,
+                autoSwitchedRegionBanner = null,
+            )
+        }
+    }
+
+    fun dismissSuggestedUninstalledRegion() {
+        dismissedSuggestedRegionId = _uiState.value.suggestedUninstalledRegionId
+        _uiState.update {
+            it.copy(
+                suggestedUninstalledRegionId = null,
+                suggestedUninstalledRegionName = null,
+            )
+        }
+    }
+
+    private fun localizeRegionName(region: RegionDefinition): String {
+        val isCzech = currentAppLanguage.equals("cs", ignoreCase = true) ||
+            currentAppLanguage.equals("cz", ignoreCase = true) ||
+            (
+                !currentAppLanguage.equals("sk", ignoreCase = true) &&
+                    Locale.getDefault().language.startsWith("cs", ignoreCase = true)
+                )
+        return region.name.forLocale(if (isCzech) "cs" else "sk")
+    }
+
+    private suspend fun evaluateAndApplyGpsRegion(lat: Double, lon: Double): Boolean {
+        if (!GeoCoordinates.isValid(lat, lon)) return false
+        val allDefs = repository.getAllRegionDefinitions()
+        if (allDefs.isEmpty()) return false
+
+        val activeId = _uiState.value.activeRegion?.regionId
+        val effectiveInstalled = if (activeId != null) installedRegionIds + activeId else installedRegionIds
+
+        val matchingAll = GpsRegionMatcher.rankMatchingRegions(lat, lon, allDefs)
+        val bestInstalledForGps = matchingAll.firstOrNull { it.id in effectiveInstalled }?.id
+        if (bestInstalledForGps != null && bestInstalledForGps != suppressedAutoSwitchTargetId) {
+            suppressedAutoSwitchTargetId = null
+        }
+        lastGpsBestInstalledRegionId = bestInstalledForGps
+
+        return when (
+            val decision = GpsRegionMatcher.evaluate(
+                lat = lat,
+                lon = lon,
+                allRegions = allDefs,
+                installedRegionIds = effectiveInstalled,
+                activeRegionId = activeId,
+            )
+        ) {
+            GpsRegionMatchDecision.KeepActive,
+            GpsRegionMatchDecision.OutsideAllRegions -> {
+                _uiState.update { current ->
+                    if (current.suggestedUninstalledRegionId != null) {
+                        current.copy(
+                            suggestedUninstalledRegionId = null,
+                            suggestedUninstalledRegionName = null,
+                        )
+                    } else {
+                        current
+                    }
+                }
+                false
+            }
+
+            is GpsRegionMatchDecision.AutoSwitchToInstalled -> {
+                val target = decision.targetRegion
+                if (target.id == suppressedAutoSwitchTargetId || target.id == pendingAutoSwitchRegionId) {
+                    return false
+                }
+                pendingAutoSwitchRegionId = target.id
+                dismissedSuggestedRegionId = null
+                userClearedOrigin = false
+                val displayName = localizeRegionName(target)
+                _uiState.update { current ->
+                    current.copy(
+                        currentLocation = LocationSnapshot(lat, lon),
+                        origin = RoutePlace.CoordinatePlace(lat, lon, label = null),
+                        useMyLocationAsOrigin = true,
+                        destination = current.destination.takeIf { it is RoutePlace.CoordinatePlace },
+                        autoSwitchedRegionId = target.id,
+                        autoSwitchedRegionBanner = displayName,
+                        suggestedUninstalledRegionId = null,
+                        suggestedUninstalledRegionName = null,
+                    )
+                }
+                repository.setActiveRegion(target.id)
+                true
+            }
+
+            is GpsRegionMatchDecision.SuggestUninstalled -> {
+                val suggested = decision.suggestedRegion
+                if (suggested.id != dismissedSuggestedRegionId) {
+                    val displayName = localizeRegionName(suggested)
+                    _uiState.update { current ->
+                        current.copy(
+                            suggestedUninstalledRegionId = suggested.id,
+                            suggestedUninstalledRegionName = displayName,
+                        )
+                    }
+                }
+                false
+            }
+        }
     }
 
     private fun observeFavoritesAndHistory(regionId: String, zone: ZoneId) {
@@ -684,11 +914,18 @@ class HomeSearchViewModel(
     }
 
     private fun refreshLocationAndNearby(regionId: String, zone: ZoneId) {
-        viewModelScope.launch {
+        nearbyRefreshJob?.cancel()
+        nearbyRefreshJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoadingNearby = true) }
-            val loc = locationProvider.getLastKnownLocation()
+            val loc = latestPushedLocation ?: locationProvider.getLastKnownLocation()
             if (loc == null) {
                 _uiState.update { it.copy(currentLocation = null, nearbyStops = emptyList(), isLoadingNearby = false) }
+                return@launch
+            }
+
+            // Evaluate automatic GPS region switch before running region-scoped SQLite queries
+            val initiatedSwitch = evaluateAndApplyGpsRegion(loc.lat, loc.lon)
+            if (initiatedSwitch && _uiState.value.activeRegion?.regionId != regionId) {
                 return@launch
             }
 
@@ -735,18 +972,18 @@ class HomeSearchViewModel(
 
             val offlineCards = buildNearbyCards(emptyList())
             _uiState.update { current ->
-                val shouldAutoFillGpsOrigin = current.origin == null && !userClearedOrigin
+                val shouldSyncGpsOrigin = (current.origin == null && !userClearedOrigin) || current.useMyLocationAsOrigin
                 current.copy(
                     currentLocation = loc,
                     nearbyStops = offlineCards,
                     isLoadingNearby = false,
                     currentHourOfDay = zoned.hour,
-                    origin = if (shouldAutoFillGpsOrigin) {
+                    origin = if (shouldSyncGpsOrigin) {
                         RoutePlace.CoordinatePlace(loc.lat, loc.lon, label = null)
                     } else {
                         current.origin
                     },
-                    useMyLocationAsOrigin = if (shouldAutoFillGpsOrigin) true else current.useMyLocationAsOrigin,
+                    useMyLocationAsOrigin = if (shouldSyncGpsOrigin) true else current.useMyLocationAsOrigin,
                 )
             }
             refreshShortcutPreviews()

@@ -1,14 +1,19 @@
 package dev.spojka.transit.feature.widget
 
+import dev.spojka.transit.core.model.BoundingBox
 import dev.spojka.transit.core.model.Departure
 import dev.spojka.transit.core.model.RouteType
 import dev.spojka.transit.core.model.Stop
 import dev.spojka.transit.core.model.VehiclePosition
 import dev.spojka.transit.core.model.VehiclePositionSource
+import dev.spojka.transit.data.realtime.RealtimeRegistry
+import dev.spojka.transit.data.realtime.RealtimeVehicleProvider
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
@@ -47,6 +52,11 @@ class WidgetDataLoaderTest {
 
     private val skLocale: Locale = Locale.forLanguageTag("sk")
     private val csLocale: Locale = Locale.forLanguageTag("cs")
+
+    @Test
+    fun defaultRealtimeTimeout_is2500Ms() {
+        assertEquals(2_500L, WidgetDataLoader.DEFAULT_REALTIME_TIMEOUT_MS)
+    }
 
     @Test
     fun formatCountdown_handlesUnderOneMinuteAndMinutesAndHours_skAndCs() {
@@ -107,8 +117,15 @@ class WidgetDataLoaderTest {
         val ready = loader.load(sampleBinding) as WidgetUiState.Ready
         assertEquals("za 5 min", ready.departures[0].countdownLabel)
         assertEquals("Včas", ready.departures[0].delayLabel)
+        assertEquals(0, ready.departures[0].delayMinutes)
+        assertTrue(ready.departures[0].isRealtime)
+        assertEquals(5, ready.departures[0].minutesUntil)
+
         assertEquals("za 10 min", ready.departures[1].countdownLabel)
         assertEquals("JŘ", ready.departures[1].delayLabel)
+        assertNull(ready.departures[1].delayMinutes)
+        assertFalse(ready.departures[1].isRealtime)
+        assertEquals(10, ready.departures[1].minutesUntil)
     }
 
     @Test
@@ -179,17 +196,20 @@ class WidgetDataLoaderTest {
         // First departure is 30 seconds away -> "< 1 min"
         assertEquals("1", ready.departures[0].routeShortName)
         assertEquals("< 1 min", ready.departures[0].countdownLabel)
+        assertEquals(0, ready.departures[0].minutesUntil)
         assertEquals("14:20", ready.departures[0].exactTimeLabel)
         assertEquals("Plán", ready.departures[0].delayLabel)
+        assertNull(ready.departures[0].delayMinutes)
 
         // Third departure is 4m30s away -> "o 4 min"
         assertEquals("3", ready.departures[2].routeShortName)
         assertEquals("o 4 min", ready.departures[2].countdownLabel)
+        assertEquals(4, ready.departures[2].minutesUntil)
         assertEquals("14:24", ready.departures[2].exactTimeLabel)
     }
 
     @Test
-    fun load_overlaysRealtimeDelaysAndReordersByEffectiveDeparture() = runTest {
+    fun load_overlaysRealtimeDelaysPopulatesDelayMinutesAndReordersByEffectiveDeparture() = runTest {
         val nowSec = 14 * 3600 + 20 * 60 // 14:20:00
         val departures = listOf(
             // Scheduled at 14:22 (+4 min delay -> effective 14:26, "o 6 min")
@@ -224,19 +244,132 @@ class WidgetDataLoaderTest {
         // Sorted by adjusted departure: T_EARLY (14:24), T_ONTIME (14:25), T_LATE (14:26)
         assertEquals("T_EARLY", state.departures[0].tripId)
         assertEquals("o 4 min", state.departures[0].countdownLabel)
+        assertEquals(4, state.departures[0].minutesUntil)
+        assertEquals(-1, state.departures[0].delayMinutes)
+        assertTrue(state.departures[0].isRealtime)
         assertEquals("-1 min", state.departures[0].delayLabel)
         assertEquals(WidgetDelayStatus.EARLY, state.departures[0].delayStatus)
 
         assertEquals("T_ONTIME", state.departures[1].tripId)
         assertEquals("o 5 min", state.departures[1].countdownLabel)
+        assertEquals(5, state.departures[1].minutesUntil)
+        assertEquals(0, state.departures[1].delayMinutes)
+        assertTrue(state.departures[1].isRealtime)
         assertEquals("Načas", state.departures[1].delayLabel)
         assertEquals(WidgetDelayStatus.ON_TIME, state.departures[1].delayStatus)
 
         assertEquals("T_LATE", state.departures[2].tripId)
         assertEquals("o 6 min", state.departures[2].countdownLabel)
+        assertEquals(6, state.departures[2].minutesUntil)
+        assertEquals(4, state.departures[2].delayMinutes)
+        assertTrue(state.departures[2].isRealtime)
         assertEquals("14:22", state.departures[2].exactTimeLabel)
         assertEquals("+4 min", state.departures[2].delayLabel)
         assertEquals(WidgetDelayStatus.LATE, state.departures[2].delayStatus)
+    }
+
+    @Test
+    fun load_matchesExactTripIdWithoutContaminatingUnstartedLaterTripOnSameLine() = runTest {
+        val nowSec = 14 * 3600 + 20 * 60
+        val departures = listOf(
+            sampleDeparture("T_NOW", "1", RouteType.TRAM, "Řečkovice", nowSec + 180),
+            sampleDeparture("T_LATER", "1", RouteType.TRAM, "Řečkovice", nowSec + 900),
+            sampleDeparture("T_EST", "12", RouteType.TRAM, "Komárov", nowSec + 420),
+        )
+        val vehicles = listOf(
+            liveVehicle(tripId = "T_NOW", line = "1", headsign = "Řečkovice", delaySec = 180),
+            // Schedule-estimated vehicle must be ignored for realtime delay badges
+            VehiclePosition(
+                vehicleId = "V_EST",
+                regionId = "cz_brno_jmk",
+                routeShortName = "12",
+                tripId = "T_EST",
+                headsign = "Komárov",
+                lat = 49.19,
+                lon = 16.61,
+                delaySeconds = 120,
+                source = VehiclePositionSource.SCHEDULE_ESTIMATED,
+                timestampEpochMs = 1_778_588_400_000L,
+            ),
+        )
+
+        val loader = WidgetDataLoader(
+            scheduleSource = FakeScheduleSource(
+                installedRegions = setOf("cz_brno_jmk"),
+                stopInfo = sampleStopInfo(),
+                departures = departures,
+            ),
+            realtimeSource = FakeRealtimeSource { _, _ -> vehicles },
+            clock = fixedClock,
+            localeProvider = { skLocale },
+        )
+
+        val ready = loader.load(sampleBinding) as WidgetUiState.Ready
+        val byTrip = ready.departures.associateBy { it.tripId }
+
+        val first = byTrip.getValue("T_NOW")
+        assertTrue(first.isRealtime)
+        assertEquals(3, first.delayMinutes)
+        assertEquals(6, first.minutesUntil)
+        assertEquals("+3 min", first.delayLabel)
+
+        val later = byTrip.getValue("T_LATER")
+        assertFalse(later.isRealtime)
+        assertNull(later.delayMinutes)
+        assertEquals(15, later.minutesUntil)
+        assertEquals("Plán", later.delayLabel)
+
+        val est = byTrip.getValue("T_EST")
+        assertFalse(est.isRealtime)
+        assertNull(est.delayMinutes)
+        assertEquals("Plán", est.delayLabel)
+    }
+
+    @Test
+    fun realtimeRegistryWidgetRealtimeSource_filtersOnlyLiveGpsVehiclesWithoutEstimatedFallback() = runTest {
+        val liveProvider = object : RealtimeVehicleProvider {
+            override val regionId: String = "cz_brno_jmk"
+            override val source: VehiclePositionSource = VehiclePositionSource.LIVE_GPS
+            override suspend fun fetchVehicles(
+                bbox: BoundingBox?,
+                routeShortNames: Set<String>?,
+            ): Result<List<VehiclePosition>> = Result.success(
+                listOf(
+                    liveVehicle("T1", "1", "Řečkovice", 120),
+                    VehiclePosition(
+                        vehicleId = "V_EST",
+                        regionId = "cz_brno_jmk",
+                        routeShortName = "1",
+                        tripId = "T2",
+                        lat = 49.19,
+                        lon = 16.61,
+                        delaySeconds = 0,
+                        source = VehiclePositionSource.SCHEDULE_ESTIMATED,
+                        timestampEpochMs = 1_778_588_400_000L,
+                    ),
+                )
+            )
+        }
+        val registry = RealtimeRegistry(liveVehicleProviders = listOf(liveProvider))
+        val source = RealtimeRegistryWidgetRealtimeSource(registry)
+
+        val brnoVehicles = source.getLiveVehicles("cz_brno_jmk", setOf("1"))
+        assertEquals(1, brnoVehicles.size)
+        assertEquals("T1", brnoVehicles.single().tripId)
+
+        val trencinVehicles = source.getLiveVehicles("sk_trencin_tsk", setOf("1"))
+        assertTrue(trencinVehicles.isEmpty())
+    }
+
+    @Test
+    fun widgetSnapshotCache_tracksFreshnessWindow() {
+        WidgetSnapshotCache.clear()
+        WidgetSnapshotCache.put(42, WidgetUiState.NoStopSelected, nowMs = 10_000L)
+
+        assertNotNull(WidgetSnapshotCache.get(42))
+        assertNotNull(WidgetSnapshotCache.getFresh(42, maxAgeMs = 1_500L, nowMs = 11_200L))
+        assertNull(WidgetSnapshotCache.getFresh(42, maxAgeMs = 1_500L, nowMs = 12_000L))
+        WidgetSnapshotCache.clear()
     }
 
     @Test
@@ -267,6 +400,8 @@ class WidgetDataLoaderTest {
         assertEquals(2, ready.departures.size)
         assertFalse(ready.isLiveData)
         assertEquals("o 5 min", ready.departures[0].countdownLabel)
+        assertEquals(5, ready.departures[0].minutesUntil)
+        assertNull(ready.departures[0].delayMinutes)
         assertEquals("Plán", ready.departures[0].delayLabel)
         assertEquals(WidgetDelayStatus.SCHEDULED, ready.departures[0].delayStatus)
     }
@@ -296,6 +431,7 @@ class WidgetDataLoaderTest {
         val state = loader.load(sampleBinding) as WidgetUiState.Ready
         assertEquals(1, state.departures.size)
         assertFalse(state.isLiveData)
+        assertNull(state.departures[0].delayMinutes)
         assertEquals("Plán", state.departures[0].delayLabel)
     }
 
@@ -381,12 +517,12 @@ class WidgetDataLoaderTest {
     )
 
     private fun liveVehicle(
-        tripId: String,
+        tripId: String?,
         line: String,
         headsign: String,
         delaySec: Int,
     ) = VehiclePosition(
-        vehicleId = "V_$tripId",
+        vehicleId = "V_${tripId ?: line}",
         regionId = "cz_brno_jmk",
         routeShortName = line,
         tripId = tripId,

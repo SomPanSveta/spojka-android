@@ -17,14 +17,24 @@ import java.util.concurrent.TimeUnit
  * Coordinates immediate widget data loading, cache updates, Glance state bumps, and RemoteViews push.
  */
 object WidgetRefreshCoordinator {
-    suspend fun refreshWidget(context: Context, glanceId: GlanceId) {
+    suspend fun refreshWidget(
+        context: Context,
+        glanceId: GlanceId,
+        forceFreshRealtime: Boolean = false,
+    ) {
         val manager = GlanceAppWidgetManager(context)
         val appWidgetId = runCatching { manager.getAppWidgetId(glanceId) }.getOrNull()
         val prefs = getAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId)
         val binding = prefs.toWidgetStopBinding()
 
+        if (forceFreshRealtime && binding != null) {
+            runCatching {
+                WidgetServiceLocator.realtimeRegistryOrNull()?.clearCacheForRegion(binding.regionId)
+            }
+        }
+
         val state = WidgetServiceLocator.dataLoader(context).load(binding)
-        if (appWidgetId != null) {
+        if (appWidgetId != null && appWidgetId != -1) {
             WidgetSnapshotCache.put(appWidgetId, state)
         }
 

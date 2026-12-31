@@ -201,4 +201,10 @@
     <string name="results_leave_now">Vyraz ihned!</string>
     <string name="results_leave_missed">Nestíháš</string>
     <string name="detail_leg_carousel_position_hint">Spoj %1$d/%2$d · přejeď pro jiný</string>
+
+    <!-- 1-Tap Live Vehicle Map Tracking & GPS Region Auto-Switch -->
+    <string name="detail_track_vehicle_on_map">Sledovat vozidlo na mapě</string>
+    <string name="home_region_auto_switched_banner">Region přepnut podle polohy: %1$s</string>
+    <string name="home_region_suggest_install_banner">Jste v regionu %1$s — stáhnout offline jízdní řády?</string>
+    <string name="home_region_suggest_install_action">Stáhnout</string>
 </resources>

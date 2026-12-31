@@ -10,9 +10,54 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.glance.GlanceId
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.state.PreferencesGlanceStateDefinition
+import dev.spojka.transit.core.model.RouteType
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.ConcurrentHashMap
+
+enum class WidgetDelayStatus {
+    ON_TIME,
+    LATE,
+    EARLY,
+    SCHEDULED,
+}
+
+data class WidgetDepartureItem(
+    val tripId: String,
+    val routeId: String,
+    val routeShortName: String,
+    val routeType: RouteType,
+    val routeColorHex: String?,
+    val routeTextColorHex: String?,
+    val headsign: String,
+    val platformCode: String?,
+    val countdownLabel: String,
+    val exactTimeLabel: String,
+    val delayLabel: String,
+    val delayStatus: WidgetDelayStatus,
+    val delayMinutes: Int? = null,
+    val isRealtime: Boolean,
+    val minutesUntilDeparture: Int,
+) {
+    /** Live-shifted whole minutes until departure (`0` when `< 1 min`). */
+    val minutesUntil: Int
+        get() = minutesUntilDeparture
+}
+
+sealed interface WidgetUiState {
+    data object NoRegionInstalled : WidgetUiState
+    data object NoStopSelected : WidgetUiState
+    data class Ready(
+        val regionId: String,
+        val regionLabel: String,
+        val stopId: String,
+        val stopName: String,
+        val platformLabel: String?,
+        val departures: List<WidgetDepartureItem>,
+        val lastRefreshedLabel: String,
+        val isLiveData: Boolean,
+    ) : WidgetUiState
+}
 
 data class WidgetStopBinding(
     val regionId: String,
@@ -88,16 +133,34 @@ suspend fun saveWidgetBinding(
 }
 
 /**
- * In-memory snapshot cache keyed by `appWidgetId` so manual refreshes and periodic worker updates
- * immediately reflect freshly loaded departures even when a Glance session is still warm.
+ * In-memory snapshot cache keyed by `appWidgetId` so manual 1-tap refreshes and periodic worker
+ * updates immediately reflect freshly loaded departures even when a Glance session is warm or cold.
  */
 object WidgetSnapshotCache {
-    private val snapshots = ConcurrentHashMap<Int, WidgetUiState>()
+    private data class TimestampedSnapshot(
+        val state: WidgetUiState,
+        val updatedAtMs: Long,
+    )
 
-    fun get(appWidgetId: Int): WidgetUiState? = snapshots[appWidgetId]
+    private val snapshots = ConcurrentHashMap<Int, TimestampedSnapshot>()
 
-    fun put(appWidgetId: Int, state: WidgetUiState) {
-        snapshots[appWidgetId] = state
+    fun get(appWidgetId: Int): WidgetUiState? = snapshots[appWidgetId]?.state
+
+    fun getFresh(
+        appWidgetId: Int,
+        maxAgeMs: Long,
+        nowMs: Long = System.currentTimeMillis(),
+    ): WidgetUiState? {
+        val entry = snapshots[appWidgetId] ?: return null
+        return if (nowMs - entry.updatedAtMs <= maxAgeMs) entry.state else null
+    }
+
+    fun put(
+        appWidgetId: Int,
+        state: WidgetUiState,
+        nowMs: Long = System.currentTimeMillis(),
+    ) {
+        snapshots[appWidgetId] = TimestampedSnapshot(state = state, updatedAtMs = nowMs)
     }
 
     fun remove(appWidgetId: Int) {

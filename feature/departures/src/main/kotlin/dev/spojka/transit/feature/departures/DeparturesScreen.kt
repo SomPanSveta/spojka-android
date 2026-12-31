@@ -16,10 +16,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -208,12 +211,19 @@ fun DeparturesBoardContent(
     modifier: Modifier = Modifier,
 ) {
     var showStopSwitcher by rememberSaveable { mutableStateOf(false) }
+    val floatingPillBottomClearance =
+        108.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     if (state.activeRegionId == null && !state.isLoadingInitial) {
         Column(
             modifier = modifier
                 .fillMaxSize()
-                .padding(16.dp),
+                .padding(
+                    start = 16.dp,
+                    top = 16.dp,
+                    end = 16.dp,
+                    bottom = floatingPillBottomClearance,
+                ),
             verticalArrangement = Arrangement.Center,
         ) {
             EmptyStateCard(
@@ -399,7 +409,12 @@ fun DeparturesBoardContent(
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    top = 16.dp,
+                    end = 16.dp,
+                    bottom = floatingPillBottomClearance,
+                ),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (state.relevantAlerts.isNotEmpty()) {

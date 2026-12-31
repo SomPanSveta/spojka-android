@@ -12,10 +12,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -79,6 +82,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import dev.spojka.transit.core.model.GtfsTime
 import dev.spojka.transit.core.model.RouteType
 import dev.spojka.transit.core.routing.Itinerary
@@ -93,8 +99,11 @@ import dev.spojka.transit.core.ui.theme.ContrastUtils
 import dev.spojka.transit.core.ui.theme.TransportModeStyles
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.isActive
 import java.time.ZoneId
 import java.time.ZonedDateTime
+
+private const val RESULTS_REALTIME_REFRESH_INTERVAL_MS = 25_000L
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -106,8 +115,23 @@ fun ConnectionResultsScreen(
     onLoadLater: () -> Unit = {},
     onTogglePinRoute: () -> Unit = {},
     onFindAlternative: (Itinerary) -> Unit = {},
+    onRefreshRealtime: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val latestOnRefreshRealtime by rememberUpdatedState(onRefreshRealtime)
+
+    // Silent lifecycle-safe periodic live delay & transfer-risk auto-refresh every 25s
+    LaunchedEffect(lifecycleOwner, state.query) {
+        if (state.query == null) return@LaunchedEffect
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                delay(RESULTS_REALTIME_REFRESH_INTERVAL_MS)
+                latestOnRefreshRealtime()
+            }
+        }
+    }
+
     Column(modifier = modifier.fillMaxSize()) {
         Surface(
             color = spojCardSurfaceColor(),
@@ -232,6 +256,8 @@ fun ConnectionResultsScreen(
             }
         }
 
+        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
         // Pull down at top -> automatically loads earlier connections without any button
         PullToRefreshBox(
             isRefreshing = state.isLoadingEarlier,
@@ -243,7 +269,12 @@ fun ConnectionResultsScreen(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 12.dp,
+                    bottom = 108.dp + navBarBottom,
+                ),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (state.itineraries.isNotEmpty()) {

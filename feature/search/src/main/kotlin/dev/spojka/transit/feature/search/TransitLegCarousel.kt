@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Directions
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.TransferWithinAStation
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Card
@@ -119,6 +120,7 @@ internal fun TransitLegCarousel(
     onFallbackShiftLater: () -> Unit,
     onToggleExpanded: () -> Unit,
     onNavigateToStop: (lat: Double, lon: Double, stopName: String) -> Unit,
+    onTrackVehicleClick: ((tripId: String) -> Unit)? = null,
 ) {
     val haptic = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
@@ -277,6 +279,7 @@ internal fun TransitLegCarousel(
                     },
                     onToggleExpanded = onToggleExpanded,
                     onNavigateToStop = onNavigateToStop,
+                    onTrackVehicleClick = onTrackVehicleClick,
                 )
             }
         }
@@ -353,6 +356,7 @@ private fun TransitLegCardBody(
     onNextClick: () -> Unit,
     onToggleExpanded: () -> Unit,
     onNavigateToStop: (lat: Double, lon: Double, stopName: String) -> Unit,
+    onTrackVehicleClick: ((tripId: String) -> Unit)? = null,
 ) {
     var compassExpanded by remember(leg.tripId) { mutableStateOf(false) }
 
@@ -412,7 +416,25 @@ private fun TransitLegCardBody(
         }
 
         if (isCurrentCard && liveVehicleStop != null) {
-            LiveVehicleCurrentStopPill(info = liveVehicleStop)
+            val targetTripId = liveVehicleStop.tripId.ifBlank { leg.tripId }
+            LiveVehicleCurrentStopPill(
+                info = liveVehicleStop,
+                onClick = if (onTrackVehicleClick != null && targetTripId.isNotBlank()) {
+                    { onTrackVehicleClick(targetTripId) }
+                } else {
+                    null
+                },
+            )
+        } else if (
+            isCurrentCard &&
+            onTrackVehicleClick != null &&
+            leg.realtimeStatus == RealtimeTripStatus.LIVE &&
+            leg.tripId.isNotBlank()
+        ) {
+            TrackLiveVehicleOnMapPill(
+                delaySeconds = leg.delaySeconds,
+                onClick = { onTrackVehicleClick(leg.tripId) },
+            )
         }
 
         if (leg.realtimeStatus == RealtimeTripStatus.CANCELED) {
@@ -983,7 +1005,11 @@ private fun CarouselDotsIndicator(
 }
 
 @Composable
-internal fun LiveVehicleCurrentStopPill(info: LiveVehicleStopInfo) {
+internal fun LiveVehicleCurrentStopPill(
+    info: LiveVehicleStopInfo,
+    onClick: (() -> Unit)? = null,
+) {
+    val haptic = LocalHapticFeedback.current
     val delayMin = info.delayMinutes
     val label = when {
         delayMin == null -> stringResource(R.string.detail_vehicle_at_stop, info.stopName)
@@ -1007,12 +1033,25 @@ internal fun LiveVehicleCurrentStopPill(info: LiveVehicleStopInfo) {
     Surface(
         shape = RoundedCornerShape(999.dp),
         color = pillBg,
-        modifier = Modifier.semantics(mergeDescendants = true) {
-            liveRegion = LiveRegionMode.Polite
-        },
+        modifier = Modifier
+            .defaultMinSize(minHeight = 38.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(role = Role.Button) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onClick()
+                    }
+                } else {
+                    Modifier
+                }
+            )
+            .semantics(mergeDescendants = true) {
+                liveRegion = LiveRegionMode.Polite
+            },
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -1027,6 +1066,85 @@ internal fun LiveVehicleCurrentStopPill(info: LiveVehicleStopInfo) {
                 color = accent,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (onClick != null) {
+                Icon(
+                    imageVector = Icons.Rounded.Map,
+                    contentDescription = stringResource(R.string.detail_track_vehicle_on_map),
+                    tint = accent,
+                    modifier = Modifier.size(16.dp),
+                )
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackLiveVehicleOnMapPill(
+    delaySeconds: Int?,
+    onClick: () -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    val surface = MaterialTheme.colorScheme.surface
+    val isLate = (delaySeconds ?: 0) >= 60
+    val accent = if (isLate) {
+        ContrastUtils.warningForeground(surface)
+    } else {
+        ContrastUtils.liveGreenForeground(surface)
+    }
+    val pillBg = if (isLate) {
+        accent.copy(alpha = 0.12f)
+    } else {
+        ContrastUtils.liveGreenContainer(surface)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = pillBg,
+        modifier = Modifier
+            .defaultMinSize(minHeight = 38.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .clickable(role = Role.Button) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
+            .semantics(mergeDescendants = true) {},
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            dev.spojka.transit.core.ui.components.PulsingLiveDot(
+                color = accent,
+                size = 9.dp,
+            )
+            Text(
+                text = stringResource(R.string.detail_track_vehicle_on_map),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Icon(
+                imageVector = Icons.Rounded.Map,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(16.dp),
+            )
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(16.dp),
             )
         }
     }

@@ -19,10 +19,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -72,6 +77,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -185,6 +191,7 @@ fun SpojAppShell(
     LaunchedEffect(homeState.currentLocation) {
         val loc = homeState.currentLocation ?: return@LaunchedEffect
         departuresViewModel.onUserLocationAvailable(loc.lat, loc.lon)
+        mapViewModel.onUserLocationUpdated(loc.lat, loc.lon, moveCamera = false)
     }
 
     // Handle incoming Glance Widget & Commute Watch deep links:
@@ -354,10 +361,16 @@ fun SpojAppShell(
             )
         },
     ) { innerPadding ->
+        val layoutDirection = LocalLayoutDirection.current
+        val topAndHorizontalSafePadding = PaddingValues(
+            start = innerPadding.calculateStartPadding(layoutDirection),
+            top = innerPadding.calculateTopPadding(),
+            end = innerPadding.calculateEndPadding(layoutDirection),
+        )
         val contentModifier = Modifier
             .fillMaxSize()
-            .padding(innerPadding)
-            .consumeWindowInsets(innerPadding)
+            .padding(topAndHorizontalSafePadding)
+            .consumeWindowInsets(topAndHorizontalSafePadding)
 
         AnimatedContent(
             targetState = selectedTab,
@@ -397,6 +410,15 @@ fun SpojAppShell(
                     mapNavArgs = MapNavArgs(
                         regionId = regionId,
                         highlightRoutePolyline = polyline,
+                    )
+                    selectedTab = SpojRootTab.MAP
+                },
+                onTrackVehicleOnMap = { regionId, tripId ->
+                    mapOpenNonce++
+                    mapNavArgs = MapNavArgs(
+                        regionId = regionId,
+                        trackTripId = tripId,
+                        recenterOnUserNonce = mapOpenNonce,
                     )
                     selectedTab = SpojRootTab.MAP
                 },
@@ -511,10 +533,18 @@ private fun MoreHubScreen(
             )
         }
 
+        val floatingPillBottomClearance =
+            108.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
         when (selectedSubTab) {
             MoreSubTab.OVERVIEW -> LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    top = 16.dp,
+                    end = 16.dp,
+                    bottom = floatingPillBottomClearance,
+                ),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(key = "alerts_header") {
@@ -616,6 +646,7 @@ private fun MoreHubScreen(
             MoreSubTab.SCHEMAS -> OfflineSchemasScreen(
                 activeRegionId = overviewState.activeRegionId ?: regionsState.settings.activeRegionId,
                 languageTag = languageTag,
+                onBack = { onSelectSubTab(MoreSubTab.OVERVIEW) },
             )
 
             MoreSubTab.REGIONS -> RegionsScreen(

@@ -308,6 +308,7 @@ fun ConnectionResultsScreen(
                         ItineraryResultCard(
                             itinerary = itinerary,
                             leaveNowSec = if (isQueryToday) nowSecInZone else null,
+                            includeWalkingTime = state.query?.preferences?.includeWalkingTime == true,
                             onClick = { onSelectItinerary(itinerary) },
                             onFindAlternative = { onFindAlternative(itinerary) },
                         )
@@ -360,6 +361,7 @@ fun ConnectionResultsScreen(
 private fun ItineraryResultCard(
     itinerary: Itinerary,
     leaveNowSec: Int? = null,
+    includeWalkingTime: Boolean = false,
     onClick: () -> Unit,
     onFindAlternative: () -> Unit = {},
 ) {
@@ -371,12 +373,16 @@ private fun ItineraryResultCard(
     }
     val worstRisk = itinerary.legs.maxOfOrNull { it.transferRisk } ?: TransferRisk.SAFE
     val transfers = remember(itinerary) { ResultTransferExtractor.extract(itinerary) }
-    val leaveStatus = remember(itinerary, leaveNowSec) {
+    val leaveStatus = remember(itinerary, leaveNowSec, includeWalkingTime) {
         if (leaveNowSec == null) null
         else {
             val deltaSec = itinerary.departureTimeSec - leaveNowSec
             if (deltaSec in (-15 * 60)..(60 * 60)) {
-                LeaveNowCalculator.evaluate(itinerary = itinerary, nowSec = leaveNowSec)
+                LeaveNowCalculator.evaluate(
+                    itinerary = itinerary,
+                    nowSec = leaveNowSec,
+                    safetyBufferSec = if (includeWalkingTime) LeaveNowCalculator.DEFAULT_SAFETY_BUFFER_SEC else 0,
+                )
             } else {
                 null
             }
@@ -418,7 +424,10 @@ private fun ItineraryResultCard(
             }
 
             if (leaveStatus != null && leaveStatus !is LeaveNowStatus.AlreadyBoarded) {
-                ResultLeaveCountdownBadge(status = leaveStatus)
+                ResultLeaveCountdownBadge(
+                    status = leaveStatus,
+                    includeWalkingTime = includeWalkingTime,
+                )
             }
 
             // Proportional visual timeline bar (walk / transit / wait)
@@ -731,27 +740,31 @@ private fun TransferSummaryRow(transfer: ResultTransferSummary) {
 @Composable
 private fun ResultLeaveCountdownBadge(
     status: LeaveNowStatus,
+    includeWalkingTime: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val (bg, fg, icon, text) = when (status) {
         is LeaveNowStatus.LeaveIn -> {
-            val label = if (status.walkMinutes > 0) {
-                stringResource(R.string.results_leave_in_walk, status.minutes, status.walkMinutes)
-            } else {
-                stringResource(R.string.results_leave_in, status.minutes)
+            val label = when {
+                includeWalkingTime && status.walkMinutes > 0 ->
+                    stringResource(R.string.results_leave_in_walk, status.minutes, status.walkMinutes)
+                includeWalkingTime ->
+                    stringResource(R.string.results_leave_in, status.minutes)
+                else ->
+                    stringResource(R.string.results_depart_in, status.minutes)
             }
             LeaveBadgeStyle(
                 bg = Color(0xFF1B5E20).copy(alpha = 0.14f),
                 fg = ContrastUtils.liveGreenForeground(MaterialTheme.colorScheme.surfaceContainerLow),
-                icon = if (status.walkMinutes > 0) Icons.AutoMirrored.Rounded.DirectionsWalk else Icons.Rounded.Schedule,
+                icon = if (includeWalkingTime && status.walkMinutes > 0) Icons.AutoMirrored.Rounded.DirectionsWalk else Icons.Rounded.Schedule,
                 text = label,
             )
         }
         is LeaveNowStatus.LeaveNow -> LeaveBadgeStyle(
             bg = ContrastUtils.warningBannerBackground(),
             fg = Color.White,
-            icon = Icons.AutoMirrored.Rounded.DirectionsWalk,
-            text = stringResource(R.string.results_leave_now),
+            icon = if (includeWalkingTime) Icons.AutoMirrored.Rounded.DirectionsWalk else Icons.Rounded.Schedule,
+            text = stringResource(if (includeWalkingTime) R.string.results_leave_now else R.string.results_depart_now),
         )
         LeaveNowStatus.MissedDeparture -> LeaveBadgeStyle(
             bg = Color(0xFFC62828),

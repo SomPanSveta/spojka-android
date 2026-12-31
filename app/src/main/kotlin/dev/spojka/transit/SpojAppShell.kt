@@ -638,6 +638,7 @@ private fun MoreHubScreen(
                 },
                 onAutoUpdateChange = regionsViewModel::updateAutoUpdateEnabled,
                 onWifiOnlyChange = regionsViewModel::updateWifiOnlyUpdates,
+                onIncludeWalkingTimeChange = regionsViewModel::updateIncludeWalkingTime,
                 onWheelchairOnlyChange = regionsViewModel::updateWheelchairOnly,
                 onMaxTransfersChange = regionsViewModel::updateMaxTransfers,
                 onMinTransferTimeChange = regionsViewModel::updateMinTransferTimeSec,

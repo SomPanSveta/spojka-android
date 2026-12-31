@@ -195,6 +195,8 @@
     <string name="shortcut_preview_in_min">o %1$d min · %2$d min</string>
     <string name="results_leave_in_walk">Vyraz o %1$d min · pešo %2$d min</string>
     <string name="results_leave_in">Vyraz o %1$d min</string>
+    <string name="results_depart_in">Odchod o %1$d min</string>
+    <string name="results_depart_now">Odchádza teraz</string>
     <string name="results_leave_now">Vyraz ihneď!</string>
     <string name="results_leave_missed">Nestíhaš</string>
     <string name="detail_leg_carousel_position_hint">Spoj %1$d/%2$d · potiahni pre iný</string>

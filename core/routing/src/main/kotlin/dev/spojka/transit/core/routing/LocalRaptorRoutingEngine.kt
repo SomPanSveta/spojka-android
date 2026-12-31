@@ -329,8 +329,8 @@ class LocalRaptorRoutingEngine(
                         }
                     }
 
-                    // Also include walkable nearby stops up to maxWalkDistanceMeters (skipping sentinel coords!).
-                    if (prefs.maxWalkDistanceMeters > 0 && GeoUtils.isValidCoordinate(placeLat, placeLon)) {
+                    // Also include walkable nearby stops up to maxWalkDistanceMeters when walking time is enabled.
+                    if (prefs.includeWalkingTime && prefs.maxWalkDistanceMeters > 0 && GeoUtils.isValidCoordinate(placeLat, placeLon)) {
                         for ((nearIdx, dist) in graph.findNearbyStops(placeLat, placeLon, prefs.maxWalkDistanceMeters.toDouble())) {
                             if (nearIdx in bestByStop) continue
                             val walkSec = GeoUtils.walkDurationSec(dist, prefs.walkSpeedMps)
@@ -350,15 +350,18 @@ class LocalRaptorRoutingEngine(
                     }
                 } else if (GeoUtils.isValidCoordinate(place.lat, place.lon) && prefs.maxWalkDistanceMeters > 0) {
                     // Fallback to coordinates if stopId wasn't found.
-                    for ((nearIdx, dist) in graph.findNearbyStops(place.lat, place.lon, prefs.maxWalkDistanceMeters.toDouble())) {
-                        val walkSec = GeoUtils.walkDurationSec(dist, prefs.walkSpeedMps)
+                    val nearby = graph.findNearbyStops(place.lat, place.lon, prefs.maxWalkDistanceMeters.toDouble())
+                    val minRawWalkSec = nearby.firstOrNull()?.let { GeoUtils.walkDurationSec(it.second, prefs.walkSpeedMps) } ?: 0
+                    for ((nearIdx, dist) in nearby) {
+                        val rawWalkSec = GeoUtils.walkDurationSec(dist, prefs.walkSpeedMps)
+                        val walkSec = if (prefs.includeWalkingTime) rawWalkSec else (rawWalkSec - minRawWalkSec).coerceAtLeast(0)
                         offer(
                             AccessStop(
                                 stopIdx = nearIdx,
                                 walkSec = walkSec,
-                                walkMeters = dist.roundToInt(),
+                                walkMeters = if (prefs.includeWalkingTime) dist.roundToInt() else 0,
                                 isSameStation = false,
-                                needsWalkLeg = dist >= 15.0,
+                                needsWalkLeg = prefs.includeWalkingTime && dist >= 15.0,
                                 placeName = place.stopName,
                                 placeLat = place.lat,
                                 placeLon = place.lon,
@@ -408,7 +411,7 @@ class LocalRaptorRoutingEngine(
                     }
                 }
 
-                if (prefs.maxWalkDistanceMeters > 0 && GeoUtils.isValidCoordinate(place.lat, place.lon)) {
+                if (prefs.includeWalkingTime && prefs.maxWalkDistanceMeters > 0 && GeoUtils.isValidCoordinate(place.lat, place.lon)) {
                     for ((nearIdx, dist) in graph.findNearbyStops(place.lat, place.lon, prefs.maxWalkDistanceMeters.toDouble())) {
                         if (nearIdx in bestByStop) continue
                         val walkSec = GeoUtils.walkDurationSec(dist, prefs.walkSpeedMps)
@@ -437,16 +440,18 @@ class LocalRaptorRoutingEngine(
                     ?: if (isOrigin) "Štart" else "Cieľ"
                 val nearby = graph.findNearbyStops(place.lat, place.lon, radius)
                 val limit = minOf(nearby.size, MAX_COORDINATE_ACCESS_STOPS)
+                val minRawWalkSec = nearby.firstOrNull()?.let { GeoUtils.walkDurationSec(it.second, prefs.walkSpeedMps) } ?: 0
                 for (i in 0 until limit) {
                     val (nearIdx, dist) = nearby[i]
-                    val walkSec = GeoUtils.walkDurationSec(dist, prefs.walkSpeedMps)
+                    val rawWalkSec = GeoUtils.walkDurationSec(dist, prefs.walkSpeedMps)
+                    val walkSec = if (prefs.includeWalkingTime) rawWalkSec else (rawWalkSec - minRawWalkSec).coerceAtLeast(0)
                     offer(
                         AccessStop(
                             stopIdx = nearIdx,
                             walkSec = walkSec,
-                            walkMeters = dist.roundToInt(),
+                            walkMeters = if (prefs.includeWalkingTime) dist.roundToInt() else 0,
                             isSameStation = false,
-                            needsWalkLeg = true,
+                            needsWalkLeg = prefs.includeWalkingTime,
                             placeName = label,
                             placeLat = place.lat,
                             placeLon = place.lon,

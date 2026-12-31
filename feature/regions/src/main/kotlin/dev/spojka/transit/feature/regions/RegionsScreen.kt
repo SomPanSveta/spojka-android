@@ -126,6 +126,7 @@ fun RegionsAndSettingsScreen(
                 },
                 onAutoUpdateChange = viewModel::updateAutoUpdateEnabled,
                 onWifiOnlyChange = viewModel::updateWifiOnlyUpdates,
+                onIncludeWalkingTimeChange = viewModel::updateIncludeWalkingTime,
                 onWheelchairOnlyChange = viewModel::updateWheelchairOnly,
                 onMaxTransfersChange = viewModel::updateMaxTransfers,
                 onMinTransferTimeChange = viewModel::updateMinTransferTimeSec,
@@ -583,6 +584,7 @@ fun SettingsScreen(
     onLanguageChange: (AppLanguage) -> Unit,
     onAutoUpdateChange: (Boolean) -> Unit,
     onWifiOnlyChange: (Boolean) -> Unit,
+    onIncludeWalkingTimeChange: (Boolean) -> Unit = {},
     onWheelchairOnlyChange: (Boolean) -> Unit,
     onMaxTransfersChange: (Int) -> Unit,
     onMinTransferTimeChange: (Int) -> Unit,
@@ -701,6 +703,12 @@ fun SettingsScreen(
         item {
             SectionHeader(stringResource(R.string.settings_section_routing))
             Spacer(Modifier.height(6.dp))
+            SettingSwitchRow(
+                title = stringResource(R.string.settings_include_walking_time),
+                subtitle = stringResource(R.string.settings_include_walking_time_desc),
+                checked = settings.includeWalkingTime,
+                onCheckedChange = onIncludeWalkingTimeChange,
+            )
             SettingSwitchRow(
                 title = stringResource(R.string.settings_wheelchair_only),
                 checked = settings.wheelchairAccessibleOnly,

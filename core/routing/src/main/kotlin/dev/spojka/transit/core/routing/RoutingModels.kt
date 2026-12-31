@@ -111,6 +111,12 @@ data class RoutingPreferences(
     val maxWalkDistanceMeters: Int = 600,
     val walkSpeedMps: Double = 1.35,
     val wheelchairOnly: Boolean = false,
+    /**
+     * When `false` (default), access/egress walking legs from GPS/address to the boarding stop
+     * and from the alighting stop to the destination are excluded so itinerary departure/arrival
+     * times match exact transit vehicle departure/arrival times.
+     */
+    val includeWalkingTime: Boolean = false,
     /** Empty set allows all transit route types. */
     val allowedRouteTypes: Set<RouteType> = emptySet(),
 ) {

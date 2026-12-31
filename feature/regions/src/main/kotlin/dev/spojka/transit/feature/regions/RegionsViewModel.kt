@@ -296,6 +296,12 @@ class RegionsViewModel(
         }
     }
 
+    fun updateIncludeWalkingTime(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updateSettings { it.copy(includeWalkingTime = enabled) }
+        }
+    }
+
     fun updateWheelchairOnly(enabled: Boolean) {
         viewModelScope.launch {
             repository.updateSettings { it.copy(wheelchairAccessibleOnly = enabled) }

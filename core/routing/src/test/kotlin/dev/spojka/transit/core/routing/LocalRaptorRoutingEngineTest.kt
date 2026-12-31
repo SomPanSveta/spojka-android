@@ -333,7 +333,7 @@ class LocalRaptorRoutingEngineTest {
             )
         )
 
-        // GPS origin ~110m south of S1, GPS destination ~110m north of S4
+        // GPS origin ~110m south of S1, GPS destination ~110m north of S4 (with walking time enabled)
         val res = engine.planRoute(
             RouteQuery(
                 regionId = "cz_brno_jmk",
@@ -341,7 +341,11 @@ class LocalRaptorRoutingEngineTest {
                 destination = RoutePlace.CoordinatePlace(49.2110, 16.6030, "Kancelária"),
                 serviceDate = testDate,
                 departureTimeSec = GtfsTime.parseToSeconds("08:00:00"),
-                preferences = RoutingPreferences(maxWalkDistanceMeters = 600, minTransferTimeSec = 180),
+                preferences = RoutingPreferences(
+                    maxWalkDistanceMeters = 600,
+                    minTransferTimeSec = 180,
+                    includeWalkingTime = true,
+                ),
             )
         )
 
@@ -358,6 +362,24 @@ class LocalRaptorRoutingEngineTest {
         val firstWalk = it.legs.first() as ItineraryLeg.WalkLeg
         assertEquals(GtfsTime.parseToSeconds("08:10:00"), firstWalk.endTimeSec)
         assertTrue(firstWalk.startTimeSec > GtfsTime.parseToSeconds("08:05:00"))
+
+        // With default includeWalkingTime = false, GPS origin/destination must show exact transit times without WalkLegs
+        val resNoWalk = engine.planRoute(
+            RouteQuery(
+                regionId = "cz_brno_jmk",
+                origin = RoutePlace.CoordinatePlace(49.1890, 16.6000, "Moja poloha"),
+                destination = RoutePlace.CoordinatePlace(49.2110, 16.6030, "Kancelária"),
+                serviceDate = testDate,
+                departureTimeSec = GtfsTime.parseToSeconds("08:00:00"),
+                preferences = RoutingPreferences(maxWalkDistanceMeters = 600, minTransferTimeSec = 180),
+            )
+        )
+        assertTrue("Expected Success without walking time, got $resNoWalk", resNoWalk is RoutingResult.Success)
+        val itNoWalk = (resNoWalk as RoutingResult.Success).itineraries.first()
+        assertTrue("First leg should be TransitLeg when includeWalkingTime=false", itNoWalk.legs.first() is ItineraryLeg.TransitLeg)
+        assertTrue("Last leg should be TransitLeg when includeWalkingTime=false", itNoWalk.legs.last() is ItineraryLeg.TransitLeg)
+        assertEquals(GtfsTime.parseToSeconds("08:10:00"), itNoWalk.departureTimeSec)
+        assertEquals(GtfsTime.parseToSeconds("08:36:00"), itNoWalk.arrivalTimeSec)
     }
 
     @Test

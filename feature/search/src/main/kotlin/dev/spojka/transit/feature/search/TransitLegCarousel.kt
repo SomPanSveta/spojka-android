@@ -539,48 +539,10 @@ private fun TransitLegCardBody(
                         )
                     }
                     totalCount > 1 -> {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            CarouselDotsIndicator(
-                                currentIndex = currentIndex,
-                                totalCount = totalCount,
-                            )
-                            if (showSwipeHint) {
-                                Text(
-                                    text = stringResource(
-                                        R.string.detail_leg_carousel_position_hint,
-                                        currentIndex + 1,
-                                        totalCount,
-                                    ),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                    showSwipeHint -> {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.SwapHoriz,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Text(
-                                text = stringResource(R.string.detail_leg_swipe_hint),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                        CarouselDotsIndicator(
+                            currentIndex = currentIndex,
+                            totalCount = totalCount,
+                        )
                     }
                 }
             }

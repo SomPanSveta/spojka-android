@@ -5,6 +5,15 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.5] - 2026-12-31
+
+### Changed
+- **Exact Transit Departure Times by Default & Optional Walking-Time Toggle (`AppMetaDatabase` v6, `LocalRaptorRoutingEngine`, `HomeSearchViewModel`, `ConnectionResultsScreen`, `RegionsScreen`):**
+  - Added persisted setting **Započítať peší presun** (`includeWalkingTime`, default `false` via `MIGRATION_5_6`) under *Nastavenia → Predvolené vyhľadávanie spojení*.
+  - When disabled (default), GPS/address searches and *Domov*/*Práca* shortcuts show the exact transit vehicle departure/arrival time (`Odchod o X min`) without adding leading/trailing walking legs or subtracting walking minutes. Enabling the switch restores full door-to-door walking legs and *Vyraz o X min · pešo Y min* countdowns.
+- **Cleaner Connection Detail Leg Card (`TransitLegCarousel`):**
+  - Removed the `Spoj X/Y · potiahni pre iný` caption under the carousel indicator dots on the connection detail card.
+
 ## [0.14.4] - 2026-12-31
 
 ### Fixed

@@ -91,6 +91,8 @@
     <string name="settings_auto_update">Automatické aktualizácie (každých 24 h)</string>
     <string name="settings_wifi_only">Aktualizovať iba cez Wi-Fi</string>
     <string name="settings_section_routing">Predvolené vyhľadávanie spojení</string>
+    <string name="settings_include_walking_time">Započítať peší presun</string>
+    <string name="settings_include_walking_time_desc">Priráta čas chôdze na zastávku a zo zastávky (vypnuté = presný čas odchodu spoja)</string>
     <string name="settings_wheelchair_only">Iba bezbariérové spoje</string>
     <string name="settings_max_transfers">Max. počet prestupov: %1$d</string>
     <string name="settings_min_transfer_time">Min. čas na prestup: %1$d min</string>

@@ -136,6 +136,7 @@ class HomeSearchViewModel(
     init {
         viewModelScope.launch {
             repository.observeSettings().collectLatest { settings ->
+                val walkChanged = _uiState.value.preferences.includeWalkingTime != settings.includeWalkingTime
                 _uiState.update { current ->
                     current.copy(
                         preferences = current.preferences.copy(
@@ -143,8 +144,12 @@ class HomeSearchViewModel(
                             minTransferTimeSec = settings.minTransferTimeSec,
                             walkSpeedMps = settings.walkingSpeedMps,
                             wheelchairOnly = settings.wheelchairAccessibleOnly,
+                            includeWalkingTime = settings.includeWalkingTime,
                         )
                     )
+                }
+                if (walkChanged) {
+                    refreshShortcutPreviews()
                 }
             }
         }

@@ -5,6 +5,13 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.1] - 2026-12-31
+
+### Fixed
+- **Hide Unverified / Synthetic Vehicle Numbers on Map (`MapBottomSheets`):**
+  - Added `verifiedVehicleDisplayLabel()` so `VehicleDetailBottomSheet` only shows `Vozidlo #...` / `Vůz #...` when the vehicle comes from a live realtime GPS feed (`VehiclePositionSource.LIVE_GPS`) with a genuine fleet identifier (e.g. Brno `#36620`, Prague fleet numbers, ZSSK train labels).
+  - Completely omits the vehicle label for timetable-estimated positions (`SCHEDULE_ESTIMATED`) and internal/synthetic IDs (`est_*`, `f0_MHD_TN_*`, UUIDs, or raw `tripId` values).
+
 ## [0.17.0] - 2026-12-31
 
 ### Added

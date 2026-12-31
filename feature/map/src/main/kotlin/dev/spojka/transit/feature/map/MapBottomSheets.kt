@@ -82,6 +82,7 @@ import dev.spojka.transit.core.model.ElevatorOutage
 import dev.spojka.transit.core.model.GtfsTime
 import dev.spojka.transit.core.model.OccupancyStatus
 import dev.spojka.transit.core.model.Stop
+import dev.spojka.transit.core.model.VehiclePosition
 import dev.spojka.transit.core.model.VehiclePositionSource
 import dev.spojka.transit.core.ui.components.DelayBadge
 import dev.spojka.transit.core.ui.components.LineBadge
@@ -555,11 +556,21 @@ fun VehicleDetailBottomSheet(
                 if (vehicle.occupancyStatus != OccupancyStatus.UNKNOWN) {
                     MapOccupancyStatusBadge(status = vehicle.occupancyStatus)
                 }
-                Text(
-                    text = stringResource(R.string.map_vehicle_number, vehicle.vehicleId.removePrefix("est_").take(10)),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                val verifiedVehicleLabel = remember(
+                    vehicle.source,
+                    vehicle.vehicleLabel,
+                    vehicle.vehicleId,
+                    vehicle.tripId,
+                ) {
+                    verifiedVehicleDisplayLabel(vehicle)
+                }
+                if (verifiedVehicleLabel != null) {
+                    Text(
+                        text = stringResource(R.string.map_vehicle_number, verifiedVehicleLabel),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 VehicleAttributeRow(
                     wheelchairAccessible = vehicle.isLowFloor == true,
                     hasAirConditioning = detail.hasAirConditioning,
@@ -1104,4 +1115,50 @@ fun MapElevatorOutageCard(
             }
         }
     }
+}
+
+private val SYNTHETIC_FEED_PREFIX_REGEX = Regex("^f\\d+_.*")
+private val UUID_VEHICLE_ID_REGEX = Regex(
+    "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
+
+/**
+ * Returns a verified, human-readable vehicle label/number only when the vehicle comes from a live
+ * realtime feed ([VehiclePositionSource.LIVE_GPS]) and carries a genuine fleet identifier rather
+ * than a synthetic, timetable-interpolated, or internal feed/trip ID (e.g. `est_*`, `f0_*`,
+ * `MHD_TN_*`, UUIDs, or values equal to `tripId`).
+ *
+ * Returns `null` when no verified identifier is available so the UI omits the "Vozidlo #..." text.
+ */
+internal fun verifiedVehicleDisplayLabel(vehicle: VehiclePosition): String? {
+    if (vehicle.source != VehiclePositionSource.LIVE_GPS) return null
+
+    val candidate = vehicle.vehicleLabel?.trim()?.takeIf { it.isNotEmpty() }
+        ?: vehicle.vehicleId.trim().takeIf { it.isNotEmpty() }
+        ?: return null
+
+    if (isSyntheticVehicleIdentifier(candidate, vehicle.tripId)) return null
+    return candidate.take(16)
+}
+
+private fun isSyntheticVehicleIdentifier(value: String, tripId: String?): Boolean {
+    val trimmed = value.trim()
+    if (trimmed.isEmpty()) return true
+    if (tripId != null && trimmed.equals(tripId.trim(), ignoreCase = true)) return true
+
+    val lower = trimmed.lowercase()
+    if (lower.startsWith("est_") ||
+        lower.startsWith("sched_") ||
+        lower.startsWith("trip_") ||
+        lower.startsWith("entity_") ||
+        SYNTHETIC_FEED_PREFIX_REGEX.matches(lower)
+    ) {
+        return true
+    }
+
+    if ('_' in trimmed) return true
+    if (UUID_VEHICLE_ID_REGEX.matches(trimmed)) return true
+    if (trimmed.length > 20) return true
+
+    return false
 }

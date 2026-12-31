@@ -86,6 +86,8 @@ private object MapLayerIds {
     const val BIKESHARE_COUNT_LAYER = "spoj-bikeshare-count-layer"
 
     const val VEHICLES_SOURCE = "spoj-vehicles-source"
+    const val VEHICLES_CLUSTER_CIRCLE_LAYER = "spoj-vehicles-cluster-circle"
+    const val VEHICLES_CLUSTER_COUNT_LAYER = "spoj-vehicles-cluster-count"
     const val VEHICLES_BEARING_LAYER = "spoj-vehicles-bearing-layer"
     const val VEHICLES_BADGE_LAYER = "spoj-vehicles-badge-layer"
     const val VEHICLES_DELAY_BADGE_LAYER = "spoj-vehicles-delay-badge-layer"
@@ -594,6 +596,25 @@ fun MapLibreTransitHost(
                         return@addOnMapClickListener true
                     }
 
+                    // 1b. Vehicle cluster tap: smoothly zoom in to expand grouped vehicles
+                    val vehicleClusterHits = map.queryRenderedFeatures(
+                        vehicleHitBox,
+                        MapLayerIds.VEHICLES_CLUSTER_CIRCLE_LAYER,
+                        MapLayerIds.VEHICLES_CLUSTER_COUNT_LAYER,
+                    )
+                    val vehicleClusterGeom = vehicleClusterHits.firstOrNull()?.geometry() as? Point
+                    if (vehicleClusterGeom != null) {
+                        val nextZoom = (map.cameraPosition.zoom + 2.2).coerceAtMost(15.2)
+                        map.animateCamera(
+                            CameraUpdateFactory.newLatLngZoom(
+                                LatLng(vehicleClusterGeom.latitude(), vehicleClusterGeom.longitude()),
+                                nextZoom,
+                            ),
+                            380,
+                        )
+                        return@addOnMapClickListener true
+                    }
+
                     // 2. Live GBFS bikeshare station clicks when bikeshare layer is active
                     if (latestShowBikeshareLayer) {
                         val bikeTapRadiusPx = 24f * density
@@ -943,19 +964,74 @@ private fun installTransitLayers(
         )
     )
 
-    // 4. Live & Estimated Vehicles (bearing arrow underneath + upright crisp line badge on top)
-    // Standard 128-unit tile buffer (25% of 512px tile) prevents badge clipping without the 9x tile
-    // duplication overhead of buffer=512 that starved geojson-vt at zoomed-out levels.
+    // 4. Live & Estimated Vehicles (zoom-based clustering at <= 13 so the base map stays readable,
+    // expanding into compact directional pills at street-level zoom >= 14)
     val vehicleSourceOptions = GeoJsonOptions()
         .withBuffer(128)
         .withTolerance(0f)
         .withMaxZoom(16)
+        .withCluster(true)
+        .withClusterRadius(48)
+        .withClusterMaxZoom(13)
     style.addSource(GeoJsonSource(MapLayerIds.VEHICLES_SOURCE, vehicleSourceOptions))
+
+    // 4a. Vehicle clusters at wide zoom levels (keeps roads, neighborhoods & labels clearly visible)
+    style.addLayer(
+        CircleLayer(MapLayerIds.VEHICLES_CLUSTER_CIRCLE_LAYER, MapLayerIds.VEHICLES_SOURCE)
+            .withFilter(Expression.has("point_count"))
+            .withProperties(
+                PropertyFactory.circleColor(
+                    Expression.step(
+                        Expression.get("point_count"),
+                        Expression.literal("#1E293B"),
+                        Expression.stop(10, Expression.literal("#0F4C81")),
+                        Expression.stop(30, Expression.literal("#0F766E")),
+                    )
+                ),
+                PropertyFactory.circleRadius(
+                    Expression.step(
+                        Expression.get("point_count"),
+                        Expression.literal(13.5f),
+                        Expression.stop(10, Expression.literal(16.5f)),
+                        Expression.stop(30, Expression.literal(19.5f)),
+                    )
+                ),
+                PropertyFactory.circleStrokeWidth(2.2f),
+                PropertyFactory.circleStrokeColor(AndroidColor.WHITE),
+                PropertyFactory.circleOpacity(0.93f),
+            )
+    )
+    style.addLayer(
+        SymbolLayer(MapLayerIds.VEHICLES_CLUSTER_COUNT_LAYER, MapLayerIds.VEHICLES_SOURCE)
+            .withFilter(Expression.has("point_count"))
+            .withProperties(
+                PropertyFactory.textField(Expression.toString(Expression.get("point_count"))),
+                PropertyFactory.textFont(arrayOf("Noto Sans Bold")),
+                PropertyFactory.textSize(11.5f),
+                PropertyFactory.textColor(AndroidColor.WHITE),
+                PropertyFactory.textAllowOverlap(true),
+                PropertyFactory.textIgnorePlacement(true),
+            )
+    )
+
+    // 4b. Unclustered individual vehicle bearing arrow + compact pill badge
+    val vehicleIconScale = Expression.interpolate(
+        Expression.linear(),
+        Expression.zoom(),
+        Expression.stop(11.0, 0.84f),
+        Expression.stop(14.5, 1.0f),
+    )
     style.addLayer(
         SymbolLayer(MapLayerIds.VEHICLES_BEARING_LAYER, MapLayerIds.VEHICLES_SOURCE)
-            .withFilter(Expression.eq(Expression.get(MapGeoJsonBuilder.PROP_HAS_BEARING), Expression.literal(true)))
+            .withFilter(
+                Expression.all(
+                    Expression.not(Expression.has("point_count")),
+                    Expression.eq(Expression.get(MapGeoJsonBuilder.PROP_HAS_BEARING), Expression.literal(true)),
+                )
+            )
             .withProperties(
                 PropertyFactory.iconImage(Expression.get(MapGeoJsonBuilder.PROP_ARROW_ICON_ID)),
+                PropertyFactory.iconSize(vehicleIconScale),
                 PropertyFactory.iconRotate(Expression.get(MapGeoJsonBuilder.PROP_BEARING)),
                 PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
                 PropertyFactory.iconAllowOverlap(true),
@@ -966,8 +1042,10 @@ private fun installTransitLayers(
     )
     style.addLayer(
         SymbolLayer(MapLayerIds.VEHICLES_BADGE_LAYER, MapLayerIds.VEHICLES_SOURCE)
+            .withFilter(Expression.not(Expression.has("point_count")))
             .withProperties(
                 PropertyFactory.iconImage(Expression.get(MapGeoJsonBuilder.PROP_ICON_ID)),
+                PropertyFactory.iconSize(vehicleIconScale),
                 PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_VIEWPORT),
                 PropertyFactory.iconAllowOverlap(true),
                 PropertyFactory.iconIgnorePlacement(true),
@@ -978,14 +1056,17 @@ private fun installTransitLayers(
     // Zoom-revealed compact delay pill (+2 red / -1 blue) at top-right of delayed/early live buses
     val delayBadgeLayer = SymbolLayer(MapLayerIds.VEHICLES_DELAY_BADGE_LAYER, MapLayerIds.VEHICLES_SOURCE)
         .withFilter(
-            Expression.neq(
-                Expression.get(MapGeoJsonBuilder.PROP_DELAY_BADGE_ICON_ID),
-                Expression.literal(""),
+            Expression.all(
+                Expression.not(Expression.has("point_count")),
+                Expression.neq(
+                    Expression.get(MapGeoJsonBuilder.PROP_DELAY_BADGE_ICON_ID),
+                    Expression.literal(""),
+                ),
             )
         )
         .withProperties(
             PropertyFactory.iconImage(Expression.get(MapGeoJsonBuilder.PROP_DELAY_BADGE_ICON_ID)),
-            PropertyFactory.iconOffset(arrayOf(20f, -15f)),
+            PropertyFactory.iconOffset(arrayOf(15f, -11f)),
             PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_VIEWPORT),
             PropertyFactory.iconAllowOverlap(true),
             PropertyFactory.iconIgnorePlacement(true),

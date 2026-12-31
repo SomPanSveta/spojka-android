@@ -216,18 +216,18 @@ class VehicleMarkerRenderer(
         val isLive = key.source == VehiclePositionSource.LIVE_GPS
         val label = key.routeShortName.take(6)
 
-        val scale = if (key.isSelected) 1.16f else 1.0f
+        val scale = if (key.isSelected) 1.15f else 1.0f
         val d = density * scale
 
         textPaint.color = style.onBadgeColor.toArgb()
-        textPaint.textSize = 15.5f * d
+        textPaint.textSize = 12.5f * d
         textPaint.alpha = if (isLive) 255 else 240
 
         val textWidth = textPaint.measureText(label)
-        val minPillWidth = 42f * d
-        val pillWidth = maxOf(minPillWidth, textWidth + 20f * d)
-        val pillHeight = 30f * d
-        val outerPad = (if (key.isSelected) 10f else 7f) * d
+        val minPillWidth = 32f * d
+        val pillWidth = maxOf(minPillWidth, textWidth + 14f * d)
+        val pillHeight = 23f * d
+        val outerPad = (if (key.isSelected) 8f else 5.5f) * d
 
         val widthPx = (pillWidth + outerPad * 2f).roundToInt().coerceAtLeast(1)
         val heightPx = (pillHeight + outerPad * 2f).roundToInt().coerceAtLeast(1)
@@ -242,18 +242,18 @@ class VehicleMarkerRenderer(
 
         // Selected halo ring
         if (key.isSelected) {
-            haloPaint.strokeWidth = 4.0f * d
+            haloPaint.strokeWidth = 3.2f * d
             haloRect.set(pillRect)
-            haloRect.inset(-3.2f * d, -3.2f * d)
-            canvas.drawRoundRect(haloRect, cornerRadius + 3.2f * d, cornerRadius + 3.2f * d, haloPaint)
+            haloRect.inset(-2.6f * d, -2.6f * d)
+            canvas.drawRoundRect(haloRect, cornerRadius + 2.6f * d, cornerRadius + 2.6f * d, haloPaint)
         }
 
         // High-contrast drop shadow for crisp visibility on light vector maps
-        shadowPaint.color = if (isLive) 0x66000000 else 0x38000000
+        shadowPaint.color = if (isLive) 0x5C000000 else 0x34000000
         shadowRect.set(pillRect)
-        shadowRect.inset(-1.0f * d, -1.0f * d)
-        shadowRect.offset(0f, 2.2f * d)
-        canvas.drawRoundRect(shadowRect, cornerRadius + 1.0f * d, cornerRadius + 1.0f * d, shadowPaint)
+        shadowRect.inset(-0.8f * d, -0.8f * d)
+        shadowRect.offset(0f, 1.8f * d)
+        canvas.drawRoundRect(shadowRect, cornerRadius + 0.8f * d, cornerRadius + 0.8f * d, shadowPaint)
 
         // Pill background fill: full vivid saturation for LIVE_GPS, distinct semi-opaque for SCHEDULE_ESTIMATED
         fillPaint.color = style.badgeColor.toArgb()
@@ -261,12 +261,12 @@ class VehicleMarkerRenderer(
         canvas.drawRoundRect(pillRect, cornerRadius, cornerRadius, fillPaint)
 
         // Outer dark hairline contour so white border never vanishes against light streets/buildings
-        outerContourPaint.strokeWidth = (if (isLive) 4.4f else 3.4f) * d
+        outerContourPaint.strokeWidth = (if (isLive) 3.4f else 2.6f) * d
         outerContourPaint.color = if (isLive) 0xCC0F172A.toInt() else 0x88334155.toInt()
         canvas.drawRoundRect(pillRect, cornerRadius, cornerRadius, outerContourPaint)
 
         // Crisp thick white inner border (solid for LIVE_GPS, dashed for SCHEDULE_ESTIMATED)
-        borderPaint.strokeWidth = (if (isLive) 2.8f else 2.2f) * d
+        borderPaint.strokeWidth = (if (isLive) 2.2f else 1.8f) * d
         borderPaint.color = if (isLive) 0xFFFFFFFF.toInt() else 0xF0F1F5F9.toInt()
         borderPaint.pathEffect = when {
             isLive -> null
@@ -294,12 +294,12 @@ class VehicleMarkerRenderer(
 
         textPaint.color = 0xFFFFFFFF.toInt()
         textPaint.alpha = 255
-        textPaint.textSize = 11.0f * d
+        textPaint.textSize = 9.5f * d
 
         val textWidth = textPaint.measureText(label)
-        val pillWidth = maxOf(24f * d, textWidth + 10f * d)
-        val pillHeight = 18f * d
-        val pad = 3.5f * d
+        val pillWidth = maxOf(20f * d, textWidth + 8f * d)
+        val pillHeight = 15f * d
+        val pad = 2.8f * d
 
         val widthPx = (pillWidth + pad * 2f).roundToInt().coerceAtLeast(1)
         val heightPx = (pillHeight + pad * 2f).roundToInt().coerceAtLeast(1)
@@ -311,7 +311,7 @@ class VehicleMarkerRenderer(
         pillRect.set(pad, pad, pad + pillWidth, pad + pillHeight)
 
         // Subtle dark outer halo + crisp white border so badge pops cleanly over the bus pill
-        outerContourPaint.strokeWidth = 3.2f * d
+        outerContourPaint.strokeWidth = 2.6f * d
         outerContourPaint.color = 0x990F172A.toInt()
         canvas.drawRoundRect(pillRect, radius, radius, outerContourPaint)
 
@@ -319,7 +319,7 @@ class VehicleMarkerRenderer(
         fillPaint.alpha = 255
         canvas.drawRoundRect(pillRect, radius, radius, fillPaint)
 
-        borderPaint.strokeWidth = 1.8f * d
+        borderPaint.strokeWidth = 1.5f * d
         borderPaint.color = 0xFFFFFFFF.toInt()
         borderPaint.pathEffect = null
         canvas.drawRoundRect(pillRect, radius, radius, borderPaint)
@@ -337,17 +337,17 @@ class VehicleMarkerRenderer(
      * cleanly outside even 3-digit vehicle pills at all 360° headings (including East/West).
      */
     private fun renderBearingArrow(isLive: Boolean): Bitmap {
-        val sizePx = (96f * density).roundToInt().coerceAtLeast(1)
+        val sizePx = (74f * density).roundToInt().coerceAtLeast(1)
         val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888).apply {
             density = (this@VehicleMarkerRenderer.density * 160f).roundToInt().coerceAtLeast(160)
         }
         val canvas = Canvas(bitmap)
 
         val cx = sizePx / 2f
-        val tipY = 2.5f * density
-        val baseY = 21.5f * density
-        val notchY = 17.5f * density
-        val halfBase = 11.5f * density
+        val tipY = 2.0f * density
+        val baseY = 16.5f * density
+        val notchY = 13.5f * density
+        val halfBase = 8.8f * density
 
         val arrowPath = Path().apply {
             moveTo(cx, tipY)
@@ -358,7 +358,7 @@ class VehicleMarkerRenderer(
         }
 
         // Soft drop shadow for the arrow
-        val shadowPath = Path(arrowPath).apply { offset(0f, 1.8f * density) }
+        val shadowPath = Path(arrowPath).apply { offset(0f, 1.4f * density) }
         val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             color = if (isLive) 0x55000000 else 0x33000000
@@ -368,7 +368,7 @@ class VehicleMarkerRenderer(
         // Thick crisp white halo so the dark pointer stands out on every map surface
         val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 4.2f * density
+            strokeWidth = 3.4f * density
             strokeJoin = Paint.Join.ROUND
             color = 0xFFFFFFFF.toInt()
             alpha = if (isLive) 255 else 210
@@ -385,10 +385,10 @@ class VehicleMarkerRenderer(
 
         // Bright inner chevron accent pointing to the tip for instant directional readability
         val innerChevron = Path().apply {
-            moveTo(cx, tipY + 4.8f * density)
-            lineTo(cx + halfBase * 0.48f, notchY - 1.5f * density)
-            lineTo(cx, notchY - 3.6f * density)
-            lineTo(cx - halfBase * 0.48f, notchY - 1.5f * density)
+            moveTo(cx, tipY + 3.6f * density)
+            lineTo(cx + halfBase * 0.48f, notchY - 1.2f * density)
+            lineTo(cx, notchY - 2.8f * density)
+            lineTo(cx - halfBase * 0.48f, notchY - 1.2f * density)
             close()
         }
         val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

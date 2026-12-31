@@ -5,6 +5,13 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.4] - 2026-12-31
+
+### Improved
+- **Zoom-Based Vehicle Clustering & Compact Vehicle Pills (`MapLibreHost`, `VehicleMarkerRenderer`):**
+  - Enabled native MapLibre GeoJSON clustering on `VEHICLES_SOURCE` (`clusterRadius = 48`, `clusterMaxZoom = 13`) with clean slate/blue/teal count clusters so zoomed-out city views remain legible and roads/neighborhoods stay visible; tapping any vehicle cluster smoothly zooms in to expand individual lines.
+  - Scaled down vehicle pill markers (`23 dp` height, `12.5 sp` label), bearing arrows (`74 dp`), and street-level delay badges (`15 dp`), with smooth zoom-based icon scaling (`0.84x` at wide zoom → `1.0x` at street level).
+
 ## [0.13.3] - 2026-12-31
 
 ### Improved

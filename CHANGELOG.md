@@ -5,6 +5,12 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.2] - 2026-12-31
+
+### Fixed
+- **Instant Map Tab Exit Without Bleed-Through (`SpojAppShell`):**
+  - Switched `AnimatedContent` transitions involving `SpojRootTab.MAP` to `EnterTransition.None togetherWith ExitTransition.None` and gave root tab content an opaque `MaterialTheme.colorScheme.background` fill so MapLibre's `SurfaceView` is disposed immediately on tab switch without lingering behind the incoming screen.
+
 ## [0.20.1] - 2026-12-31
 
 ### Changed

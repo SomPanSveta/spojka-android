@@ -3,6 +3,8 @@ package dev.spojka.transit
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -396,14 +398,21 @@ fun SpojAppShell(
         )
         val contentModifier = Modifier
             .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
             .padding(topAndHorizontalSafePadding)
             .consumeWindowInsets(topAndHorizontalSafePadding)
 
         AnimatedContent(
             targetState = selectedTab,
             transitionSpec = {
-                fadeIn(animationSpec = tween(durationMillis = 170)) togetherWith
-                    fadeOut(animationSpec = tween(durationMillis = 120))
+                if (initialState == SpojRootTab.MAP || targetState == SpojRootTab.MAP) {
+                    // MapLibre renders on a SurfaceView which ignores Compose alpha fades;
+                    // swap instantaneously so the map never bleeds through the incoming tab.
+                    EnterTransition.None togetherWith ExitTransition.None
+                } else {
+                    fadeIn(animationSpec = tween(durationMillis = 170)) togetherWith
+                        fadeOut(animationSpec = tween(durationMillis = 120))
+                }
             },
             label = "spoj_root_tab_transition",
         ) { tab ->

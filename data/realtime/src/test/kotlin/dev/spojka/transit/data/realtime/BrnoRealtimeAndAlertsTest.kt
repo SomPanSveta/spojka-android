@@ -106,4 +106,44 @@ class BrnoRealtimeAndAlertsTest {
         assertEquals(1, vehicles.size)
         assertEquals(VehiclePositionSource.SCHEDULE_ESTIMATED, vehicles.first().source)
     }
+
+    @Test
+    fun `isTripMetaConsistentWithVehicle rejects mismatched stale trip_id far from GPS position`() {
+        // Real bus in Brno-Slatina (Řípská) falsely matched to tram 3 in city center via stale trip_id
+        val slatinaVehicle = GtfsRtVehiclePosition(
+            entityId = "36590",
+            tripId = "39482",
+            lat = 49.18198,
+            lon = 16.69027,
+            stopId = "U01297Z01",
+            vehicleId = "36590",
+            vehicleLabel = "3659",
+        )
+        val wrongTram3Meta = GtfsRtTripMeta(
+            tripId = "39482",
+            routeId = "L3",
+            routeShortName = "3",
+            routeType = RouteType.TRAM,
+            headsign = "Bystrc, Rakovecká",
+            stops = listOf(
+                GtfsRtTripStop(1, "U1000Z1", 31_000, 31_000, 49.1951, 16.6068),
+                GtfsRtTripStop(2, "U1001Z1", 31_120, 31_120, 49.1980, 16.6010),
+            ),
+        )
+        assertTrue(!GtfsRtRealtimeProvider.isTripMetaConsistentWithVehicle(slatinaVehicle, wrongTram3Meta))
+
+        // Correct trolleybus 33 in Slatina with matching stop U1297Z1
+        val correctTrolley33Meta = GtfsRtTripMeta(
+            tripId = "39482",
+            routeId = "L33",
+            routeShortName = "33",
+            routeType = RouteType.TROLLEYBUS,
+            headsign = "Hlavní nádraží",
+            stops = listOf(
+                GtfsRtTripStop(1, "U1297Z1", 31_000, 31_000, 49.1822, 16.6898),
+                GtfsRtTripStop(2, "U1664Z1", 31_120, 31_120, 49.1841, 16.6780),
+            ),
+        )
+        assertTrue(GtfsRtRealtimeProvider.isTripMetaConsistentWithVehicle(slatinaVehicle, correctTrolley33Meta))
+    }
 }

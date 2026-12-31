@@ -776,7 +776,7 @@ class MapViewModel(
                     .distinctBy { v ->
                         val fleetLabel = v.vehicleLabel?.trim()?.takeIf { it.isNotEmpty() }
                         if (fleetLabel != null) {
-                            "${v.regionId}|${v.routeShortName}|$fleetLabel"
+                            "${v.regionId}|fleet|$fleetLabel"
                         } else {
                             v.vehicleId
                         }

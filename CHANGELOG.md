@@ -5,6 +5,14 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.2] - 2026-12-31
+
+### Fixed
+- **Brno / IDS JMK Wrong Live Lines & Stale `trip_id` Guard (`RegionRegistry`, `GtfsRtRealtimeProvider`, `MapViewModel`):**
+  - Switched Brno's static GTFS fallback source in `RegionRegistry` to the official `https://kordis-jmk.cz/gtfs/gtfs.zip` (matching the updated `transit-data-pipeline` `v0.3.1`), eliminating `trip_id` drift against live `gtfsReal.dat` that caused wrong lines (e.g., tram 3 on suburban roads) and bogus delays (`+56 min`).
+  - Added geometric & `stop_id` consistency validation (`GtfsRtRealtimeProvider.isTripMetaConsistentWithVehicle`) so any `trip_id` resolved from an older offline DB that does not match the vehicle's live GPS/stop is rejected; if > 50 % of live trips mismatch, the provider cleanly falls back to schedule estimation until the region pack is updated.
+  - Tightened `MapViewModel` physical vehicle deduplication to deduplicate by `fleetLabel` regardless of `routeShortName`, preventing multi-calendar KORDIS entities from tripling live vehicle counts.
+
 ## [0.13.1] - 2026-12-30
 
 ### Improved

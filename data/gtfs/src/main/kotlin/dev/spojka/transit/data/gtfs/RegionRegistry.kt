@@ -105,7 +105,7 @@ class RegionRegistry(
                         RegionCapability.LOCAL_ROUTING,
                     ),
                     gtfsSource = GtfsSourceConfig(
-                        directZipUrl = "https://www.arcgis.com/sharing/rest/content/items/379d2e9a7907460c8ca7fda1f3e84328/data",
+                        directZipUrl = "https://kordis-jmk.cz/gtfs/gtfs.zip",
                         prebuiltRegionKey = REGION_BRNO_JMK,
                     ),
                     realtimeSource = RealtimeSourceConfig(

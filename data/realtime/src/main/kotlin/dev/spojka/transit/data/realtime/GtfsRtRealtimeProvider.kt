@@ -108,8 +108,19 @@ class GtfsRtRealtimeProvider(
                 emptyMap()
             }
 
-            candidatePositions.mapNotNull { vp ->
+            var resolvedWithStopsCount = 0
+            var rejectedMismatchCount = 0
+
+            val mappedVehicles = candidatePositions.mapNotNull { vp ->
                 val meta = vp.tripId?.let { tripMetaById[it] }
+
+                if (meta != null && meta.stops.isNotEmpty()) {
+                    resolvedWithStopsCount++
+                    if (!isTripMetaConsistentWithVehicle(vp, meta)) {
+                        rejectedMismatchCount++
+                        return@mapNotNull null
+                    }
+                }
 
                 val shortName = meta?.routeShortName?.takeIf { it.isNotBlank() }
                     ?: routeShortNameResolver(vp.routeId)?.trim()?.takeIf { it.isNotEmpty() }
@@ -158,6 +169,19 @@ class GtfsRtRealtimeProvider(
                     occupancyStatus = vp.occupancyStatus,
                     vehicleLabel = vp.vehicleLabel?.trim()?.takeIf { it.isNotEmpty() },
                 )
+            }
+
+            // If the majority of trip_id lookups fail stop/geometry consistency, the local static
+            // GTFS database is out of sync with the live GTFS-RT feed (e.g. agency renumbered
+            // sequential trip_ids in a newer export). Drop all mismatched live vehicles so the
+            // caller cleanly falls back to schedule estimation instead of displaying wrong lines.
+            if (resolvedWithStopsCount >= MIN_SAMPLE_FOR_FEED_MISMATCH &&
+                rejectedMismatchCount * 2 > resolvedWithStopsCount
+            ) {
+                rawFeedVehicleCount = 0
+                emptyList()
+            } else {
+                mappedVehicles
             }
         }
 
@@ -246,6 +270,67 @@ class GtfsRtRealtimeProvider(
     companion object {
         /** Maximum allowed age of a vehicle's GPS fix relative to the feed header timestamp. */
         const val MAX_VEHICLE_AGE_SEC: Long = 300L
+
+        /** Minimum sample of resolved trips before concluding the whole static DB is out of sync. */
+        const val MIN_SAMPLE_FOR_FEED_MISMATCH: Int = 10
+
+        /** Max GPS distance (km) from any stop on the trip when `vp.stopId` matches `meta.stops`. */
+        const val MAX_MATCHED_STOP_DISTANCE_KM: Double = 6.0
+
+        /** Max GPS distance (km) from any stop on the trip when `vp.stopId` is absent. */
+        const val MAX_NO_STOP_ID_DISTANCE_KM: Double = 2.5
+
+        /** Max GPS distance (km) when `vp.stopId` is a real stop ID that is NOT in `meta.stops`. */
+        const val MAX_UNMATCHED_STOP_DISTANCE_KM: Double = 1.0
+
+        /**
+         * Verifies that a live GPS fix (`vp`) geometrically and logically matches the static GTFS
+         * trip (`meta`) resolved by `trip_id`. Prevents displaying completely wrong lines (e.g. a
+         * tram on a suburban road) when an agency renumbers sequential `trip_id`s in a newer GTFS
+         * export than the user's offline DB.
+         */
+        fun isTripMetaConsistentWithVehicle(
+            vp: GtfsRtVehiclePosition,
+            meta: GtfsRtTripMeta,
+        ): Boolean {
+            if (meta.stops.isEmpty()) return true
+            val minDistKm = minDistanceToStopsKm(vp.lat, vp.lon, meta.stops) ?: return true
+
+            val rawStopId = vp.stopId?.trim().orEmpty()
+            val hasMeaningfulStopId = rawStopId.isNotEmpty() && !rawStopId.equals("U00000Z00", ignoreCase = true)
+            if (!hasMeaningfulStopId) {
+                return minDistKm <= MAX_NO_STOP_ID_DISTANCE_KM
+            }
+
+            val normalizedTarget = normalizeStopId(rawStopId)
+            val stopBelongsToTrip = meta.stops.any { s ->
+                s.stopId == rawStopId || normalizeStopId(s.stopId) == normalizedTarget
+            }
+            return if (stopBelongsToTrip) {
+                minDistKm <= MAX_MATCHED_STOP_DISTANCE_KM
+            } else {
+                // `vp.stopId` is a concrete stop that does not exist on this trip at all:
+                // accept only if the vehicle is right next to the route (e.g. minor detour/platform swap).
+                minDistKm <= MAX_UNMATCHED_STOP_DISTANCE_KM
+            }
+        }
+
+        private fun minDistanceToStopsKm(lat: Double, lon: Double, stops: List<GtfsRtTripStop>): Double? {
+            val cosLat = kotlin.math.cos(Math.toRadians(lat))
+            var bestKm = Double.MAX_VALUE
+            var found = false
+            for (s in stops) {
+                if (!SchedulePositionInterpolator.isValidCoordinate(s.lat, s.lon)) continue
+                val dLatKm = (s.lat - lat) * 111.32
+                val dLonKm = (s.lon - lon) * 111.32 * cosLat
+                val distKm = kotlin.math.hypot(dLatKm, dLonKm)
+                if (distKm < bestKm) {
+                    bestKm = distKm
+                    found = true
+                }
+            }
+            return if (found) bestKm else null
+        }
         /**
          * Normalizes zero-padded KORDIS stop IDs (`U01664Z01` -> `U1664Z1`) so GTFS-RT stop_ids
          * match static GTFS `stop_times.stop_id` rows without regex overhead.

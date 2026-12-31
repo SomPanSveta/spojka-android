@@ -329,7 +329,7 @@ class GpsRegionAndSilentRefreshTest {
 
             assertEquals(RegionRegistry.REGION_TRENCIN_TSK, vm.uiState.value.activeRegion?.regionId)
             assertEquals(listOf(RegionRegistry.REGION_TRENCIN_TSK), repo.setActiveRegionCalls)
-            assertEquals("Trenčín a Trenčiansky kraj (SAD Trenčín / TSK)", vm.uiState.value.autoSwitchedRegionBanner)
+            assertEquals("Trenčín a Trenčiansky kraj (MHD Trenčín + SAD Trenčín)", vm.uiState.value.autoSwitchedRegionBanner)
             assertNull("Stale cross-region StopPlace destination must be cleared on auto-switch", vm.uiState.value.destination)
             assertTrue(vm.uiState.value.useMyLocationAsOrigin)
             val originInTrencin = vm.uiState.value.origin as RoutePlace.CoordinatePlace

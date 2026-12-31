@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Clock
@@ -66,6 +67,8 @@ class DeparturesViewModel(
     private var refreshJob: Job? = null
     private var searchJob: Job? = null
     private var explicitStopSelection: Pair<String, String>? = null
+    private var lastUserLocation: Pair<Double, Double>? = null
+    private var appliedGpsDefaultForRegion: String? = null
 
     init {
         viewModelScope.launch {
@@ -98,7 +101,18 @@ class DeparturesViewModel(
                 val group = if (stopId != null) {
                     repository.loadStopGroup(targetRegion, stopId)
                 } else {
-                    repository.loadDefaultStopGroup(targetRegion)
+                    val hasFavorites = runCatching {
+                        repository.observeFavoriteStops(targetRegion).first().isNotEmpty()
+                    }.getOrDefault(false)
+                    val gps = lastUserLocation
+                    val nearest = if (!hasFavorites && gps != null) {
+                        repository.loadNearestStopGroup(targetRegion, gps.first, gps.second)?.also {
+                            appliedGpsDefaultForRegion = targetRegion
+                        }
+                    } else {
+                        null
+                    }
+                    nearest ?: repository.loadDefaultStopGroup(targetRegion)
                 }
                 if (group != null) {
                     selectStopGroupInternal(targetRegion, group)
@@ -119,6 +133,37 @@ class DeparturesViewModel(
 
     fun selectTab(tab: DeparturesModeTab) {
         _uiState.update { it.copy(selectedTab = tab) }
+    }
+
+    /**
+     * Switches the auto-selected default stop to the nearest GPS stop in the active region when
+     * the user has not explicitly chosen a stop and has no favorites in that region.
+     */
+    fun onUserLocationAvailable(lat: Double, lon: Double) {
+        lastUserLocation = lat to lon
+        val regionId = _uiState.value.activeRegionId ?: return
+        if (explicitStopSelection != null) return
+        if (appliedGpsDefaultForRegion == regionId) return
+        if (_uiState.value.favoriteStops.isNotEmpty() || _uiState.value.isFavorite) return
+
+        viewModelScope.launch {
+            val hasFavorites = runCatching {
+                repository.observeFavoriteStops(regionId).first().isNotEmpty()
+            }.getOrDefault(false)
+            if (hasFavorites || explicitStopSelection != null || _uiState.value.activeRegionId != regionId) {
+                return@launch
+            }
+            val nearest = runCatching {
+                repository.loadNearestStopGroup(regionId, lat, lon)
+            }.getOrNull() ?: return@launch
+            if (explicitStopSelection != null || _uiState.value.activeRegionId != regionId) {
+                return@launch
+            }
+            appliedGpsDefaultForRegion = regionId
+            if (_uiState.value.selectedStopGroup?.primaryStop?.stopId != nearest.primaryStop.stopId) {
+                selectStopGroupInternal(regionId, nearest)
+            }
+        }
     }
 
     /**

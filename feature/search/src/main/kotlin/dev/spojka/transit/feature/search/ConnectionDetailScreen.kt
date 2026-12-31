@@ -425,7 +425,7 @@ private fun LeaveNowBanner(status: LeaveNowStatus) {
                 stringResource(R.string.leave_now_in_no_walk, status.minutes)
             }
             val full = if (status.delayMinutes > 0) {
-                base + stringResource(R.string.leave_now_in_delayed_suffix, status.delayMinutes)
+                "$base ${stringResource(R.string.leave_now_in_delayed_suffix, status.delayMinutes).trimStart()}"
             } else {
                 base
             }
@@ -643,8 +643,18 @@ private fun WalkLegCard(leg: ItineraryLeg.WalkLeg) {
                     text = stringResource(R.string.detail_walk_step, leg.distanceMeters, mins),
                     style = MaterialTheme.typography.titleSmall,
                 )
+                val fromDisplay = when (leg.fromName) {
+                    "Start", "Štart" -> stringResource(R.string.search_my_location)
+                    "Cieľ", "Cíl" -> stringResource(R.string.walk_placeholder_destination)
+                    else -> leg.fromName
+                }
+                val toDisplay = when (leg.toName) {
+                    "Start", "Štart" -> stringResource(R.string.search_my_location)
+                    "Cieľ", "Cíl" -> stringResource(R.string.walk_placeholder_destination)
+                    else -> leg.toName
+                }
                 Text(
-                    text = "${leg.fromName} → ${leg.toName}",
+                    text = "$fromDisplay → $toDisplay",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -155,6 +155,90 @@ class RegionDaoExpandedTest {
         }
     }
 
+    @Test
+    fun `enrichStopGroupsWithRouteTypes preserves all modes on large hubs and night-bus saturated platforms`() = runTest {
+        val dir = Files.createTempDirectory("spoj-hub-modes-test").toFile()
+        try {
+            val dbFile = File(dir, RegionSchema.regionDbFileName("cz_brno_jmk"))
+            DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
+                conn.createStatement().use { st ->
+                    st.execute(RegionSchema.PRAGMA_PAGE_SIZE)
+                    RegionSchema.TABLE_DDL.forEach { st.execute(it) }
+
+                    fun insertStop(
+                        id: String,
+                        name: String,
+                        lat: Double,
+                        lon: Double,
+                        locType: Int = 0,
+                        parent: String? = null,
+                        platform: String? = null,
+                    ) {
+                        val ascii = TextNormalizer.toAsciiLowercase(name)
+                        val pSql = parent?.let { "'$it'" } ?: "NULL"
+                        val plSql = platform?.let { "'$it'" } ?: "NULL"
+                        st.execute(
+                            "INSERT INTO stops (stop_id, stop_name, stop_name_ascii, stop_lat, stop_lon, location_type, parent_station, platform_code) " +
+                                "VALUES ('$id', '$name', '$ascii', $lat, $lon, $locType, $pSql, $plSql)"
+                        )
+                        st.execute("INSERT INTO stops_fts (stop_id, stop_name, stop_name_ascii) VALUES ('$id', '$name', '$ascii')")
+                    }
+
+                    // Parent station (location_type = 1) with 10 child platforms (> old .take(6) cap)
+                    insertStop("STATION_HLN", "Hlavní nádraží", 49.19035, 16.61234, locType = 1)
+                    for (i in 1..10) {
+                        insertStop(
+                            id = "HLN_P%02d".format(i),
+                            name = "Hlavní nádraží",
+                            lat = 49.19035 + i * 0.00005,
+                            lon = 16.61234 + i * 0.00005,
+                            parent = "STATION_HLN",
+                            platform = i.toString(),
+                        )
+                    }
+
+                    st.execute("INSERT INTO routes VALUES ('R_NIGHT', '99', 'N99', 'Night bus', 3, '000000', 'FFFFFF')")
+                    st.execute("INSERT INTO routes VALUES ('R_TRAM', '99', '1', 'Tram 1', 0, 'E30613', 'FFFFFF')")
+                    st.execute("INSERT INTO routes VALUES ('R_TROLLEY', '99', '33', 'Trolley 33', 800, '009640', 'FFFFFF')")
+                    st.execute("INSERT INTO routes VALUES ('R_RAIL', '99', 'S2', 'Rail S2', 2, '005CA9', 'FFFFFF')")
+                    st.execute("INSERT INTO calendar VALUES ('DAILY', 1, 1, 1, 1, 1, 1, 1, 20261201, 20270501)")
+
+                    // Saturate platform 01 with 45 early-morning night bus trips (> old LIMIT 35)
+                    for (n in 1..45) {
+                        val depSec = 300 + n * 240
+                        st.execute("INSERT INTO trips VALUES ('T_N_$n', 'R_NIGHT', 'DAILY', 'Night', 0, NULL, NULL, 1, 0)")
+                        st.execute("INSERT INTO stop_times VALUES ('T_N_$n', 1, 'HLN_P01', $depSec, $depSec, 0, 0, NULL)")
+                    }
+                    // Daytime tram on the same night-bus-saturated platform 01
+                    st.execute("INSERT INTO trips VALUES ('T_TRAM_1', 'R_TRAM', 'DAILY', 'Bystrc', 0, NULL, NULL, 1, 0)")
+                    st.execute("INSERT INTO stop_times VALUES ('T_TRAM_1', 1, 'HLN_P01', 28800, 28800, 0, 0, NULL)")
+
+                    // Trolleybus on platform 08 and rail on platform 10 (both beyond old take(6) slice)
+                    st.execute("INSERT INTO trips VALUES ('T_TROLLEY_1', 'R_TROLLEY', 'DAILY', 'Slatina', 0, NULL, NULL, 1, 0)")
+                    st.execute("INSERT INTO stop_times VALUES ('T_TROLLEY_1', 1, 'HLN_P08', 29400, 29400, 0, 0, NULL)")
+
+                    st.execute("INSERT INTO trips VALUES ('T_RAIL_1', 'R_RAIL', 'DAILY', 'Blansko', 0, NULL, NULL, 1, 0)")
+                    st.execute("INSERT INTO stop_times VALUES ('T_RAIL_1', 1, 'HLN_P10', 30000, 30000, 0, 0, NULL)")
+
+                    RegionSchema.INDEX_DDL.forEach { st.execute(it) }
+                    st.execute(RegionSchema.PRAGMA_USER_VERSION)
+                }
+            }
+
+            RegionDatabaseManager(dir, JdbcReadOnlyOpener()).use { mgr ->
+                val groups = mgr.withRegionDao("cz_brno_jmk") { it.searchStopsGrouped("hl. n.") }!!
+                assertEquals(1, groups.size)
+                assertEquals(10, groups[0].platforms.size)
+                assertEquals(
+                    listOf(RouteType.RAIL, RouteType.TRAM, RouteType.TROLLEYBUS, RouteType.BUS),
+                    groups[0].routeTypes,
+                )
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     private fun createExpandedDb(dbFile: File) {
         DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
             conn.createStatement().use { st ->

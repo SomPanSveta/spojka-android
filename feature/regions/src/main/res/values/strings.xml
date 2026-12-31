@@ -5,6 +5,13 @@
     <string name="onboarding_detected_gps_badge">Váš región (GPS)</string>
     <string name="onboarding_installed_badge">Nainštalované</string>
     <string name="onboarding_skip">Preskočiť zatiaľ</string>
+    <string name="region_stage_downloading">Sťahujem dáta…</string>
+    <string name="region_stage_decompressing">Rozbaľujem databázu…</string>
+    <string name="region_stage_importing">Importujem cestovné poriadky…</string>
+    <string name="region_stage_validating">Overujem dáta…</string>
+    <string name="region_stage_complete">Dokončené</string>
+    <string name="region_stage_failed">Chyba sťahovania</string>
+    <string name="region_stage_processing">Spracovávam…</string>
     <string name="settings_section_app_update">Aktualizácia aplikácie</string>
     <string name="settings_app_version_current">Nainštalovaná verzia: v%1$s</string>
     <string name="settings_app_update_check">Skontrolovať aktualizáciu</string>

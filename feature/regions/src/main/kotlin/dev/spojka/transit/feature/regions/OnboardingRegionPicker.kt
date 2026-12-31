@@ -287,7 +287,7 @@ private fun OnboardingRegionCard(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Text(
-                        text = "${progress?.stage.orEmpty()} ($pct%)",
+                        text = "${stringResource(RegionFormatters.stageLabelResId(progress?.stage))} ($pct%)",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                     )

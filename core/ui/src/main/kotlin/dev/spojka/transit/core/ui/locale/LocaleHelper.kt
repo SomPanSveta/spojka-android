@@ -49,6 +49,12 @@ object LocaleHelper {
         return base.createConfigurationContext(config)
     }
 
-    fun effectiveLanguageTag(language: AppLanguage): String =
-        language.languageTag ?: Locale.getDefault().language
+    /**
+     * Resolves the effective UI language tag (`"cs"` or `"sk"`) matching Android's resource
+     * resolution (`values-cs/` for Czech, default `values/` = Slovak for all other system locales).
+     */
+    fun effectiveLanguageTag(language: AppLanguage): String {
+        val tag = language.languageTag ?: Locale.getDefault().language
+        return if (tag.equals("cs", ignoreCase = true)) "cs" else "sk"
+    }
 }

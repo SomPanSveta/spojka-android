@@ -148,7 +148,8 @@
     <!-- Smart Leave-Now Banner -->
     <string name="leave_now_in_with_walk">Vyraz za %1$d min (pěšky %2$d min)</string>
     <string name="leave_now_in_no_walk">Vyraz za %1$d min</string>
-    <string name="leave_now_in_delayed_suffix"> • zpoždění +%1$d min</string>
+    <string name="leave_now_in_delayed_suffix">• zpoždění +%1$d min</string>
+    <string name="walk_placeholder_destination">Cíl</string>
     <string name="leave_now_immediately">Vyraz ihned!</string>
     <string name="leave_now_immediately_with_walk">Vyraz ihned! (pěšky %1$d min)</string>
     <string name="leave_now_missed">Spoj již odjel</string>

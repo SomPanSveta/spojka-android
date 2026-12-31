@@ -330,34 +330,53 @@ class RegionDao(
     }
 
     /**
-     * Resolves distinct [RouteType]s serving each [StopGroup] using bounded index probes on
-     * `idx_stop_times_stop_dep(stop_id, departure_sec)` so even major hubs with 15k daily rows
-     * complete in < 1 ms.
+     * Resolves all distinct [RouteType]s serving each [StopGroup] via a single batched index query
+     * over all child platform stop IDs (`idx_stop_times_stop_dep`). Avoids truncating multi-platform
+     * hubs (e.g. 21-platform main stations) and avoids night-bus saturation of early-day LIMIT probes.
      */
     private fun enrichStopGroupsWithRouteTypes(groups: List<StopGroup>): List<StopGroup> {
         if (groups.isEmpty()) return groups
-        val probeSql = """
-            SELECT DISTINCT r.route_type
-            FROM (
-                SELECT trip_id
-                FROM stop_times
-                WHERE stop_id = ?
-                LIMIT 35
-            ) st
-            JOIN trips t ON t.trip_id = st.trip_id
-            JOIN routes r ON r.route_id = t.route_id
-        """.trimIndent()
 
-        return groups.map { group ->
-            val types = linkedSetOf<RouteType>()
-            for (stopId in group.allStopIds.take(6)) {
-                runCatching {
-                    db.rawQuery(probeSql, arrayOf(stopId)).use { cursor ->
-                        while (cursor.moveToNext()) {
-                            types.add(RouteType.fromGtfsCode(cursor.getInt(0)))
-                        }
+        val groupStopIds = groups.map { group ->
+            val concreteIds = buildList(group.platforms.size + 1) {
+                for (platform in group.platforms) {
+                    add(platform.stopId)
+                }
+                if (group.primaryStop.locationType == 0) {
+                    add(group.primaryStop.stopId)
+                }
+            }.distinct()
+            concreteIds.ifEmpty { group.allStopIds }
+        }
+
+        val allUniqueStopIds = groupStopIds.asSequence().flatten().distinct().toList()
+        if (allUniqueStopIds.isEmpty()) return groups
+
+        val typesByStopId = HashMap<String, MutableSet<RouteType>>(allUniqueStopIds.size)
+        for (chunk in allUniqueStopIds.chunked(400)) {
+            val ph = chunk.joinToString(",") { "?" }
+            val batchSql = """
+                SELECT DISTINCT st.stop_id, r.route_type
+                FROM stop_times st
+                JOIN trips t ON t.trip_id = st.trip_id
+                JOIN routes r ON r.route_id = t.route_id
+                WHERE st.stop_id IN ($ph)
+            """.trimIndent()
+            runCatching {
+                db.rawQuery(batchSql, chunk.toTypedArray()).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val stopId = cursor.getString(0) ?: continue
+                        val routeType = RouteType.fromGtfsCode(cursor.getInt(1))
+                        typesByStopId.getOrPut(stopId) { linkedSetOf() }.add(routeType)
                     }
                 }
+            }
+        }
+
+        return groups.mapIndexed { index, group ->
+            val types = linkedSetOf<RouteType>()
+            for (stopId in groupStopIds[index]) {
+                typesByStopId[stopId]?.let { types.addAll(it) }
             }
             val ordered = types.sortedBy { modeSortRank(it) }
             group.copy(routeTypes = ordered)

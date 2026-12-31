@@ -36,6 +36,7 @@ interface DeparturesRepository {
     suspend fun searchStopGroups(regionId: String, query: String, limit: Int = 20): List<StopGroup>
     suspend fun loadStopGroup(regionId: String, stopId: String): StopGroup?
     suspend fun loadDefaultStopGroup(regionId: String): StopGroup?
+    suspend fun loadNearestStopGroup(regionId: String, lat: Double, lon: Double): StopGroup? = null
 
     suspend fun loadDepartures(
         regionId: String,
@@ -147,12 +148,28 @@ class DefaultDeparturesRepository(
             loadStopGroup(regionId, fav.stopId)?.let { return it }
         }
         return regionDatabaseManager.withRegionDao(regionId) { dao ->
-            // Pick a prominent hub or first available stop
-            val hubs = dao.searchStopsGrouped("nadrazi", limit = 1)
-                .ifEmpty { dao.searchStopsGrouped("stanica", limit = 1) }
-                .ifEmpty { dao.searchStopsGrouped("a", limit = 1) }
-            hubs.firstOrNull()
+            // Prefer the main station hub (highest platform count) so we never land on a
+            // shorter-named unused bypass stop like "Dolní nádraží" before "Hlavní nádraží".
+            val candidates = dao.searchStopsGrouped("hlavni nadrazi", limit = 5)
+                .ifEmpty { dao.searchStopsGrouped("hlavna stanica", limit = 5) }
+                .ifEmpty { dao.searchStopsGrouped("nadrazi", limit = 8) }
+                .ifEmpty { dao.searchStopsGrouped("stanica", limit = 8) }
+                .ifEmpty { dao.searchStopsGrouped("a", limit = 8) }
+            candidates.maxByOrNull { group ->
+                (group.routeTypes.size * 100) + group.platforms.size
+            }
         }
+    }
+
+    override suspend fun loadNearestStopGroup(regionId: String, lat: Double, lon: Double): StopGroup? {
+        val nearby = regionDatabaseManager.withRegionDao(regionId) { dao ->
+            dao.getNearbyStops(lat = lat, lon = lon, radiusMeters = 2_000.0, limit = 8)
+        }.orEmpty()
+        for (item in nearby) {
+            val group = loadStopGroup(regionId, item.stop.stopId)
+            if (group != null) return group
+        }
+        return null
     }
 
     override suspend fun loadDepartures(

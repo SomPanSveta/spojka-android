@@ -434,7 +434,7 @@ class LocalRaptorRoutingEngine(
                 }
                 val radius = prefs.maxWalkDistanceMeters.coerceAtLeast(100).toDouble()
                 val label = place.label?.takeIf { it.isNotBlank() }
-                    ?: if (isOrigin) "Start" else "Cieľ"
+                    ?: if (isOrigin) "Štart" else "Cieľ"
                 val nearby = graph.findNearbyStops(place.lat, place.lon, radius)
                 val limit = minOf(nearby.size, MAX_COORDINATE_ACCESS_STOPS)
                 for (i in 0 until limit) {

@@ -298,6 +298,18 @@ class GtfsRtRealtimeProvider(
         /** Max GPS distance (km) when `vp.stopId` is a real stop ID that is NOT in `meta.stops`. */
         const val MAX_UNMATCHED_STOP_DISTANCE_KM: Double = 1.0
 
+        /** Max GPS distance (km) from the active stop-to-stop segment before treating `vp.stopId` as stale. */
+        const val MAX_DELAY_SEGMENT_DISTANCE_KM: Double = 2.5
+
+        /** Max GPS distance (km) from the closest stop when estimating delay without a valid `vp.stopId`. */
+        const val MAX_DELAY_FALLBACK_STOP_DISTANCE_KM: Double = 1.0
+
+        /** Grace period (seconds) past final-terminus arrival before assuming a completed layover trip. */
+        const val FINAL_TERMINUS_LAYOVER_GRACE_SEC: Int = 300
+
+        /** Radius (km) around the final terminus treated as parked on layover once past grace period. */
+        const val FINAL_TERMINUS_LAYOVER_RADIUS_KM: Double = 0.5
+
         /**
          * Verifies that a live GPS fix (`vp`) geometrically and logically matches the static GTFS
          * trip (`meta`) resolved by `trip_id`. Prevents displaying completely wrong lines (e.g. a
@@ -367,15 +379,24 @@ class GtfsRtRealtimeProvider(
             val zoned = Instant.ofEpochSecond(tsSec).atZone(timezone)
             var nowSec = zoned.hour * 3600 + zoned.minute * 60 + zoned.second
 
-            // Adjust for post-midnight trips (>= 24:00:00 in GTFS)
+            // Adjust for post-midnight trips (>= 24:00:00 in GTFS, including trips starting before
+            // midnight and continuing past 00:00).
             val firstDep = stops.first().departureSec
-            if (firstDep >= 86_400 && nowSec < 6 * 3600) {
+            val lastArr = stops.last().arrivalSec
+            if ((firstDep >= 86_400 || lastArr >= 86_400) && nowSec < 6 * 3600) {
                 nowSec += 86_400
             }
 
-            val rawStopId = vp.stopId?.trim()
-            val normalizedTarget = rawStopId?.let(::normalizeStopId)
-            val matchedIndex = if (!rawStopId.isNullOrEmpty()) {
+            val rawStopId = vp.stopId?.trim().orEmpty()
+            val hasMeaningfulStopId = rawStopId.isNotEmpty() && !rawStopId.equals("U00000Z00", ignoreCase = true)
+
+            // Finished/depot trips reporting sentinel U00000Z00 or blank stop_id well past trip end.
+            if (!hasMeaningfulStopId && nowSec > lastArr + FINAL_TERMINUS_LAYOVER_GRACE_SEC) {
+                return null
+            }
+
+            val matchedIndex = if (hasMeaningfulStopId) {
+                val normalizedTarget = normalizeStopId(rawStopId)
                 stops.indexOfFirst { s ->
                     s.stopId == rawStopId || normalizeStopId(s.stopId) == normalizedTarget
                 }.takeIf { it >= 0 }
@@ -383,26 +404,62 @@ class GtfsRtRealtimeProvider(
                 null
             }
 
-            val idx = matchedIndex ?: findClosestStopIndex(vp.lat, vp.lon, stops) ?: return null
+            var usedMatchedStopId = false
+            val idx: Int = if (matchedIndex != null) {
+                val curCandidate = stops[matchedIndex]
+                val prevCandidate = if (matchedIndex > 0) stops[matchedIndex - 1] else curCandidate
+                val segDistKm = distanceToSegmentKm(vp.lat, vp.lon, prevCandidate, curCandidate)
+                if (segDistKm == null || segDistKm <= MAX_DELAY_SEGMENT_DISTANCE_KM) {
+                    usedMatchedStopId = true
+                    matchedIndex
+                } else {
+                    // `vp.stopId` is stale (GPS is far from the reported segment) — fall back to
+                    // the closest stop only if the vehicle is genuinely right on the route.
+                    val closest = findClosestStopWithDistanceKm(vp.lat, vp.lon, stops) ?: return null
+                    if (closest.second > MAX_DELAY_FALLBACK_STOP_DISTANCE_KM) return null
+                    closest.first
+                }
+            } else {
+                val closest = findClosestStopWithDistanceKm(vp.lat, vp.lon, stops) ?: return null
+                if (closest.second > MAX_DELAY_FALLBACK_STOP_DISTANCE_KM) return null
+                closest.first
+            }
+
+            // Vehicle waiting at starting terminus before scheduled departure (many agencies,
+            // including KORDIS, already advance `vp.stopId` to `stops[1]` while parked at `stops[0]`).
+            if (idx <= 1 && nowSec <= firstDep) {
+                return 0
+            }
+
             val cur = stops[idx]
+            val effectiveAtStop = vp.isAtStop && usedMatchedStopId
+            val frac: Double = if (idx > 0 && !effectiveAtStop) {
+                val prev = stops[idx - 1]
+                val dx = cur.lat - prev.lat
+                val dy = cur.lon - prev.lon
+                val denom = dx * dx + dy * dy
+                if (denom > 1e-12) {
+                    (((vp.lat - prev.lat) * dx + (vp.lon - prev.lon) * dy) / denom).coerceIn(0.0, 1.0)
+                } else {
+                    0.5
+                }
+            } else {
+                0.0
+            }
+
+            // Completed trip parked on layover at/past its final terminus still broadcasting old trip_id.
+            if (idx == stops.lastIndex && nowSec > cur.arrivalSec + FINAL_TERMINUS_LAYOVER_GRACE_SEC) {
+                val distToLastKm = distanceToStopKm(vp.lat, vp.lon, cur)
+                if (effectiveAtStop || distToLastKm == null || distToLastKm <= FINAL_TERMINUS_LAYOVER_RADIUS_KM || frac >= 0.95) {
+                    return null
+                }
+            }
 
             val expectedSec: Double = when {
-                idx == 0 -> {
-                    // Vehicle is still at starting terminus before departure -> on time (0s)
-                    if (nowSec <= cur.departureSec) return 0
-                    cur.departureSec.toDouble()
-                }
-                vp.isAtStop -> cur.arrivalSec.toDouble()
+                idx == 0 -> cur.departureSec.toDouble()
+                effectiveAtStop -> cur.arrivalSec.toDouble()
                 else -> {
                     val prev = stops[idx - 1]
-                    val dx = cur.lat - prev.lat
-                    val dy = cur.lon - prev.lon
-                    val denom = dx * dx + dy * dy
-                    val frac = if (denom > 1e-12) {
-                        (((vp.lat - prev.lat) * dx + (vp.lon - prev.lon) * dy) / denom).coerceIn(0.0, 1.0)
-                    } else {
-                        0.5
-                    }
                     prev.departureSec + frac * (cur.arrivalSec - prev.departureSec)
                 }
             }
@@ -413,21 +470,59 @@ class GtfsRtRealtimeProvider(
             return delaySec
         }
 
-        private fun findClosestStopIndex(lat: Double, lon: Double, stops: List<GtfsRtTripStop>): Int? {
+        private fun distanceToStopKm(lat: Double, lon: Double, stop: GtfsRtTripStop): Double? {
+            if (!SchedulePositionInterpolator.isValidCoordinate(stop.lat, stop.lon)) return null
+            val cosLat = kotlin.math.cos(Math.toRadians(lat))
+            val dLatKm = (stop.lat - lat) * 111.32
+            val dLonKm = (stop.lon - lon) * 111.32 * cosLat
+            return kotlin.math.hypot(dLatKm, dLonKm)
+        }
+
+        private fun distanceToSegmentKm(
+            lat: Double,
+            lon: Double,
+            a: GtfsRtTripStop,
+            b: GtfsRtTripStop,
+        ): Double? {
+            val validA = SchedulePositionInterpolator.isValidCoordinate(a.lat, a.lon)
+            val validB = SchedulePositionInterpolator.isValidCoordinate(b.lat, b.lon)
+            if (!validA && !validB) return null
+            if (!validA) return distanceToStopKm(lat, lon, b)
+            if (!validB) return distanceToStopKm(lat, lon, a)
+
+            val cosLat = kotlin.math.cos(Math.toRadians(lat))
+            val ax = (a.lon - lon) * 111.32 * cosLat
+            val ay = (a.lat - lat) * 111.32
+            val bx = (b.lon - lon) * 111.32 * cosLat
+            val by = (b.lat - lat) * 111.32
+            val dx = bx - ax
+            val dy = by - ay
+            val denom = dx * dx + dy * dy
+            if (denom < 1e-12) return kotlin.math.hypot(ax, ay)
+            val t = (-(ax * dx + ay * dy) / denom).coerceIn(0.0, 1.0)
+            return kotlin.math.hypot(ax + t * dx, ay + t * dy)
+        }
+
+        private fun findClosestStopWithDistanceKm(
+            lat: Double,
+            lon: Double,
+            stops: List<GtfsRtTripStop>,
+        ): Pair<Int, Double>? {
+            val cosLat = kotlin.math.cos(Math.toRadians(lat))
             var bestIdx = -1
-            var bestDistSq = Double.MAX_VALUE
+            var bestKm = Double.MAX_VALUE
             for (i in stops.indices) {
                 val s = stops[i]
                 if (!SchedulePositionInterpolator.isValidCoordinate(s.lat, s.lon)) continue
-                val dLat = s.lat - lat
-                val dLon = s.lon - lon
-                val dSq = dLat * dLat + dLon * dLon
-                if (dSq < bestDistSq) {
-                    bestDistSq = dSq
+                val dLatKm = (s.lat - lat) * 111.32
+                val dLonKm = (s.lon - lon) * 111.32 * cosLat
+                val km = kotlin.math.hypot(dLatKm, dLonKm)
+                if (km < bestKm) {
+                    bestKm = km
                     bestIdx = i
                 }
             }
-            return bestIdx.takeIf { it >= 0 }
+            return if (bestIdx >= 0) bestIdx to bestKm else null
         }
     }
 }

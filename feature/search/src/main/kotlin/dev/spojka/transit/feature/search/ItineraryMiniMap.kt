@@ -385,7 +385,14 @@ private fun MapLibreMiniMapHost(
 
     val mapView = remember(context) {
         MapLibre.getInstance(context.applicationContext)
-        MapView(context).apply {
+        object : MapView(context) {
+            // Inline preview inside a vertical LazyColumn: pass all touch events through so
+            // scrolling over the mini-map scrolls the Detail screen instead of panning off-route.
+            override fun dispatchTouchEvent(ev: android.view.MotionEvent?): Boolean = false
+            override fun onTouchEvent(event: android.view.MotionEvent?): Boolean = false
+        }.apply {
+            isClickable = false
+            isFocusable = false
             onCreate(null)
         }
     }
@@ -445,8 +452,10 @@ private fun MapLibreMiniMapHost(
                 map.uiSettings.apply {
                     isRotateGesturesEnabled = false
                     isTiltGesturesEnabled = false
-                    isZoomGesturesEnabled = true
-                    isScrollGesturesEnabled = true
+                    isZoomGesturesEnabled = false
+                    isScrollGesturesEnabled = false
+                    isDoubleTapGesturesEnabled = false
+                    isQuickZoomGesturesEnabled = false
                     isCompassEnabled = false
                     isAttributionEnabled = false
                     isLogoEnabled = false

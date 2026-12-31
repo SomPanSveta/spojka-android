@@ -14,8 +14,12 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
 
 class BrnoRealtimeAndAlertsTest {
 
@@ -145,5 +149,94 @@ class BrnoRealtimeAndAlertsTest {
             ),
         )
         assertTrue(GtfsRtRealtimeProvider.isTripMetaConsistentWithVehicle(slatinaVehicle, correctTrolley33Meta))
+    }
+
+    @Test
+    fun `estimateDelayFromGps guards pre-departure terminus, final-stop layover, stale stopId, and U00000Z00`() {
+        val tz = ZoneId.of("Europe/Prague")
+        fun epochAt(hour: Int, minute: Int, second: Int = 0): Long =
+            LocalDate.of(2026, 12, 31).atTime(LocalTime.of(hour, minute, second)).atZone(tz).toEpochSecond()
+
+        // 4-stop route ~4 km long: 09:00 -> 09:05 -> 09:10 -> 09:15
+        val stops = listOf(
+            GtfsRtTripStop(1, "U1000Z1", 32_400, 32_400, 49.1800, 16.6000), // 09:00
+            GtfsRtTripStop(2, "U1001Z1", 32_700, 32_700, 49.1850, 16.6000), // 09:05 (~556m N)
+            GtfsRtTripStop(3, "U1002Z1", 33_000, 33_000, 49.2100, 16.6000), // 09:10 (~3.3km N)
+            GtfsRtTripStop(4, "U1003Z1", 33_300, 33_300, 49.2400, 16.6000), // 09:15 (~6.7km N)
+        )
+
+        // 1. Pre-departure vehicle parked at stops[0] 8 min before departure reporting next stop stops[1] -> 0s (NOT -480s)
+        val preDepartureVp = GtfsRtVehiclePosition(
+            entityId = "v1",
+            tripId = "T1",
+            lat = 49.1800,
+            lon = 16.6000,
+            stopId = "U01001Z01",
+            isAtStop = false,
+            timestampEpochSec = epochAt(8, 52),
+        )
+        assertEquals(0, GtfsRtRealtimeProvider.estimateDelayFromGps(preDepartureVp, stops, tz))
+
+        // 2. Completed trip parked on layover 50m from final terminus 15 min past arrival -> null (NOT +900s)
+        val finalLayoverVp = GtfsRtVehiclePosition(
+            entityId = "v2",
+            tripId = "T1",
+            lat = 49.2404,
+            lon = 16.6000,
+            stopId = "U01003Z01",
+            isAtStop = false,
+            timestampEpochSec = epochAt(9, 30),
+        )
+        assertNull(GtfsRtRealtimeProvider.estimateDelayFromGps(finalLayoverVp, stops, tz))
+
+        // 3. Genuinely late vehicle still 1.6 km before final terminus (halfway between stop 3 & 4) -> preserves positive delay!
+        val genuinelyLateApproachingFinal = GtfsRtVehiclePosition(
+            entityId = "v3",
+            tripId = "T1",
+            lat = 49.2250,
+            lon = 16.6000,
+            stopId = "U01003Z01",
+            isAtStop = false,
+            timestampEpochSec = epochAt(9, 25), // scheduled halfway is 09:12:30 -> +750s (+12.5m)
+        )
+        val lateDelay = GtfsRtRealtimeProvider.estimateDelayFromGps(genuinelyLateApproachingFinal, stops, tz)
+        assertTrue("Expected genuine +12.5m delay when still en route to final stop, got $lateDelay", lateDelay != null && lateDelay in 700..800)
+
+        // 4a. Stale vp.stopId pointing to stop 2 while GPS is 9 km away from entire route -> null
+        val staleOffRouteVp = GtfsRtVehiclePosition(
+            entityId = "v4",
+            tripId = "T1",
+            lat = 49.2650,
+            lon = 16.7000,
+            stopId = "U01001Z01",
+            isAtStop = false,
+            timestampEpochSec = epochAt(10, 15),
+        )
+        assertNull(GtfsRtRealtimeProvider.estimateDelayFromGps(staleOffRouteVp, stops, tz))
+
+        // 4b. Stale vp.stopId pointing to stop 2 while GPS is actually right at stop 3 (3.3 km away from segment 1-2) -> falls back to stop 3!
+        val staleButOnRouteVp = GtfsRtVehiclePosition(
+            entityId = "v5",
+            tripId = "T1",
+            lat = 49.2100,
+            lon = 16.6000,
+            stopId = "U01001Z01",
+            isAtStop = false,
+            timestampEpochSec = epochAt(9, 11), // at stop 3 (scheduled 09:10) -> +60s, NOT +360s!
+        )
+        val fallbackDelay = GtfsRtRealtimeProvider.estimateDelayFromGps(staleButOnRouteVp, stops, tz)
+        assertEquals(60, fallbackDelay)
+
+        // 5. Sentinel U00000Z00 past trip end + 5 min grace -> null
+        val sentinelFinishedVp = GtfsRtVehiclePosition(
+            entityId = "v6",
+            tripId = "T1",
+            lat = 49.2100,
+            lon = 16.6000,
+            stopId = "U00000Z00",
+            isAtStop = true,
+            timestampEpochSec = epochAt(9, 25),
+        )
+        assertNull(GtfsRtRealtimeProvider.estimateDelayFromGps(sentinelFinishedVp, stops, tz))
     }
 }

@@ -1,5 +1,6 @@
 package dev.spojka.transit.feature.map
 
+import dev.spojka.transit.core.database.region.StopGroup
 import dev.spojka.transit.core.database.region.TripTimelineStop
 import dev.spojka.transit.core.model.AlertSeverity
 import dev.spojka.transit.core.model.BikeshareStation
@@ -68,6 +69,7 @@ class MapViewModelTest {
         var scheduleMismatch: Boolean = false
         var remoteUpdateSizeBytes: Long? = null
         var updateRegionCalledCount: Int = 0
+        var stopSearchMatches: List<StopGroup> = emptyList()
 
         override fun observeActiveRegionId(): Flow<String?> = activeRegionFlow
         override fun observeInstalledRegionIds(): Flow<Set<String>> = installedRegionsFlow
@@ -129,6 +131,12 @@ class MapViewModelTest {
 
         override suspend fun getElevatorOutages(regionId: String): Result<List<ElevatorOutage>> =
             Result.success(elevatorOutagesByRegion[regionId].orEmpty())
+
+        override suspend fun searchStopsGrouped(
+            regionId: String,
+            query: String,
+            limit: Int,
+        ): List<StopGroup> = stopSearchMatches
 
         override fun hasLiveScheduleMismatch(regionId: String): Boolean = scheduleMismatch
 
@@ -794,5 +802,45 @@ class MapViewModelTest {
         advanceUntilIdle()
         assertEquals(1, repo.updateRegionCalledCount)
         assertFalse(vm.uiState.value.hasScheduleUpdateBanner)
+    }
+
+    @Test
+    fun `map quick search loads stop matches, selects stop focusing camera, and banner dismissal persists across polls`() = runTest {
+        val repo = FakeMapDataRepository()
+        val ceskaStop = Stop("U1664Z1", "Česká", "ceska", 49.1976, 16.6056, platformCode = "1")
+        val ceskaGroup = StopGroup(ceskaStop, listOf(ceskaStop))
+        repo.stopsInBounds = listOf(ceskaStop)
+        repo.stopSearchMatches = listOf(ceskaGroup)
+        repo.scheduleMismatch = true
+        repo.remoteUpdateSizeBytes = 15L * 1_048_576L
+        repo.vehicles = listOf(
+            VehiclePosition("v1", RegionRegistry.REGION_BRNO_JMK, "1", routeType = RouteType.TRAM, headsign = "Bystrc", lat = 49.19, lon = 16.61, source = VehiclePositionSource.LIVE_GPS, timestampEpochMs = 1L),
+        )
+
+        val vm = createViewModel(repo)
+        vm.refreshVehiclesOnce()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.hasScheduleUpdateBanner)
+
+        // Dismissing the update banner keeps it hidden even after subsequent vehicle polls
+        vm.onDismissScheduleUpdateBanner()
+        assertFalse(vm.uiState.value.hasScheduleUpdateBanner)
+        vm.refreshVehiclesOnce()
+        advanceUntilIdle()
+        assertFalse("Dismissed schedule update banner must not reappear on subsequent polls", vm.uiState.value.hasScheduleUpdateBanner)
+
+        // Quick search debounces and returns stop matches; selecting a stop closes search and focuses camera
+        vm.onOpenMapSearch()
+        vm.onMapSearchQueryChanged("Čes")
+        advanceUntilIdle()
+        assertEquals(listOf("U1664Z1"), vm.uiState.value.mapSearchStopMatches.map { it.primaryStop.stopId })
+
+        vm.onMapSearchSelectStop(ceskaGroup)
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.isMapSearchOpen)
+        assertEquals("", vm.uiState.value.mapSearchQuery)
+        assertTrue(vm.uiState.value.mapSearchStopMatches.isEmpty())
+        assertEquals("U1664Z1", vm.uiState.value.selectedStop?.stop?.stopId)
+        assertEquals(49.1976, vm.uiState.value.cameraTarget!!.lat, 1e-4)
     }
 }

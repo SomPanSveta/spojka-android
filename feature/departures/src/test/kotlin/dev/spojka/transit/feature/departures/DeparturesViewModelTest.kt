@@ -15,6 +15,7 @@ import dev.spojka.transit.core.model.ServiceAlert
 import dev.spojka.transit.core.model.Stop
 import dev.spojka.transit.core.model.VehiclePosition
 import dev.spojka.transit.core.model.VehiclePositionSource
+import dev.spojka.transit.core.ui.theme.TransportVisualCategory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -29,6 +30,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -76,6 +78,13 @@ class DeparturesViewModelTest {
         )
 
         var elevatorOutages: List<ElevatorOutage> = emptyList()
+        var stopGroupById: MutableMap<String, StopGroup?> = mutableMapOf()
+        var nearestStopGroup: StopGroup? = null
+        var searchResults: List<StopGroup> = listOf(group)
+        var searchCallCount: Int = 0
+        var throwOnLoadDepartures: Boolean = false
+        var routesOverride: List<Route>? = null
+        var stopsByDirection: MutableMap<Int, List<Stop>> = mutableMapOf()
 
         override fun observeActiveRegionId(): Flow<String?> = activeRegionFlow
         override fun observeFavoriteStops(regionId: String): Flow<List<FavoriteStop>> = favoritesFlow
@@ -91,11 +100,16 @@ class DeparturesViewModelTest {
             }
         }
 
-        override suspend fun searchStopGroups(regionId: String, query: String, limit: Int): List<StopGroup> =
-            listOf(group)
+        override suspend fun searchStopGroups(regionId: String, query: String, limit: Int): List<StopGroup> {
+            searchCallCount++
+            return searchResults
+        }
 
-        override suspend fun loadStopGroup(regionId: String, stopId: String): StopGroup = group
+        override suspend fun loadStopGroup(regionId: String, stopId: String): StopGroup? =
+            if (stopId in stopGroupById) stopGroupById[stopId] else group
         override suspend fun loadDefaultStopGroup(regionId: String): StopGroup = group
+        override suspend fun loadNearestStopGroup(regionId: String, lat: Double, lon: Double): StopGroup? =
+            nearestStopGroup
 
         override suspend fun loadDepartures(
             regionId: String,
@@ -104,7 +118,10 @@ class DeparturesViewModelTest {
             nowSec: Int,
             windowSec: Int,
             limit: Int,
-        ): List<Departure> = scheduledDepartures
+        ): List<Departure> {
+            if (throwOnLoadDepartures) throw IllegalStateException("DB read error")
+            return scheduledDepartures
+        }
 
         override suspend fun loadRealtimeVehicles(
             regionId: String,
@@ -129,7 +146,7 @@ class DeparturesViewModelTest {
             TripTimelineStop(3, "S3", "Bystrc", "1", 36_600, 36_600, 49.22, 16.52, 1),
         )
 
-        override suspend fun loadAllRoutes(regionId: String): List<Route> = listOf(
+        override suspend fun loadAllRoutes(regionId: String): List<Route> = routesOverride ?: listOf(
             Route("R1", "99", "1", "Řečkovice - Bystrc", RouteType.TRAM),
             Route("R67", "99", "67", "Avion - Jundrov", RouteType.BUS),
         )
@@ -139,7 +156,8 @@ class DeparturesViewModelTest {
             RouteDirectionInfo(1, "Řečkovice", 48),
         )
 
-        override suspend fun loadRouteStops(regionId: String, routeId: String, directionId: Int): List<Stop> = listOf(stopP1)
+        override suspend fun loadRouteStops(regionId: String, routeId: String, directionId: Int): List<Stop> =
+            stopsByDirection[directionId] ?: listOf(stopP1)
 
         override suspend fun loadStopTimetable(
             regionId: String,
@@ -387,5 +405,165 @@ class DeparturesViewModelTest {
         timelineVm.loadTrip("cz_brno_jmk", t1Row.departure)
         advanceUntilIdle()
         assertEquals(OccupancyStatus.MANY_SEATS_AVAILABLE, timelineVm.uiState.value.occupancyStatus)
+    }
+
+    @Test
+    fun `DeparturesViewModel handles openStop, stop search threshold, toggle filters, and timeline modal`() = runTest {
+        val repo = FakeDeparturesRepository()
+        val ceskaStop = Stop("CESKA_P", "Česká", "ceska", 49.197, 16.605, locationType = 1)
+        val ceskaGroup = StopGroup(ceskaStop, listOf(ceskaStop))
+        repo.stopGroupById["CESKA_P"] = ceskaGroup
+        repo.stopGroupById["MISSING_STOP"] = null
+        repo.searchResults = listOf(ceskaGroup)
+
+        val vm = DeparturesViewModel(repo, fixedClock, pragueZone)
+        advanceUntilIdle()
+
+        // Short query (< 2 chars) must not query repo
+        vm.updateStopSearchQuery("C")
+        advanceUntilIdle()
+        assertEquals(0, repo.searchCallCount)
+        assertTrue(vm.uiState.value.searchResults.isEmpty())
+
+        // Valid query (>= 2 chars) populates searchResults
+        vm.updateStopSearchQuery("Čes")
+        advanceUntilIdle()
+        assertEquals(1, repo.searchCallCount)
+        assertEquals(listOf("CESKA_P"), vm.uiState.value.searchResults.map { it.primaryStop.stopId })
+
+        // Selecting a filter and selecting it again toggles it OFF
+        vm.selectHeadsignFilter("Bystrc")
+        assertEquals(1, vm.uiState.value.filteredDepartures.size)
+        vm.selectHeadsignFilter("Bystrc")
+        assertEquals(2, vm.uiState.value.filteredDepartures.size)
+
+        vm.selectPlatformFilter("2")
+        assertEquals(listOf("T2"), vm.uiState.value.filteredDepartures.map { it.departure.tripId })
+
+        // Selecting a new stop group clears searchQuery, searchResults, and active filters
+        vm.selectStopGroup(ceskaGroup)
+        advanceUntilIdle()
+        assertEquals("", vm.uiState.value.searchQuery)
+        assertTrue(vm.uiState.value.searchResults.isEmpty())
+        assertEquals(DepartureFilterState(), vm.uiState.value.filter)
+        assertEquals("Česká", vm.uiState.value.selectedStopGroup?.primaryStop?.stopName)
+
+        // Deep-link openStop with missing stopId stops loading gracefully
+        vm.openStop("cz_brno_jmk", "MISSING_STOP")
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.isLoadingInitial)
+
+        // Tab switch and timeline modal open/dismiss
+        vm.selectTab(DeparturesModeTab.LINES)
+        assertEquals(DeparturesModeTab.LINES, vm.uiState.value.selectedTab)
+        val row = vm.uiState.value.filteredDepartures.first()
+        vm.openTripTimeline(row)
+        assertEquals(row, vm.uiState.value.selectedDepartureForTimeline)
+        vm.dismissTripTimeline()
+        assertNull(vm.uiState.value.selectedDepartureForTimeline)
+    }
+
+    @Test
+    fun `DeparturesViewModel recovers from repository exception and clears state on null region`() = runTest {
+        val repo = FakeDeparturesRepository()
+        repo.throwOnLoadDepartures = true
+
+        val vm = DeparturesViewModel(repo, fixedClock, pragueZone)
+        advanceUntilIdle()
+
+        assertFalse("isLoadingInitial must clear on DB exception", vm.uiState.value.isLoadingInitial)
+        assertFalse(vm.uiState.value.isRefreshing)
+        assertFalse(vm.uiState.value.isRefreshingRealtime)
+
+        // Recover once repository works again
+        repo.throwOnLoadDepartures = false
+        vm.refreshNow()
+        advanceUntilIdle()
+        assertEquals(2, vm.uiState.value.filteredDepartures.size)
+
+        // Active region becoming null clears stop & departures
+        repo.activeRegionFlow.value = null
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.activeRegionId)
+        assertNull(vm.uiState.value.selectedStopGroup)
+        assertTrue(vm.uiState.value.allDepartures.isEmpty())
+        assertTrue(vm.uiState.value.filteredDepartures.isEmpty())
+        assertTrue(vm.uiState.value.elevatorOutages.isEmpty())
+    }
+
+    @Test
+    fun `LineTimetableViewModel filters categories, switches direction, and navigates back cleanly`() = runTest {
+        val repo = FakeDeparturesRepository()
+        repo.stopsByDirection[0] = listOf(repo.stopP1)
+        repo.stopsByDirection[1] = listOf(repo.stopP2)
+
+        val vm = LineTimetableViewModel(repo, fixedClock, pragueZone)
+        advanceUntilIdle()
+
+        assertEquals(2, vm.uiState.value.filteredRoutes.size)
+        vm.selectCategory(TransportVisualCategory.CITY_BUS)
+        assertEquals(listOf("67"), vm.uiState.value.filteredRoutes.map { it.shortName })
+
+        // Tapping same category toggles it off
+        vm.selectCategory(TransportVisualCategory.CITY_BUS)
+        assertNull(vm.uiState.value.selectedCategory)
+        assertEquals(2, vm.uiState.value.filteredRoutes.size)
+
+        // Select route -> switch direction -> select stop -> back from timetable -> back from route
+        vm.selectRoute(vm.uiState.value.allRoutes.first())
+        advanceUntilIdle()
+        assertEquals(listOf("HL_1"), vm.uiState.value.routeStops.map { it.stopId })
+
+        vm.selectDirection(1)
+        advanceUntilIdle()
+        assertEquals(1, vm.uiState.value.selectedDirectionId)
+        assertEquals(listOf("HL_2"), vm.uiState.value.routeStops.map { it.stopId })
+
+        vm.selectStopForTimetable(repo.stopP2)
+        advanceUntilIdle()
+        assertNotNull(vm.uiState.value.selectedStop)
+        assertEquals(1, vm.uiState.value.timetableRows.size)
+
+        vm.navigateBackFromTimetable()
+        assertNull(vm.uiState.value.selectedStop)
+        assertTrue(vm.uiState.value.timetableRows.isEmpty())
+        assertNotNull(vm.uiState.value.selectedRoute)
+
+        vm.navigateBackFromRoute()
+        assertNull(vm.uiState.value.selectedRoute)
+        assertTrue(vm.uiState.value.directions.isEmpty())
+        assertTrue(vm.uiState.value.routeStops.isEmpty())
+
+        // Null region resets state
+        repo.activeRegionFlow.value = null
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.activeRegionId)
+        assertTrue(vm.uiState.value.allRoutes.isEmpty())
+    }
+
+    @Test
+    fun `onUserLocationAvailable selects nearest GPS stop when no favorites or explicit stop exist`() = runTest {
+        val repo = FakeDeparturesRepository()
+        val langrova = Stop("LANG_1", "Langrova", "langrova", 49.1802, 16.6835)
+        val langrovaGroup = StopGroup(langrova, listOf(langrova))
+        repo.nearestStopGroup = langrovaGroup
+
+        val vm = DeparturesViewModel(repo, fixedClock, pragueZone)
+        advanceUntilIdle()
+        assertEquals("HL_STATION", vm.uiState.value.selectedStopGroup?.primaryStop?.stopId)
+
+        // GPS fix arrives -> switches auto-default stop to nearest stop Langrova
+        vm.onUserLocationAvailable(49.1802, 16.6835)
+        advanceUntilIdle()
+        assertEquals("LANG_1", vm.uiState.value.selectedStopGroup?.primaryStop?.stopId)
+
+        // Once user explicitly picks another stop, subsequent GPS updates must NOT override it
+        vm.selectStopGroup(repo.group)
+        advanceUntilIdle()
+        assertEquals("HL_STATION", vm.uiState.value.selectedStopGroup?.primaryStop?.stopId)
+
+        vm.onUserLocationAvailable(49.1805, 16.6840)
+        advanceUntilIdle()
+        assertEquals("HL_STATION", vm.uiState.value.selectedStopGroup?.primaryStop?.stopId)
     }
 }

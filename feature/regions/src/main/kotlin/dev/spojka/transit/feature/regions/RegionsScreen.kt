@@ -474,7 +474,7 @@ private fun RegionCard(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Text(
-                        text = "${card.progress?.stage.orEmpty()} ($pct%)",
+                        text = "${stringResource(RegionFormatters.stageLabelResId(card.progress?.stage))} ($pct%)",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                     )

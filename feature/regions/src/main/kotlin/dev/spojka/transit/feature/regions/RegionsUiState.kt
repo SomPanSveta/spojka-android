@@ -109,4 +109,18 @@ object RegionFormatters {
             Instant.ofEpochMilli(epochMs).atZone(zoneId).format(timestampDisplay)
         }.getOrDefault("—")
     }
+
+    /**
+     * Maps internal [RegionUpdateProgress.stage] codes to localized user-facing string resources.
+     */
+    fun stageLabelResId(stage: String?): Int = when (stage?.trim()?.lowercase(Locale.ROOT)) {
+        "downloading_prebuilt", "downloading_gtfs_zip" -> R.string.region_stage_downloading
+        "decompressing" -> R.string.region_stage_decompressing
+        "importing_gtfs", "schema", "stops", "routes", "trips", "stop_times", "calendar", "shapes", "indexing", "vacuum" ->
+            R.string.region_stage_importing
+        "validating" -> R.string.region_stage_validating
+        "complete", "done" -> R.string.region_stage_complete
+        "failed" -> R.string.region_stage_failed
+        else -> R.string.region_stage_processing
+    }
 }

@@ -78,6 +78,7 @@ class RegionsViewModelTest {
         val installedCalls = mutableListOf<Pair<String, Boolean>>()
         val deletedCalls = mutableListOf<String>()
         var fetchManifestCalls = 0
+        var installOutcomeOverride: ((String, Boolean) -> RegionUpdateOutcome)? = null
 
         override fun observeInstalledRegions(): Flow<List<InstalledRegionInfo>> = installedFlow
         override fun observeSettings(): Flow<AppSettings> = settingsFlow
@@ -89,6 +90,7 @@ class RegionsViewModelTest {
 
         override suspend fun installOrUpdate(regionId: String, force: Boolean): RegionUpdateOutcome {
             installedCalls.add(regionId to force)
+            installOutcomeOverride?.let { return it(regionId, force) }
             val info = InstalledRegionInfo(
                 regionId = regionId,
                 version = "20261230",
@@ -313,7 +315,10 @@ class RegionsViewModelTest {
                 )
             }
         }
-        val checker = AppUpdateChecker(SpojHttpClientFactory.create(engine = MockEngine(mockConfig)))
+        val checker = AppUpdateChecker(
+            httpClient = SpojHttpClientFactory.create(engine = MockEngine(mockConfig)),
+            cacheTtlMs = 0L,
+        )
         val vm = RegionsViewModel(
             regionRegistry = RegionRegistry(),
             repository = FakeRegionsRepository(),
@@ -399,5 +404,229 @@ class RegionsViewModelTest {
         } finally {
             tempDir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun `hasRemoteUpdate compares sha256 case-insensitively and progress status prioritizes downloading and importing`() = runTest {
+        val repo = FakeRegionsRepository()
+        val brnoInfo = InstalledRegionInfo(
+            regionId = RegionRegistry.REGION_BRNO_JMK,
+            version = "20261220",
+            dbPath = "/tmp/region_cz_brno_jmk.db",
+            schemaVersion = 1,
+            validFrom = 20261201,
+            validTo = 20270501,
+            installedAtEpochMs = 1_000L,
+            sourceEtag = null,
+            sourceLastModified = null,
+            sourceContentLength = 20_000_000L,
+            dbSha256 = "old_sha_brno",
+            sizeBytes = 70_000_000L,
+            isActive = true,
+        )
+        repo.installedFlow.value = listOf(brnoInfo)
+
+        val vm = RegionsViewModel(
+            regionRegistry = RegionRegistry(),
+            repository = repo,
+            connectivityChecker = object : RegionConnectivityChecker {
+                override fun isMeteredConnection(): Boolean = false
+            },
+            todayProvider = { LocalDate.of(2026, 12, 30) },
+            autoFetchManifestOnInit = true,
+        )
+        val job = launch { vm.uiState.collect() }
+        advanceUntilIdle()
+
+        // Different sha256 -> hasRemoteUpdate = true
+        var brnoCard = vm.uiState.value.enabledRegions.first { it.definition.id == RegionRegistry.REGION_BRNO_JMK }
+        assertTrue(brnoCard.hasRemoteUpdate)
+        assertEquals(RegionDataStatus.READY, brnoCard.status)
+
+        // Matching sha256 in different case -> hasRemoteUpdate = false
+        repo.installedFlow.value = listOf(brnoInfo.copy(dbSha256 = "NEW_SHA_BRNO"))
+        advanceUntilIdle()
+        brnoCard = vm.uiState.value.enabledRegions.first { it.definition.id == RegionRegistry.REGION_BRNO_JMK }
+        assertFalse("SHA-256 comparison must be case-insensitive", brnoCard.hasRemoteUpdate)
+
+        // Active DOWNLOADING / IMPORTING progress overrides READY status
+        repo.progressFlow.value = mapOf(
+            RegionRegistry.REGION_BRNO_JMK to RegionUpdateProgress(
+                regionId = RegionRegistry.REGION_BRNO_JMK,
+                status = RegionDataStatus.DOWNLOADING,
+                stage = "Downloading",
+                progressPercent = 40,
+            )
+        )
+        advanceUntilIdle()
+        assertEquals(
+            RegionDataStatus.DOWNLOADING,
+            vm.uiState.value.enabledRegions.first { it.definition.id == RegionRegistry.REGION_BRNO_JMK }.status,
+        )
+
+        repo.progressFlow.value = mapOf(
+            RegionRegistry.REGION_BRNO_JMK to RegionUpdateProgress(
+                regionId = RegionRegistry.REGION_BRNO_JMK,
+                status = RegionDataStatus.IMPORTING,
+                stage = "Importing",
+                progressPercent = 80,
+            )
+        )
+        advanceUntilIdle()
+        assertEquals(
+            RegionDataStatus.IMPORTING,
+            vm.uiState.value.enabledRegions.first { it.definition.id == RegionRegistry.REGION_BRNO_JMK }.status,
+        )
+
+        // Failed update (ERROR) must NOT overwrite READY status for an already installed region
+        repo.progressFlow.value = mapOf(
+            RegionRegistry.REGION_BRNO_JMK to RegionUpdateProgress(
+                regionId = RegionRegistry.REGION_BRNO_JMK,
+                status = RegionDataStatus.ERROR,
+                stage = "Error",
+                progressPercent = 0,
+                errorMessage = "Network timeout",
+            ),
+            RegionRegistry.REGION_TRENCIN_TSK to RegionUpdateProgress(
+                regionId = RegionRegistry.REGION_TRENCIN_TSK,
+                status = RegionDataStatus.ERROR,
+                stage = "Error",
+                progressPercent = 0,
+                errorMessage = "Network timeout",
+            ),
+        )
+        advanceUntilIdle()
+        assertEquals(
+            RegionDataStatus.READY,
+            vm.uiState.value.enabledRegions.first { it.definition.id == RegionRegistry.REGION_BRNO_JMK }.status,
+        )
+        assertEquals(
+            RegionDataStatus.ERROR,
+            vm.uiState.value.enabledRegions.first { it.definition.id == RegionRegistry.REGION_TRENCIN_TSK }.status,
+        )
+        job.cancel()
+    }
+
+    @Test
+    fun `unmetered download skips cellular dialog, surfaces failure, and dismiss actions leave repo untouched`() = runTest {
+        val repo = FakeRegionsRepository()
+        var isMetered = true
+        val vm = RegionsViewModel(
+            regionRegistry = RegionRegistry(),
+            repository = repo,
+            connectivityChecker = object : RegionConnectivityChecker {
+                override fun isMeteredConnection(): Boolean = isMetered
+            },
+            autoFetchManifestOnInit = false,
+        )
+        val job = launch { vm.uiState.collect() }
+        advanceUntilIdle()
+
+        // Dismiss cellular dialog -> no install call
+        vm.requestDownloadOrUpdate(RegionRegistry.REGION_BRNO_JMK)
+        advanceUntilIdle()
+        assertNotNull(vm.uiState.value.pendingCellularDownload)
+        vm.dismissCellularDownload()
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.pendingCellularDownload)
+        assertTrue(repo.installedCalls.isEmpty())
+
+        // Dismiss delete dialog -> no delete call
+        vm.requestDeleteRegion(RegionRegistry.REGION_BRNO_JMK)
+        advanceUntilIdle()
+        assertNotNull(vm.uiState.value.pendingDeleteRegion)
+        vm.dismissDeleteRegion()
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.pendingDeleteRegion)
+        assertTrue(repo.deletedCalls.isEmpty())
+
+        // Unmetered Wi-Fi download invokes repo immediately and surfaces Failed outcome message
+        isMetered = false
+        repo.installOutcomeOverride = { id, _ -> RegionUpdateOutcome.Failed(id, "Disk full") }
+        vm.requestDownloadOrUpdate(RegionRegistry.REGION_BRNO_JMK, force = false)
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.pendingCellularDownload)
+        assertEquals(listOf(RegionRegistry.REGION_BRNO_JMK to false), repo.installedCalls)
+        assertEquals("Disk full", vm.uiState.value.lastCheckMessage)
+
+        // Switching tabs & active region
+        vm.selectTab(RegionsTab.SETTINGS)
+        vm.setActiveRegion(RegionRegistry.REGION_TRENCIN_TSK)
+        advanceUntilIdle()
+        assertEquals(RegionsTab.SETTINGS, vm.uiState.value.selectedTab)
+        assertEquals(RegionRegistry.REGION_TRENCIN_TSK, vm.uiState.value.settings.activeRegionId)
+        assertTrue(vm.uiState.value.enabledRegions.first { it.definition.id == RegionRegistry.REGION_TRENCIN_TSK }.isActive)
+
+        job.cancel()
+    }
+
+    @Test
+    fun `settings clamp out-of-range values and checkForAppUpdate handles UpToDate and Error`() = runTest {
+        val repo = FakeRegionsRepository()
+        var returnError = false
+        val mockConfig = MockEngineConfig().apply {
+            dispatcher = testDispatcher
+            addHandler {
+                if (returnError) {
+                    respond(content = "Rate limited", status = HttpStatusCode.Forbidden)
+                } else {
+                    respond(
+                        content = """{"tag_name": "v0.14.0", "html_url": "https://example.com", "assets": []}""",
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                    )
+                }
+            }
+        }
+        val checker = AppUpdateChecker(
+            httpClient = SpojHttpClientFactory.create(engine = MockEngine(mockConfig)),
+            cacheTtlMs = 0L,
+        )
+        val vm = RegionsViewModel(
+            regionRegistry = RegionRegistry(),
+            repository = repo,
+            connectivityChecker = object : RegionConnectivityChecker {
+                override fun isMeteredConnection(): Boolean = false
+            },
+            appUpdateChecker = checker,
+            currentVersionName = "0.14.0",
+            autoFetchManifestOnInit = false,
+        )
+        val job = launch { vm.uiState.collect() }
+        advanceUntilIdle()
+
+        // Clamping bounds
+        vm.updateMaxTransfers(-5)
+        vm.updateMinTransferTimeSec(10)
+        vm.updateWalkingSpeedMps(0.1)
+        vm.updateSearchBarAtBottom(true)
+        vm.updateAutoUpdateEnabled(false)
+        advanceUntilIdle()
+        assertEquals(0, vm.uiState.value.settings.maxTransfers)
+        assertEquals(60, vm.uiState.value.settings.minTransferTimeSec)
+        assertEquals(0.8, vm.uiState.value.settings.walkingSpeedMps, 1e-6)
+        assertTrue(vm.uiState.value.settings.searchBarAtBottom)
+        assertFalse(vm.uiState.value.settings.autoUpdateEnabled)
+
+        vm.updateMaxTransfers(99)
+        vm.updateMinTransferTimeSec(9_999)
+        vm.updateWalkingSpeedMps(9.9)
+        advanceUntilIdle()
+        assertEquals(5, vm.uiState.value.settings.maxTransfers)
+        assertEquals(600, vm.uiState.value.settings.minTransferTimeSec)
+        assertEquals(2.0, vm.uiState.value.settings.walkingSpeedMps, 1e-6)
+
+        // UpToDate when remote release == currentVersionName
+        vm.checkForAppUpdate()
+        advanceUntilIdle()
+        assertEquals(AppUpdateUiState.UpToDate("0.14.0"), vm.uiState.value.appUpdateState)
+
+        // HTTP failure -> Error state
+        returnError = true
+        vm.checkForAppUpdate()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.appUpdateState is AppUpdateUiState.Error)
+
+        job.cancel()
     }
 }

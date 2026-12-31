@@ -5,6 +5,31 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.1] - 2026-12-31
+
+### Fixed
+- **Complete Hub Transport Mode Badges (`RegionDao.enrichStopGroupsWithRouteTypes`):**
+  - Replaced the per-stop `take(6)` + `LIMIT 35` probe with a single batched SQL query across all concrete child platform IDs (`location_type = 0`), fixing missing transport mode icons (e.g. `TRAM` & `TROLLEYBUS` dropped on `Hlavní nádraží` and 16 other Brno hubs due to platform truncation and early-morning night-bus saturation).
+- **Accurate Live GTFS-RT Delay Estimation (`GtfsRtRealtimeProvider.estimateDelayFromGps`):**
+  - Fixed bogus `-6m` to `-10m` pre-departure delays on vehicles parked at their starting terminus (`stops[0]`) reporting `vp.stopId = stops[1]`.
+  - Filtered out completed trips parked on layover at/past their final terminus (`+11m` to `+55m` false delays) while preserving genuine late delays for vehicles still approaching their final stop.
+  - Added segment proximity validation (`<= 2.5 km`) to reject stale `vp.stopId` values (falling back to the closest on-route stop within `1.0 km`), guarded finished sentinel `U00000Z00` trips past scheduled end, and fixed midnight wrap for overnight trips spanning `24:00`.
+- **Consistent Slovak/Czech Localization on Non-CZ/SK System Locales (`LocaleHelper`):**
+  - Clamped non-`"cs"` system locales (such as `en-US`) to `"sk"` in `effectiveLanguageTag` to match Android's `values/` = Slovak resource fallback, eliminating English region and schema titles inside Slovak UI.
+- **Localized Region Download Stage Labels (`OnboardingRegionPicker`, `RegionsScreen`, `RegionsUiState`):**
+  - Mapped internal updater progress stages (`downloading_prebuilt`, `decompressing`, `importing_gtfs`, `validating`, `complete`, `failed`, etc.) to localized SK/CS labels instead of showing raw internal keys.
+- **Connection Detail Polish & Smooth Mini-Map Scrolling (`ConnectionDetailScreen`, `LocalRaptorRoutingEngine`, `ItineraryMiniMap`):**
+  - Fixed missing space before `•` in delayed *Leave-Now* banners (`Vyraz o X min (pešo Y min) • meškanie +Z min`).
+  - Localized synthetic coordinate origin/destination placeholders in walk legs (`Moja poloha` / `Moje poloha` and `Cieľ` / `Cíl` instead of raw English `Start`).
+  - Disabled scroll/zoom gestures and touch interception on the inline `ItineraryMiniMap` preview so vertical swipes over the mini-map smoothly scroll the Connection Detail screen.
+- **Unclipped *Viac* Tab Labels (`SpojAppShell`):**
+  - Introduced a compact `MoreHubTab` layout so all four sub-tabs (`Prehľad`, `Schémy`, `Regióny`, `Nastavenia`) fit cleanly without ellipsis on standard phone widths.
+- **GPS-Aware Default Stop on *Odchody* (`DeparturesRepository`, `DeparturesViewModel`, `SpojAppShell`):**
+  - Automatically selects the nearest GPS stop in the active region when opening *Odchody* without favorites or an explicit stop selection, and prefers major multi-platform hubs (e.g. `Hlavní nádraží`) over shorter-named unused stops (`Dolní nádraží`) when GPS is unavailable.
+
+### Testing
+- Expanded unit & regression test suites across `core:ui`, `core:database`, `data:realtime`, `feature:search`, `feature:departures`, `feature:map`, and `feature:regions` (including CI-safe live-data audit suites gated on `SPOJ_LIVE_AUDIT_DIR`) and verified 100% SK/CS localization parity (444/444 string keys).
+
 ## [0.14.0] - 2026-12-31
 
 ### Added

@@ -44,6 +44,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -179,15 +180,17 @@ class SearchViewModelsTest {
             Route("R12", "99", "12", "Technologický park - Komárov", RouteType.TRAM),
         )
 
+        var nearbyStopsResult: List<NearbyStop> = listOf(
+            NearbyStop(Stop("S_CESKA", "Česká", "ceska", 49.1976, 16.6056), distanceMeters = 180.0),
+        )
+
         override suspend fun loadNearbyStops(
             regionId: String,
             lat: Double,
             lon: Double,
             radiusMeters: Double,
             limit: Int,
-        ): List<NearbyStop> = listOf(
-            NearbyStop(Stop("S_CESKA", "Česká", "ceska", 49.1976, 16.6056), distanceMeters = 180.0),
-        )
+        ): List<NearbyStop> = nearbyStopsResult
 
         override suspend fun loadDeparturesForStop(
             regionId: String,
@@ -1009,5 +1012,240 @@ class SearchViewModelsTest {
         assertEquals("Ponětovická, Brno", destCoord!!.label)
         assertEquals(49.1726612, destCoord.lat, 1e-6)
         assertEquals(16.6846889, destCoord.lon, 1e-6)
+    }
+
+    @Test
+    fun `HomeSearchViewModel computes Domov and Praca live shortcut previews with realtime overlay and skips when within 140m`() = runTest {
+        val repo = FakeSearchRepository()
+        // fixedClock = 2026-12-30 10:00:00 Europe/Prague (nowSec = 36_000)
+        // User at Hlavni nadrazi (49.190, 16.612)
+        val locProvider = object : UserLocationProvider {
+            override suspend fun getLastKnownLocation(): LocationSnapshot = LocationSnapshot(49.1900, 16.6120)
+        }
+        repo.shortcutsFlow.value = listOf(
+            PinnedShortcut(1L, ShortcutType.HOME, "Domov", "cz_brno_jmk", "S_HOME", "Bystrc", 49.2200, 16.5200),
+            PinnedShortcut(2L, ShortcutType.WORK, "Práca", "cz_brno_jmk", "coord_49.210_16.600", "Technologický park", 49.2100, 16.6000),
+        )
+        repo.liveVehicles = listOf(
+            VehiclePosition(
+                vehicleId = "V_HOME_1",
+                regionId = "cz_brno_jmk",
+                routeShortName = "1",
+                tripId = "T_HOME_LIVE",
+                lat = 49.191,
+                lon = 16.611,
+                delaySeconds = 120, // +2 min live delay
+                source = VehiclePositionSource.LIVE_GPS,
+                timestampEpochMs = 1_000L,
+            )
+        )
+        repo.routeHandler = { q ->
+            when (val dest = q.destination) {
+                is RoutePlace.StopPlace -> {
+                    // Includes an already-departed trip (35_900 < nowSec - 45) which must be skipped in favor of T_HOME_LIVE
+                    val departed = Itinerary(
+                        legs = listOf(
+                            ItineraryLeg.TransitLeg(
+                                tripId = "T_OLD",
+                                routeId = "R1",
+                                routeShortName = "1",
+                                routeType = RouteType.TRAM,
+                                headsign = "Bystrc",
+                                fromStopId = "S1",
+                                fromStopName = "Hlavní nádraží",
+                                toStopId = "S_HOME",
+                                toStopName = "Bystrc",
+                                startTimeSec = 35_900,
+                                endTimeSec = 37_100,
+                            )
+                        ),
+                        departureTimeSec = 35_900,
+                        arrivalTimeSec = 37_100,
+                        totalWalkMeters = 0,
+                        transferCount = 0,
+                        source = RoutingSource.LOCAL_RAPTOR,
+                    )
+                    val upcoming = Itinerary(
+                        legs = listOf(
+                            ItineraryLeg.TransitLeg(
+                                tripId = "T_HOME_LIVE",
+                                routeId = "R1",
+                                routeShortName = "1",
+                                routeType = RouteType.TRAM,
+                                routeColor = "#D32F2F",
+                                headsign = "Bystrc",
+                                fromStopId = "S1",
+                                fromStopName = "Hlavní nádraží",
+                                toStopId = "S_HOME",
+                                toStopName = "Bystrc",
+                                startTimeSec = 36_300, // 10:05 scheduled -> 10:07 live (+7 min from 10:00)
+                                endTimeSec = 37_500,   // 20 min ride
+                            )
+                        ),
+                        departureTimeSec = 36_300,
+                        arrivalTimeSec = 37_500,
+                        totalWalkMeters = 0,
+                        transferCount = 0,
+                        source = RoutingSource.LOCAL_RAPTOR,
+                    )
+                    RoutingResult.Success(listOf(departed, upcoming), RoutingSource.LOCAL_RAPTOR, 5L)
+                }
+                is RoutePlace.CoordinatePlace -> {
+                    val workItin = Itinerary(
+                        legs = listOf(
+                            ItineraryLeg.TransitLeg(
+                                tripId = "T_WORK_SCHED",
+                                routeId = "R12",
+                                routeShortName = "12",
+                                routeType = RouteType.TRAM,
+                                headsign = "Technologický park",
+                                fromStopId = "S1",
+                                fromStopName = "Hlavní nádraží",
+                                toStopId = "S_TP",
+                                toStopName = "Technologický park",
+                                startTimeSec = 36_600, // 10:10 scheduled (+10 min)
+                                endTimeSec = 37_500,   // 15 min ride
+                            )
+                        ),
+                        departureTimeSec = 36_600,
+                        arrivalTimeSec = 37_500,
+                        totalWalkMeters = 100,
+                        transferCount = 1,
+                        source = RoutingSource.LOCAL_RAPTOR,
+                    )
+                    RoutingResult.Success(listOf(workItin), RoutingSource.LOCAL_RAPTOR, 5L)
+                }
+                else -> RoutingResult.NoRouteFound("none", RoutingSource.LOCAL_RAPTOR)
+            }
+        }
+
+        val vm = HomeSearchViewModel(repo, locProvider, fixedClock, pragueZone)
+        advanceUntilIdle()
+
+        val homePreview = vm.uiState.value.homeShortcutPreview
+        assertNotNull("Expected live preview for Home shortcut", homePreview)
+        assertEquals("1", homePreview!!.firstRouteShortName)
+        assertEquals(RouteType.TRAM, homePreview.firstRouteType)
+        assertEquals("#D32F2F", homePreview.firstRouteColor)
+        assertEquals(7, homePreview.departInMinutes)
+        assertEquals(20, homePreview.totalDurationMinutes)
+        assertEquals(0, homePreview.transferCount)
+        assertTrue("Home preview must reflect live GPS overlay", homePreview.isRealtime)
+
+        val workPreview = vm.uiState.value.workShortcutPreview
+        assertNotNull("Expected scheduled preview for address-based Work shortcut", workPreview)
+        assertEquals("12", workPreview!!.firstRouteShortName)
+        assertEquals(10, workPreview.departInMinutes)
+        assertEquals(15, workPreview.totalDurationMinutes)
+        assertEquals(1, workPreview.transferCount)
+        assertFalse(workPreview.isRealtime)
+
+        // When Home shortcut is within 140m of user location, Home preview is suppressed while Work stays computed
+        repo.shortcutsFlow.value = listOf(
+            PinnedShortcut(1L, ShortcutType.HOME, "Domov", "cz_brno_jmk", "S_HOME_NEAR", "Hlavní nádraží", 49.1902, 16.6121),
+            PinnedShortcut(2L, ShortcutType.WORK, "Práca", "cz_brno_jmk", "coord_49.210_16.600", "Technologický park", 49.2100, 16.6000),
+        )
+        advanceUntilIdle()
+        assertNull("Preview must be suppressed when user is already within 140m of Home", vm.uiState.value.homeShortcutPreview)
+        assertNotNull("Work preview must remain active", vm.uiState.value.workShortcutPreview)
+    }
+
+    @Test
+    fun `HomeSearchViewModel ignores cross-region shortcuts and handles routing errors in previews safely`() = runTest {
+        val repo = FakeSearchRepository()
+        val locProvider = object : UserLocationProvider {
+            override suspend fun getLastKnownLocation(): LocationSnapshot = LocationSnapshot(49.1900, 16.6120)
+        }
+        // Home belongs to a different region; Work triggers a routing exception
+        repo.shortcutsFlow.value = listOf(
+            PinnedShortcut(1L, ShortcutType.HOME, "Domov", "sk_trencin_tsk", "S_TN", "Trenčín", 48.894, 18.044),
+            PinnedShortcut(2L, ShortcutType.WORK, "Práca", "cz_brno_jmk", "S_WORK", "Česká", 49.220, 16.520),
+        )
+        repo.routeHandler = { throw IllegalStateException("Simulated router error") }
+
+        val vm = HomeSearchViewModel(repo, locProvider, fixedClock, pragueZone)
+        advanceUntilIdle()
+
+        assertNull(vm.uiState.value.homeShortcutPreview)
+        assertNull(vm.uiState.value.workShortcutPreview)
+        // Cross-region Home shortcut must not even be queried
+        assertEquals(1, repo.lastPlannedQueries.size)
+        assertEquals("S_WORK", (repo.lastPlannedQueries.single().destination as RoutePlace.StopPlace).stopId)
+    }
+
+    @Test
+    fun `HomeSearchViewModel deduplicates sibling nearby stop platforms, respects clearOrigin, and clears state on null region`() = runTest {
+        val repo = FakeSearchRepository()
+        repo.nearbyStopsResult = listOf(
+            NearbyStop(Stop("U1664Z1", "Česká", "ceska", 49.1976, 16.6056, parentStation = "U1664"), distanceMeters = 120.0),
+            NearbyStop(Stop("U1664Z2", "Česká", "ceska", 49.1978, 16.6058, parentStation = "U1664"), distanceMeters = 160.0),
+            NearbyStop(Stop("U1122Z1", "Hlavní nádraží", "hlavni nadrazi", 49.1905, 16.6129, parentStation = "U1122"), distanceMeters = 350.0),
+        )
+        val locProvider = object : UserLocationProvider {
+            override suspend fun getLastKnownLocation(): LocationSnapshot = LocationSnapshot(49.1960, 16.6056)
+        }
+        val vm = HomeSearchViewModel(repo, locProvider, fixedClock, pragueZone)
+        advanceUntilIdle()
+
+        // Sibling platforms U1664Z1 & U1664Z2 collapse into one station card with closest distance & both sibling IDs
+        assertEquals(2, vm.uiState.value.nearbyStops.size)
+        val ceskaCard = vm.uiState.value.nearbyStops[0]
+        assertEquals("Česká", ceskaCard.stop.stopName)
+        assertEquals(120, ceskaCard.distanceMeters)
+        assertEquals(listOf("U1664Z1", "U1664Z2"), ceskaCard.siblingStopIds)
+
+        // GPS auto-filled origin initially; clearing origin prevents subsequent nearby refresh from overwriting it
+        assertTrue(vm.uiState.value.useMyLocationAsOrigin)
+        vm.clearOrigin()
+        assertNull(vm.uiState.value.origin)
+        assertFalse(vm.uiState.value.useMyLocationAsOrigin)
+
+        vm.refreshNearbyAndFavorites()
+        advanceUntilIdle()
+        assertNull("User-cleared origin must not be re-filled automatically by GPS refresh", vm.uiState.value.origin)
+
+        // Toggling My Location back on restores GPS origin, and selectDestinationAndSearch launches immediately
+        vm.toggleMyLocationAsOrigin()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.useMyLocationAsOrigin)
+        val launched = vm.selectDestinationAndSearch(RoutePlace.StopPlace("U1122Z1", "Hlavní nádraží", 49.1905, 16.6129))
+        assertNotNull(launched)
+
+        // Switching activeRegion to null clears all region-scoped lists and previews
+        repo.activeRegionFlow.value = null
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.activeRegion)
+        assertTrue(vm.uiState.value.nearbyStops.isEmpty())
+        assertTrue(vm.uiState.value.favoriteCards.isEmpty())
+        assertTrue(vm.uiState.value.pinnedRoutes.isEmpty())
+        assertTrue(vm.uiState.value.searchHistory.isEmpty())
+    }
+
+    @Test
+    fun `PlaceSearchViewModel handles offline geocoder, 1-char route search, and reset cleanly`() = runTest {
+        val repo = FakeSearchRepository()
+        repo.addressResult = GeocoderResult.OfflineOrError("Offline")
+        val vm = PlaceSearchViewModel(repo, debounceMs = 0L)
+
+        // 1-char query matches line "1" & "12" without querying stops or addresses
+        vm.onQueryChanged("cz_brno_jmk", "1")
+        advanceUntilIdle()
+        assertEquals(listOf("1", "12"), vm.uiState.value.matchingRoutes.map { it.shortName })
+        assertTrue(vm.uiState.value.stopGroups.isEmpty())
+        assertFalse(vm.uiState.value.isAddressesOffline)
+
+        // Offline geocoder still returns offline stopGroups and sets isAddressesOffline = true
+        vm.onQueryChanged("cz_brno_jmk", "hlavni")
+        advanceUntilIdle()
+        assertEquals(1, vm.uiState.value.stopGroups.size)
+        assertTrue(vm.uiState.value.addresses.isEmpty())
+        assertTrue(vm.uiState.value.isAddressesOffline)
+        assertFalse(vm.uiState.value.isSearching)
+
+        // Reset clears all fields
+        vm.reset()
+        assertEquals("", vm.uiState.value.query)
+        assertTrue(vm.uiState.value.stopGroups.isEmpty())
+        assertFalse(vm.uiState.value.isAddressesOffline)
     }
 }

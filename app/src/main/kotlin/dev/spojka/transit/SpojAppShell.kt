@@ -55,6 +55,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -164,6 +165,11 @@ fun SpojAppShell(
     val regionsState by regionsViewModel.uiState.collectAsStateWithLifecycle()
     val homeState by homeSearchViewModel.uiState.collectAsStateWithLifecycle()
     val languageTag = LocaleHelper.effectiveLanguageTag(AppLanguage.fromStored(settings.appLanguage))
+
+    LaunchedEffect(homeState.currentLocation) {
+        val loc = homeState.currentLocation ?: return@LaunchedEffect
+        departuresViewModel.onUserLocationAvailable(loc.lat, loc.lon)
+    }
 
     // Handle incoming Glance Widget & Commute Watch deep links:
     //  - spojka://departures/{regionId}/{stopId}
@@ -475,53 +481,29 @@ private fun MoreHubScreen(
 
     Column(modifier = modifier.fillMaxSize()) {
         PrimaryTabRow(selectedTabIndex = selectedSubTab.ordinal) {
-            Tab(
+            MoreHubTab(
                 selected = selectedSubTab == MoreSubTab.OVERVIEW,
+                icon = Icons.Rounded.WarningAmber,
+                label = stringResource(R.string.more_subtab_overview),
                 onClick = { onSelectSubTab(MoreSubTab.OVERVIEW) },
-                text = {
-                    Text(
-                        text = stringResource(R.string.more_subtab_overview),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                icon = { Icon(Icons.Rounded.WarningAmber, contentDescription = null) },
             )
-            Tab(
+            MoreHubTab(
                 selected = selectedSubTab == MoreSubTab.SCHEMAS,
+                icon = Icons.Rounded.AccountTree,
+                label = stringResource(R.string.more_subtab_schemas),
                 onClick = { onSelectSubTab(MoreSubTab.SCHEMAS) },
-                text = {
-                    Text(
-                        text = stringResource(R.string.more_subtab_schemas),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                icon = { Icon(Icons.Rounded.AccountTree, contentDescription = null) },
             )
-            Tab(
+            MoreHubTab(
                 selected = selectedSubTab == MoreSubTab.REGIONS,
+                icon = Icons.Rounded.Public,
+                label = stringResource(R.string.more_subtab_regions),
                 onClick = { onSelectSubTab(MoreSubTab.REGIONS) },
-                text = {
-                    Text(
-                        text = stringResource(R.string.more_subtab_regions),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                icon = { Icon(Icons.Rounded.Public, contentDescription = null) },
             )
-            Tab(
+            MoreHubTab(
                 selected = selectedSubTab == MoreSubTab.SETTINGS,
+                icon = Icons.Rounded.Settings,
+                label = stringResource(R.string.more_subtab_settings),
                 onClick = { onSelectSubTab(MoreSubTab.SETTINGS) },
-                text = {
-                    Text(
-                        text = stringResource(R.string.more_subtab_settings),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                icon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
             )
         }
 
@@ -666,6 +648,38 @@ private fun MoreHubScreen(
                 apkDownloadState = regionsState.apkDownloadState,
                 onDownloadApk = regionsViewModel::downloadAppUpdate,
                 onResetApkDownload = regionsViewModel::resetApkDownload,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MoreHubTab(
+    selected: Boolean,
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+) {
+    Tab(
+        selected = selected,
+        onClick = onClick,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(22.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

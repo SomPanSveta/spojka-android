@@ -5,6 +5,13 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.1] - 2026-12-31
+
+### Fixed
+- **Scrollable & Bounded Service Alerts in Map Bottom Sheets (`ServiceAlertBanner`, `MapBottomSheets`):**
+  - Added `maxExpandedHeight` + internal `verticalScroll` support to `ServiceAlertBanner` and applied bounded heights (`160 dp` collapsed / `260 dp` expanded) in `VehicleDetailBottomSheet` and `StopDetailBottomSheet`.
+  - Prevents long disruption notices (e.g. Brno holiday schedules) from clipping off-screen, crushing the `Zastávky na trase` / departures list below, or triggering accidental sheet dismissal when the user scrolls the alert text.
+
 ## [0.18.0] - 2026-12-31
 
 ### Added

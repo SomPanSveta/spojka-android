@@ -19,11 +19,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Accessible
 import androidx.compose.material.icons.automirrored.rounded.DirectionsBike
@@ -353,6 +356,7 @@ fun ServiceAlertBanner(
     alerts: List<ServiceAlert>,
     modifier: Modifier = Modifier,
     initiallyExpanded: Boolean = false,
+    maxExpandedHeight: Dp = Dp.Unspecified,
 ) {
     if (alerts.isEmpty()) return
     var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
@@ -417,10 +421,19 @@ fun ServiceAlertBanner(
             }
 
             AnimatedVisibility(visible = expanded) {
-                Column(
-                    modifier = Modifier
+                val contentModifier = if (maxExpandedHeight != Dp.Unspecified) {
+                    Modifier
                         .fillMaxWidth()
-                        .padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
+                        .heightIn(max = maxExpandedHeight)
+                        .verticalScroll(rememberScrollState())
+                        .padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
+                } else {
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
+                }
+                Column(
+                    modifier = contentModifier,
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     alerts.forEachIndexed { idx, alert ->

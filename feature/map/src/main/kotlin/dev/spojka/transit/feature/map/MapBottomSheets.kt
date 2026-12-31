@@ -191,7 +191,10 @@ fun StopDetailBottomSheet(
 
             // Contextual service alerts
             if (detail.alerts.isNotEmpty()) {
-                ServiceAlertBanner(alerts = detail.alerts)
+                ServiceAlertBanner(
+                    alerts = detail.alerts,
+                    maxExpandedHeight = if (isExpanded) 260.dp else 160.dp,
+                )
             }
 
             // Contextual metro/station elevator outages warning card
@@ -579,7 +582,10 @@ fun VehicleDetailBottomSheet(
             }
 
             if (detail.alerts.isNotEmpty()) {
-                ServiceAlertBanner(alerts = detail.alerts)
+                ServiceAlertBanner(
+                    alerts = detail.alerts,
+                    maxExpandedHeight = if (isExpanded) 260.dp else 160.dp,
+                )
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))

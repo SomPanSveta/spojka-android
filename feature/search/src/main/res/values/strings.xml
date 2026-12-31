@@ -35,6 +35,7 @@
     <string name="shortcut_work">Práca</string>
     <string name="shortcut_set_hint">Nastaviť zastávku</string>
     <string name="shortcut_edit_cd">Upraviť skratku</string>
+    <string name="shortcut_here">Si tu</string>
     <string name="home_pinned_routes_title">Pripnuté trasy</string>
     <string name="pinned_route_remove_cd">Odstrániť pripnutú trasu</string>
     <string name="home_favorites_title">Obľúbené zastávky</string>

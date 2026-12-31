@@ -5,16 +5,19 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
@@ -456,96 +459,155 @@ internal fun ShortcutCard(
     subtitle: String,
     icon: ImageVector,
     preview: ShortcutLivePreviewUiModel? = null,
+    isAtLocation: Boolean = false,
     onClick: () -> Unit,
     onEdit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Card(
         modifier = modifier
-            .defaultMinSize(minHeight = 58.dp)
+            .defaultMinSize(minHeight = 82.dp)
             .combinedClickable(
                 role = Role.Button,
                 onClick = onClick,
                 onLongClick = onEdit,
             ),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 12.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .fillMaxHeight()
+                .padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(text = title, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (preview != null) {
-                    val modeStyle = TransportModeStyles.resolve(
-                        routeType = preview.firstRouteType,
-                        routeShortName = preview.firstRouteShortName,
-                        routeColorHex = preview.firstRouteColor,
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // Top row: compact tonal icon + title + subtle edit icon
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
+                        modifier = Modifier.size(28.dp),
                     ) {
-                        if (preview.isRealtime) {
-                            PulsingLiveDot(
-                                color = MaterialTheme.colorScheme.primary,
-                                size = 6.dp,
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(16.dp),
                             )
                         }
-                        Surface(
-                            shape = RoundedCornerShape(5.dp),
-                            color = modeStyle.badgeColor,
-                            contentColor = modeStyle.onBadgeColor,
-                        ) {
-                            Text(
-                                text = preview.firstRouteShortName,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                            )
-                        }
-                        val depLabel = if (preview.departInMinutes < 1) {
-                            stringResource(R.string.shortcut_preview_now, preview.totalDurationMinutes)
-                        } else {
-                            stringResource(
-                                R.string.shortcut_preview_in_min,
-                                preview.departInMinutes,
-                                preview.totalDurationMinutes,
-                            )
-                        }
-                        Text(
-                            text = depLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                    }
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        onClick = onEdit,
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Edit,
+                            contentDescription = stringResource(R.string.shortcut_edit_cd),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
                         )
                     }
                 }
-            }
-            IconButton(onClick = onEdit, modifier = Modifier.size(44.dp)) {
-                Icon(
-                    Icons.Rounded.Edit,
-                    contentDescription = stringResource(R.string.shortcut_edit_cd),
-                    modifier = Modifier.size(18.dp),
+
+                // Full-width address / stop subtitle
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(end = 4.dp),
                 )
+            }
+
+            // Full-width bottom live status strip (keeps both cards visually balanced)
+            if (preview != null) {
+                val modeStyle = TransportModeStyles.resolve(
+                    routeType = preview.firstRouteType,
+                    routeShortName = preview.firstRouteShortName,
+                    routeColorHex = preview.firstRouteColor,
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (preview.isRealtime) {
+                        PulsingLiveDot(
+                            color = MaterialTheme.colorScheme.primary,
+                            size = 6.dp,
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = modeStyle.badgeColor,
+                        contentColor = modeStyle.onBadgeColor,
+                    ) {
+                        Text(
+                            text = preview.firstRouteShortName,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                        )
+                    }
+                    val depLabel = if (preview.departInMinutes < 1) {
+                        stringResource(R.string.shortcut_preview_now, preview.totalDurationMinutes)
+                    } else {
+                        stringResource(
+                            R.string.shortcut_preview_in_min,
+                            preview.departInMinutes,
+                            preview.totalDurationMinutes,
+                        )
+                    }
+                    Text(
+                        text = depLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            } else if (isAtLocation) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.LocationOn,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.shortcut_here),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }

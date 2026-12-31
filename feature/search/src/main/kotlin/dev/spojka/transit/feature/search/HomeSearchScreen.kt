@@ -9,10 +9,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -915,8 +917,21 @@ private fun HomeQuickStartContent(
 
         // 3. Pinned Shortcuts (Domov, Práca)
         item(key = "pinned_shortcuts") {
+            val loc = state.currentLocation
+            val isAtHome = remember(loc, state.homeShortcut) {
+                val h = state.homeShortcut
+                loc != null && h != null && h.lat > 1.0 &&
+                    dev.spojka.transit.data.realtime.GeoMath.haversineMeters(loc.lat, loc.lon, h.lat, h.lon) < 140.0
+            }
+            val isAtWork = remember(loc, state.workShortcut) {
+                val w = state.workShortcut
+                loc != null && w != null && w.lat > 1.0 &&
+                    dev.spojka.transit.data.realtime.GeoMath.haversineMeters(loc.lat, loc.lon, w.lat, w.lon) < 140.0
+            }
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 ShortcutCard(
@@ -924,18 +939,24 @@ private fun HomeQuickStartContent(
                     subtitle = state.homeShortcut?.stopName ?: stringResource(R.string.shortcut_set_hint),
                     icon = Icons.Rounded.Home,
                     preview = state.homeShortcutPreview,
+                    isAtLocation = isAtHome,
                     onClick = { onTriggerShortcut(ShortcutType.HOME) },
                     onEdit = { onEditShortcut(ShortcutType.HOME) },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
                 )
                 ShortcutCard(
                     title = stringResource(R.string.shortcut_work),
                     subtitle = state.workShortcut?.stopName ?: stringResource(R.string.shortcut_set_hint),
                     icon = Icons.Rounded.Work,
                     preview = state.workShortcutPreview,
+                    isAtLocation = isAtWork,
                     onClick = { onTriggerShortcut(ShortcutType.WORK) },
                     onEdit = { onEditShortcut(ShortcutType.WORK) },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
                 )
             }
         }

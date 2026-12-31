@@ -5,6 +5,13 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.7] - 2026-12-31
+
+### Improved
+- **Symmetrical Full-Width Home/Work Shortcut Cards (`HomeSearchScreen`, `HomeSearchComponents`):**
+  - Matched both *Domov* and *Práca* shortcut cards to identical height via `IntrinsicSize.Max` + `fillMaxHeight()`.
+  - Redesigned `ShortcutCard` into a cleaner vertical layout (tonal icon + title + compact edit button in the header row, full-width address subtitle, and full-width live departure preview or subtle *"Si tu"* / *"Jsi tady"* badge when already at the shortcut location), eliminating cramped truncation (`o 6 min...`).
+
 ## [0.14.6] - 2026-12-31
 
 ### Changed

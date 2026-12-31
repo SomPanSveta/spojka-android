@@ -40,7 +40,7 @@ class RoutePathGeometryTest {
     }
 
     @Test
-    fun `RouteGeometrySnapper snaps buses via OSRM, trains via BRouter rail, caches separately, and skips subway or ferry`() = runTest {
+    fun `RouteGeometrySnapper snaps buses via OSRM, trains and trams via BRouter rail, caches separately, and skips subway or ferry`() = runTest {
         var roadRequests = 0
         var railRequests = 0
         val mockEngine = MockEngine { request ->
@@ -123,7 +123,18 @@ class RoutePathGeometryTest {
         assertEquals(railFirst, snapper.snapToRoad(stops, RouteType.RAIL))
         assertEquals(1, railRequests)
 
-        // Same stop coordinates for a BUS do not collide with the RAIL cache entry
+        // Trams ALSO route via BRouter rail profile (follows railway=tram through pedestrian zones, not car roads)
+        val tramFirst = snapper.snapToRoad(stops, RouteType.TRAM)
+        assertNotNull(tramFirst)
+        assertEquals(3, tramFirst!!.size)
+        assertEquals(2, railRequests)
+        assertEquals(0, roadRequests)
+
+        // Tram cache hit (0 extra network calls)
+        assertEquals(tramFirst, snapper.snapToRoad(stops, RouteType.TRAM))
+        assertEquals(2, railRequests)
+
+        // Same stop coordinates for a BUS use OSRM driving and do not collide with RAIL/TRAM cache
         val busFirst = snapper.snapToRoad(stops, RouteType.BUS)
         assertNotNull(busFirst)
         assertEquals(3, busFirst!!.size)
@@ -133,6 +144,72 @@ class RoutePathGeometryTest {
         // Bus cache hit (0 extra network calls)
         assertEquals(busFirst, snapper.snapToRoad(stops, RouteType.BUS))
         assertEquals(1, roadRequests)
+    }
+
+    @Test
+    fun `RouteGeometrySnapper rejects bogus opposite-track or car-zone detours via binary split`() = runTest {
+        // 3 consecutive stops (~300m apart along Brno's pedestrian tram spine):
+        // A -> B snaps cleanly onto tram tracks (~320m), whereas B -> C simulates an opposite-track
+        // 3km detour loop. The snapper must split, keep A -> B snapped, and fall back to direct B -> C.
+        val stopA = GeoPoint(49.19714, 16.60662) // Ceska
+        val stopB = GeoPoint(49.19518, 16.60795) // Namesti Svobody
+        val stopC = GeoPoint(49.19242, 16.60903) // Zelny trh
+
+        val mockEngine = MockEngine { request ->
+            val lonlats = request.url.parameters["lonlats"].orEmpty()
+            val count = lonlats.split("|").size
+            val coordsJson = when {
+                // Full 3-stop chunk or B -> C pair returns a huge 3km ring-road detour
+                count == 3 || lonlats.startsWith("16.60795") -> """
+                    [
+                      [16.60795, 49.19518, 215.0],
+                      [16.62200, 49.19800, 215.0],
+                      [16.62400, 49.19000, 215.0],
+                      [16.60903, 49.19242, 215.0]
+                    ]
+                """.trimIndent()
+                // A -> B pair returns accurate tram track curve right through Namesti Svobody
+                else -> """
+                    [
+                      [16.60662, 49.19714, 218.0],
+                      [16.60730, 49.19615, 216.0],
+                      [16.60795, 49.19518, 215.0]
+                    ]
+                """.trimIndent()
+            }
+            respond(
+                content = """
+                    {
+                      "type": "FeatureCollection",
+                      "features": [
+                        {
+                          "type": "Feature",
+                          "geometry": {
+                            "type": "LineString",
+                            "coordinates": $coordsJson
+                          }
+                        }
+                      ]
+                    }
+                """.trimIndent(),
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, "application/vnd.geo+json"),
+            )
+        }
+
+        val snapper = RouteGeometrySnapper(
+            httpClient = HttpClient(mockEngine),
+            requestTimeoutMs = 0L,
+            railRequestTimeoutMs = 0L,
+        )
+
+        val snapped = snapper.snapToRoad(listOf(stopA, stopB, stopC), RouteType.TRAM)
+        assertNotNull(snapped)
+        // Expected: A -> midpoint(16.60730, 49.19615) -> B -> C (detour at 16.622/16.624 rejected!)
+        assertEquals(4, snapped!!.size)
+        assertEquals(49.19615, snapped[1].lat, 1e-5)
+        assertEquals(stopC.lat, snapped.last().lat, 1e-5)
+        assertTrue(snapped.none { it.lon > 16.615 })
     }
 
     @Test
@@ -147,6 +224,7 @@ class RoutePathGeometryTest {
         )
         val stops = listOf(GeoPoint(49.17216, 16.68437), GeoPoint(49.17950, 16.66350))
         assertNull(snapper.snapToRoad(stops, RouteType.BUS))
+        assertNull(snapper.snapToRoad(stops, RouteType.TRAM))
         assertNull(snapper.snapToRoad(stops, RouteType.RAIL))
         assertTrue(RoutePathSplitter.splitAtPoint(emptyList(), 49.17, 16.68).upcoming.isEmpty())
     }

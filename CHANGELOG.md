@@ -5,6 +5,13 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.4] - 2026-12-31
+
+### Fixed
+- **Accurate Tram Track Snapping & Detour Guard on Map (`RoutePathGeometry`):**
+  - Switched `RouteType.TRAM` route geometry snapping from OSRM car `driving` (which detoured trams around pedestrian zones like Brno's *Česká → Náměstí Svobody → Zelný trh*) to **BRouter `rail` track routing** (`railway=tram|light_rail|rail`), so trams now follow actual tram rails across pedestrian squares and reserved corridors.
+  - Added parallel chunked binary-split fallback with a per-segment detour-ratio guard (`isReasonableDetour`) for both track (`TRAM`/`RAIL`) and road (`BUS`/`TROLLEYBUS`) snapping — preventing opposite-direction twin-track loops or car-restricted bus-lane detours while keeping unaffected segments snapped accurately.
+
 ## [0.14.3] - 2026-12-31
 
 ### Improved

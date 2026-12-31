@@ -5,6 +5,9 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -14,8 +17,12 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.util.Locale
+import kotlin.math.asin
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.roundToLong
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 data class SplitRoutePath(
     val passed: List<GeoPoint>,
@@ -96,11 +103,15 @@ object RoutePathSplitter {
 /**
  * Snaps stop-to-stop transit coordinates onto real OpenStreetMap geometry when a GTFS feed omits
  * `shapes.txt` (such as Brno IDS JMK):
- * - **Buses, trolleybuses, trams:** OSRM `driving` road routing.
- * - **Trains ([RouteType.RAIL]):** BRouter `rail` profile routing along actual OSM railway tracks.
+ * - **Trains ([RouteType.RAIL]) and Trams ([RouteType.TRAM]):** BRouter `rail` profile routing
+ *   along actual OSM railway & tram tracks (`railway=rail|light_rail|narrow_gauge|tram`), so trams
+ *   follow tram rails through pedestrian zones (e.g. Brno's Náměstí Svobody) instead of car ring roads.
+ * - **Buses & trolleybuses ([RouteType.BUS], [RouteType.TROLLEYBUS]):** OSRM `driving` road routing.
  *
- * Results are cached in memory per `(mode, stop sequence)`, bounded by tight timeouts, and fail
- * safely to `null` so offline mode always keeps the instant local polyline.
+ * Uses parallel chunking with recursive binary-split + detour-ratio guarding so a single stop
+ * coordinate sitting on an opposite-direction twin track or car-restricted bus lane never pulls
+ * the route into a bogus multi-kilometer loop. Results are cached in memory per `(mode, stops)`
+ * and fail safely to `null` when offline.
  */
 class RouteGeometrySnapper(
     private val httpClient: HttpClient,
@@ -111,6 +122,11 @@ class RouteGeometrySnapper(
 ) {
     private val mutex = Mutex()
     private val cache = LinkedHashMap<String, List<GeoPoint>>(64, 0.75f, true)
+
+    private data class SnapChunkResult(
+        val points: List<GeoPoint>,
+        val anySnapped: Boolean,
+    )
 
     suspend fun snapToRoad(
         stopPoints: List<GeoPoint>,
@@ -126,16 +142,29 @@ class RouteGeometrySnapper(
         )
         if (cleanStops.size < 2) return null
 
-        val isRail = routeType == RouteType.RAIL
-        val cacheKey = "${if (isRail) "rail" else "road"}|${buildCacheKey(cleanStops)}"
+        val useTrackRouting = routeType == RouteType.RAIL || routeType == RouteType.TRAM
+        val modePrefix = when (routeType) {
+            RouteType.RAIL -> "rail"
+            RouteType.TRAM -> "tram"
+            else -> "road"
+        }
+        val cacheKey = "$modePrefix|${buildCacheKey(cleanStops)}"
         mutex.withLock {
             cache[cacheKey]?.let { return it }
         }
 
-        val snapped = if (isRail) {
-            fetchChunkedRailGeometry(cleanStops)
+        val snapped = if (useTrackRouting) {
+            fetchChunkedGuarded(
+                stops = cleanStops,
+                maxWaypointsPerChunk = MAX_RAIL_WAYPOINTS_PER_REQUEST,
+                fetcher = ::fetchSingleRailChunk,
+            )
         } else {
-            fetchChunkedRoadGeometry(cleanStops)
+            fetchChunkedGuarded(
+                stops = cleanStops,
+                maxWaypointsPerChunk = MAX_WAYPOINTS_PER_REQUEST,
+                fetcher = ::fetchSingleChunk,
+            )
         } ?: return null
         if (snapped.size < 2) return null
 
@@ -149,36 +178,64 @@ class RouteGeometrySnapper(
         return snapped
     }
 
-    private suspend fun fetchChunkedRailGeometry(stops: List<GeoPoint>): List<GeoPoint>? {
-        val merged = mutableListOf<GeoPoint>()
-        var anySnapped = false
-        var startIdx = 0
-        while (startIdx < stops.lastIndex) {
-            val endIdx = minOf(startIdx + MAX_RAIL_WAYPOINTS_PER_REQUEST - 1, stops.lastIndex)
-            val chunk = stops.subList(startIdx, endIdx + 1)
-            val chunkGeometry = fetchSingleRailChunk(chunk)
-            if (chunkGeometry != null) {
-                anySnapped = true
-                if (merged.isEmpty()) merged.addAll(chunkGeometry) else merged.addAll(chunkGeometry.drop(1))
-            } else if (chunk.size > 2) {
-                // One intermediate station coordinate may sit slightly off the OSM railway;
-                // fall back to pair-by-pair rail snapping so the rest of the corridor stays on rails.
-                for (i in 0 until chunk.lastIndex) {
-                    val pair = listOf(chunk[i], chunk[i + 1])
-                    val pairGeometry = fetchSingleRailChunk(pair)
-                    if (pairGeometry != null) {
-                        anySnapped = true
-                        if (merged.isEmpty()) merged.addAll(pairGeometry) else merged.addAll(pairGeometry.drop(1))
-                    } else {
-                        if (merged.isEmpty()) merged.addAll(pair) else merged.add(chunk[i + 1])
-                    }
-                }
-            } else {
-                if (merged.isEmpty()) merged.addAll(chunk) else merged.addAll(chunk.drop(1))
+    private suspend fun fetchChunkedGuarded(
+        stops: List<GeoPoint>,
+        maxWaypointsPerChunk: Int,
+        fetcher: suspend (List<GeoPoint>) -> List<GeoPoint>?,
+    ): List<GeoPoint>? {
+        val chunks = buildList {
+            var startIdx = 0
+            while (startIdx < stops.lastIndex) {
+                val endIdx = minOf(startIdx + maxWaypointsPerChunk - 1, stops.lastIndex)
+                add(stops.subList(startIdx, endIdx + 1))
+                startIdx = endIdx
             }
-            startIdx = endIdx
+        }
+        val chunkResults = coroutineScope {
+            chunks.map { chunk ->
+                async { snapSegmentRecursive(chunk, depth = 0, fetcher = fetcher) }
+            }.awaitAll()
+        }
+
+        var anySnapped = false
+        val merged = mutableListOf<GeoPoint>()
+        for (res in chunkResults) {
+            if (res.anySnapped) anySnapped = true
+            if (merged.isEmpty()) {
+                merged.addAll(res.points)
+            } else {
+                merged.addAll(res.points.drop(1))
+            }
         }
         return merged.takeIf { anySnapped && it.size >= 2 }
+    }
+
+    private suspend fun snapSegmentRecursive(
+        points: List<GeoPoint>,
+        depth: Int,
+        fetcher: suspend (List<GeoPoint>) -> List<GeoPoint>?,
+    ): SnapChunkResult {
+        val fetched = fetcher(points)
+        if (fetched != null && fetched.size >= 2 && isReasonableDetour(points, fetched)) {
+            return SnapChunkResult(points = fetched, anySnapped = true)
+        }
+        if (points.size <= 2 || depth >= MAX_SPLIT_DEPTH) {
+            // Keep clean direct stop-to-stop segment for this single unroutable/detoured pair
+            return SnapChunkResult(points = points, anySnapped = false)
+        }
+        val mid = points.size / 2
+        val leftStops = points.subList(0, mid + 1)
+        val rightStops = points.subList(mid, points.size)
+        return coroutineScope {
+            val leftDeferred = async { snapSegmentRecursive(leftStops, depth + 1, fetcher) }
+            val rightDeferred = async { snapSegmentRecursive(rightStops, depth + 1, fetcher) }
+            val left = leftDeferred.await()
+            val right = rightDeferred.await()
+            SnapChunkResult(
+                points = left.points + right.points.drop(1),
+                anySnapped = left.anySnapped || right.anySnapped,
+            )
+        }
     }
 
     private suspend fun fetchSingleRailChunk(waypoints: List<GeoPoint>): List<GeoPoint>? {
@@ -199,24 +256,6 @@ class RouteGeometrySnapper(
         } else {
             block()
         }
-    }
-
-    private suspend fun fetchChunkedRoadGeometry(stops: List<GeoPoint>): List<GeoPoint>? {
-        val merged = mutableListOf<GeoPoint>()
-        var startIdx = 0
-        while (startIdx < stops.lastIndex) {
-            val endIdx = minOf(startIdx + MAX_WAYPOINTS_PER_REQUEST - 1, stops.lastIndex)
-            val chunk = stops.subList(startIdx, endIdx + 1)
-            val chunkGeometry = fetchSingleChunk(chunk) ?: return null
-            if (merged.isEmpty()) {
-                merged.addAll(chunkGeometry)
-            } else {
-                // Avoid duplicating the shared boundary point between consecutive chunks
-                merged.addAll(chunkGeometry.drop(1))
-            }
-            startIdx = endIdx
-        }
-        return merged
     }
 
     private suspend fun fetchSingleChunk(waypoints: List<GeoPoint>): List<GeoPoint>? {
@@ -244,9 +283,43 @@ class RouteGeometrySnapper(
         const val DEFAULT_BROUTER_RAIL_BASE_URL = "https://brouter.de/brouter"
         private const val DEFAULT_TIMEOUT_MS = 2_800L
         private const val DEFAULT_RAIL_TIMEOUT_MS = 6_000L
-        private const val MAX_WAYPOINTS_PER_REQUEST = 40
+        private const val MAX_WAYPOINTS_PER_REQUEST = 32
         private const val MAX_RAIL_WAYPOINTS_PER_REQUEST = 16
+        private const val MAX_SPLIT_DEPTH = 4
         private const val MAX_CACHE_ENTRIES = 100
+        private const val EARTH_RADIUS_METERS = 6_371_000.0
+
+        internal fun isReasonableDetour(stops: List<GeoPoint>, routed: List<GeoPoint>): Boolean {
+            val straightMeters = polylineLengthMeters(stops)
+            val routedMeters = polylineLengthMeters(routed)
+            if (straightMeters < 50.0) {
+                return routedMeters <= 350.0
+            }
+            val isPair = stops.size <= 2
+            val maxRatio = if (isPair) 2.10 else 1.65
+            val maxExtraMeters = if (isPair) 500.0 else 600.0
+            return routedMeters <= max(straightMeters * maxRatio, straightMeters + maxExtraMeters)
+        }
+
+        internal fun polylineLengthMeters(points: List<GeoPoint>): Double {
+            if (points.size < 2) return 0.0
+            var total = 0.0
+            for (i in 0 until points.lastIndex) {
+                total += haversineMeters(points[i], points[i + 1])
+            }
+            return total
+        }
+
+        private fun haversineMeters(a: GeoPoint, b: GeoPoint): Double {
+            val lat1 = Math.toRadians(a.lat)
+            val lat2 = Math.toRadians(b.lat)
+            val dLat = Math.toRadians(b.lat - a.lat)
+            val dLon = Math.toRadians(b.lon - a.lon)
+            val sinLat = sin(dLat / 2.0)
+            val sinLon = sin(dLon / 2.0)
+            val h = sinLat * sinLat + cos(lat1) * cos(lat2) * sinLon * sinLon
+            return 2.0 * EARTH_RADIUS_METERS * asin(sqrt(h.coerceIn(0.0, 1.0)))
+        }
 
         private fun deduplicateConsecutive(points: List<GeoPoint>): List<GeoPoint> {
             if (points.size <= 1) return points

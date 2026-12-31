@@ -296,9 +296,9 @@ fun TransitMapScreen(
             selectedVehicleId = selectedVehicleId,
             highlightedPolyline = uiState.highlightedPolyline,
             highlightedPolylineColorHex = uiState.highlightedPolylineColorHex,
-            selectedVehicleStops = uiState.selectedVehicle?.stops.orEmpty(),
-            selectedVehicleRouteType = uiState.selectedVehicle?.vehicle?.routeType,
-            selectedVehicleRouteShortName = uiState.selectedVehicle?.vehicle?.routeShortName,
+            selectedVehicleStops = uiState.selectedVehicle?.stops ?: uiState.highlightedRouteStops,
+            selectedVehicleRouteType = uiState.selectedVehicle?.vehicle?.routeType ?: uiState.highlightedRouteType,
+            selectedVehicleRouteShortName = uiState.selectedVehicle?.vehicle?.routeShortName ?: uiState.highlightedRouteShortName,
             cameraTarget = uiState.cameraTarget,
             userLocation = uiState.userLocation,
             showBikeshareLayer = uiState.showBikeshareLayer,
@@ -325,7 +325,7 @@ fun TransitMapScreen(
             modifier = Modifier.fillMaxSize(),
         )
 
-        // 2. Top Floating Material 3 Filter Strip + Live Count / Region Status Pill
+        // 2. Top Floating Material 3 Filter Strip
         // Drawn directly over the edge-to-edge vector map (below the transparent status bar).
         Column(
             modifier = Modifier
@@ -351,15 +351,6 @@ fun TransitMapScreen(
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     viewModel.onToggleBikeshareLayer()
                 },
-            )
-
-            MapLiveStatusPill(
-                regionName = uiState.activeRegionName,
-                liveCount = uiState.liveVehicleCount,
-                estimatedCount = uiState.estimatedVehicleCount,
-                isRegionInstalled = uiState.isRegionInstalled,
-                onRegionClick = { showRegionSwitcher = true },
-                modifier = Modifier.padding(horizontal = 12.dp),
             )
         }
 

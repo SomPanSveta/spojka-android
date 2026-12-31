@@ -5,6 +5,13 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.3] - 2026-12-31
+
+### Improved
+- **Cleaner Map Canvas & Persistent Vehicle Route (`TransitMapScreen`, `MapViewModel`, `MapModels`):**
+  - Removed the floating live-vehicle count / region status pill below the map filter chips so it no longer obscures vehicles at the top of the map (region switching remains available via the bottom-right globe button).
+  - Swiping down or dismissing a vehicle bottom sheet now keeps the vehicle's highlighted route polyline and stop markers visible on the map until explicitly cleared via the clear-route button (`LayersClear`) or replaced by another selection.
+
 ## [0.13.2] - 2026-12-31
 
 ### Fixed

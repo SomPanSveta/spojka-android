@@ -6,6 +6,7 @@ import dev.spojka.transit.core.model.BoundingBox
 import dev.spojka.transit.core.model.Departure
 import dev.spojka.transit.core.model.ElevatorOutage
 import dev.spojka.transit.core.model.OccupancyStatus
+import dev.spojka.transit.core.model.RouteType
 import dev.spojka.transit.core.model.ServiceAlert
 import dev.spojka.transit.core.model.Stop
 import dev.spojka.transit.core.model.VehiclePosition
@@ -123,6 +124,9 @@ data class MapUiState(
     val selectedVehicle: SelectedVehicleDetail? = null,
     val highlightedPolyline: List<GeoPoint> = emptyList(),
     val highlightedPolylineColorHex: String? = null,
+    val highlightedRouteStops: List<VehicleStopEta> = emptyList(),
+    val highlightedRouteType: RouteType? = null,
+    val highlightedRouteShortName: String? = null,
     val activeAlerts: List<ServiceAlert> = emptyList(),
     val showStopsLayer: Boolean = false,
     val showBikeshareLayer: Boolean = false,

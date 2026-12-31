@@ -476,6 +476,9 @@ class MapViewModel(
                     ),
                     highlightedPolyline = context.polyline,
                     highlightedPolylineColorHex = context.routeColorHex,
+                    highlightedRouteStops = stopEtas,
+                    highlightedRouteType = currentVehicle.routeType,
+                    highlightedRouteShortName = currentVehicle.routeShortName,
                 )
             }
 
@@ -486,13 +489,15 @@ class MapViewModel(
                 if (snapped != null && snapped.size >= 2) {
                     _uiState.update { state ->
                         val activeSel = state.selectedVehicle
-                        if (activeSel?.vehicle?.vehicleId == vehicle.vehicleId) {
-                            state.copy(
+                        when {
+                            activeSel?.vehicle?.vehicleId == vehicle.vehicleId -> state.copy(
                                 selectedVehicle = activeSel.copy(routePolyline = snapped),
                                 highlightedPolyline = snapped,
                             )
-                        } else {
-                            state
+                            activeSel == null && state.highlightedPolyline == context.polyline -> state.copy(
+                                highlightedPolyline = snapped,
+                            )
+                            else -> state
                         }
                     }
                 }
@@ -543,6 +548,9 @@ class MapViewModel(
                 selectedVehicle = null,
                 highlightedPolyline = emptyList(),
                 highlightedPolylineColorHex = null,
+                highlightedRouteStops = emptyList(),
+                highlightedRouteType = null,
+                highlightedRouteShortName = null,
             )
         }
     }
@@ -594,8 +602,6 @@ class MapViewModel(
                 selectedStop = null,
                 selectedVehicle = null,
                 selectedBikeshareStation = null,
-                highlightedPolyline = externalHighlightPolyline,
-                highlightedPolylineColorHex = null,
             )
         }
     }

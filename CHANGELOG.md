@@ -5,6 +5,11 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Documentation
+- Updated `README.md` and GitHub Wiki (`Home`, `Podporovane-Regiony-a-Zdroje-Dat`, `Architektura-a-Moduly`, `Instalacia-a-Aktualizacie`, `Vyvoj-a-Vydavanie`) to reflect `v0.16.2` (MHD Trenčín + SAD Trenčín, verified SMS ticket codes, Metrópoli UI, floating pill bottom bar, transit-first map, `app_meta.db` v6, FTS4, Quick Settings Tile, and removal of deprecated calendar/reminder items).
+
 ## [0.16.2] - 2026-12-31
 
 ### Added

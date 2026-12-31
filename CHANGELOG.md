@@ -5,6 +5,14 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.1] - 2026-12-31
+
+### Fixed
+- **Localized Empty Connection State (`ConnectionResultsViewModel`):**
+  - Cleared raw English routing-engine `NoRouteFound` reasons (`"No transit connection found matching your criteria"`) so the empty-results screen always displays the localized SK/CS guidance text.
+- **Skip Unserved Ghost Stops on Address/GPS Searches (`LocalRaptorRoutingEngine`):**
+  - Filtered `CoordinatePlace` access/egress stops to those with active service today (`stopToPatternOffsets[i + 1] > stopToPatternOffsets[i]`) and added a graceful 950 m fallback expansion when closer stops have zero trips (e.g. suburban/regional feeds).
+
 ## [0.16.0] - 2026-12-31
 
 ### Added

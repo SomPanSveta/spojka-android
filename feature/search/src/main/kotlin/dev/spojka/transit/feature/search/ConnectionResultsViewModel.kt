@@ -181,7 +181,8 @@ class ConnectionResultsViewModel(
                         it.copy(
                             isLoading = false,
                             itineraries = emptyList(),
-                            errorMessage = result.reason,
+                            // Keep null so ConnectionResultsScreen displays the localized SK/CS empty message
+                            errorMessage = null,
                             hasMoreEarlier = true,
                             hasMoreLater = false,
                         )

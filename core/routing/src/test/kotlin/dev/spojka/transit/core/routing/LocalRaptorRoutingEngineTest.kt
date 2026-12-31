@@ -383,6 +383,40 @@ class LocalRaptorRoutingEngineTest {
     }
 
     @Test
+    fun `CoordinatePlace skips unserved ghost stops with zero trips and expands to nearest served stop`() = runTest {
+        val stops = listOf(
+            stop("GHOST", "Unserved Stop", 48.9000, 18.0750), // ~200m from origin, 0 trips!
+            stop("SERVED", "Served Stop", 48.8940, 18.0750),  // ~740m from origin, has trip
+            stop("DEST", "Destination", 48.8870, 18.0350),
+        )
+        val routes = listOf(Route("R1", shortName = "309401", routeType = RouteType.BUS))
+        val trips = listOf(
+            tripSchedule("T1", "R1", "Destination", listOf("SERVED" to "15:20:00", "DEST" to "15:32:00")),
+        )
+        val engine = LocalRaptorRoutingEngine(
+            InMemoryRoutingDataProvider(
+                RaptorTimetableData("sk_trencin_tsk", testDate, "Europe/Bratislava", stops, routes, trips, emptyList())
+            )
+        )
+
+        val res = engine.planRoute(
+            RouteQuery(
+                regionId = "sk_trencin_tsk",
+                origin = RoutePlace.CoordinatePlace(48.9006, 18.0778, "Armádna, Trenčín"),
+                destination = RoutePlace.StopPlace("DEST", "Destination", 48.8870, 18.0350),
+                serviceDate = testDate,
+                departureTimeSec = GtfsTime.parseToSeconds("15:15:00"),
+                preferences = RoutingPreferences(maxWalkDistanceMeters = 600),
+            )
+        )
+
+        assertTrue("Expected Success via nearest served stop, got $res", res is RoutingResult.Success)
+        val first = (res as RoutingResult.Success).itineraries.first()
+        assertEquals("SERVED", first.transitLegs.first().fromStopId)
+        assertEquals(GtfsTime.parseToSeconds("15:20:00"), first.departureTimeSec)
+    }
+
+    @Test
     fun `explicit GTFS forbidden transfer type 3 prevents walking transfer`() = runTest {
         val stops = listOf(
             stop("S1", "A", 49.1900, 16.6000),

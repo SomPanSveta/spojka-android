@@ -438,7 +438,15 @@ class LocalRaptorRoutingEngine(
                 val radius = prefs.maxWalkDistanceMeters.coerceAtLeast(100).toDouble()
                 val label = place.label?.takeIf { it.isNotBlank() }
                     ?: if (isOrigin) "Štart" else "Cieľ"
-                val nearby = graph.findNearbyStops(place.lat, place.lon, radius)
+                fun hasActiveService(stopIdx: Int): Boolean =
+                    graph.stopToPatternOffsets[stopIdx + 1] > graph.stopToPatternOffsets[stopIdx]
+                var nearby = graph.findNearbyStops(place.lat, place.lon, radius)
+                    .filter { (nearIdx, _) -> hasActiveService(nearIdx) }
+                if (nearby.isEmpty() && radius < 950.0) {
+                    // Fallback expansion when closer stops have 0 active trips today (e.g. suburban/regional feeds)
+                    nearby = graph.findNearbyStops(place.lat, place.lon, 950.0)
+                        .filter { (nearIdx, _) -> hasActiveService(nearIdx) }
+                }
                 val limit = minOf(nearby.size, MAX_COORDINATE_ACCESS_STOPS)
                 val minRawWalkSec = nearby.firstOrNull()?.let { GeoUtils.walkDurationSec(it.second, prefs.walkSpeedMps) } ?: 0
                 for (i in 0 until limit) {

@@ -5,6 +5,14 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.0] - 2026-12-31
+
+### Added
+- **Spojka+ Freemium & Voluntary Support Architecture (Pre-Launch Foundation):**
+  - Added pure cross-module domain contract (`SpojkaPlusFeature`, `SpojkaPlusProduct`, `EntitlementTier`, `EntitlementSnapshot`, `EntitlementPolicy`, `EntitlementChecker`) in `:core:model` supporting Phase 1 (everything unlocked + `EARLY_SUPPORTER` tracking) and Phase 2 (14-day no-card soft trial, free core forever with 3-favorite limit, and optional Spojka+ yearly `2,49 €`, lifetime `7,99 €`, and coffee `2,99 €` product IDs).
+  - Added `BillingGateway` abstraction with `PreLaunchBillingGateway` (zero Play Services dependency for sideloaded GitHub APKs, ready for drop-in Google Play Billing `billing-ktx`), `SharedPreferencesEntitlementPreferences`, `SpojkaPlusController`, and non-intrusive `SpojkaPlusEntryCard` + `SpojkaPlusDialog` in **Viac → Prehľad** (1:1 SK/CS localized).
+  - Added unit tests (`EntitlementPolicyTest`, `SpojkaPlusControllerTest`).
+
 ## [0.17.1] - 2026-12-31
 
 ### Fixed

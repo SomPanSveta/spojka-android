@@ -35,4 +35,22 @@
     <string name="app_update_notif_channel">Aktualizace aplikace</string>
     <string name="app_update_notif_title">Dostupná nová verze Spojky</string>
     <string name="app_update_notif_body">Verze %1$s je připravena ke stažení a instalaci.</string>
+
+    <string name="spojka_plus_card_title">Spojka+ a podpora vývoje</string>
+    <string name="spojka_plus_card_subtitle">Bez reklam navždy • Volitelná podpora a připravované pluskové funkce</string>
+    <string name="spojka_plus_card_title_active">Spojka+ aktivní — děkujeme!</string>
+    <string name="spojka_plus_card_subtitle_active">Podporujete další vývoj Spojky bez reklam.</string>
+    <string name="spojka_plus_dialog_title">Spojka+</string>
+    <string name="spojka_plus_promise">Základní vyhledávání spojů, odjezdy i živá mapa zůstávají navždy zdarma a bez reklam. Spojka+ přináší volitelné funkce pro každodenní cestující a podporu vývoje.</string>
+    <string name="spojka_plus_prelaunch_notice">Připravuje se na Google Play — zatím máte všechny funkce zcela zdarma.</string>
+    <string name="spojka_plus_feat_widgets">Domovské widgety a rychlá dlaždice v liště</string>
+    <string name="spojka_plus_feat_alerts">Živá upozornění na zpoždění, výluky a výstup</string>
+    <string name="spojka_plus_feat_favorites">Neomezené oblíbené zastávky a trasy</string>
+    <string name="spojka_plus_feat_themes">Vlastní témata a přizpůsobení vzhledu</string>
+    <string name="spojka_plus_plan_annual">Spojka+ ročně — %1$s / rok</string>
+    <string name="spojka_plus_plan_lifetime">Doživotní licence — %1$s</string>
+    <string name="spojka_plus_plan_coffee">Podpořit kávou — %1$s</string>
+    <string name="spojka_plus_active_badge">Spojka+ je aktivní</string>
+    <string name="spojka_plus_restore">Obnovit nákupy</string>
+    <string name="spojka_plus_close">Zavřít</string>
 </resources>

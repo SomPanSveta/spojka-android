@@ -34,6 +34,12 @@ import dev.spojka.transit.feature.regions.RegionsRepository
 import dev.spojka.transit.feature.regions.RegionsViewModel
 import dev.spojka.transit.feature.search.featureSearchModule
 import dev.spojka.transit.feature.widget.featureWidgetModule
+import dev.spojka.transit.billing.BillingGateway
+import dev.spojka.transit.billing.EntitlementPreferences
+import dev.spojka.transit.billing.PreLaunchBillingGateway
+import dev.spojka.transit.billing.SharedPreferencesEntitlementPreferences
+import dev.spojka.transit.billing.SpojkaPlusController
+import dev.spojka.transit.core.model.EntitlementChecker
 import dev.spojka.transit.update.AppAutoUpdateController
 import dev.spojka.transit.update.AppUpdatePreferences
 import dev.spojka.transit.update.SharedPreferencesAppUpdatePreferences
@@ -237,6 +243,16 @@ val appShellModule = module {
             currentVersionName = BuildConfig.VERSION_NAME,
         )
     }
+    single<BillingGateway> { PreLaunchBillingGateway() }
+    single<EntitlementPreferences> { SharedPreferencesEntitlementPreferences(androidContext()) }
+    single {
+        SpojkaPlusController(
+            billingGateway = get(),
+            preferences = get(),
+            enforcementEnabled = false, // Phase 1: all features unlocked; flip to true for Phase 2 Spojka+
+        )
+    }
+    single<EntitlementChecker> { get<SpojkaPlusController>() }
     viewModel {
         MoreOverviewViewModel(
             installedRegionDao = get(),

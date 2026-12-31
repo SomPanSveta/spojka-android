@@ -111,6 +111,10 @@ import dev.spojka.transit.feature.regions.RegionsScreen
 import dev.spojka.transit.feature.regions.RegionsViewModel
 import dev.spojka.transit.feature.regions.SettingsScreen
 import dev.spojka.transit.feature.regions.launchApkInstaller
+import dev.spojka.transit.billing.SpojkaPlusController
+import dev.spojka.transit.billing.SpojkaPlusDialog
+import dev.spojka.transit.billing.SpojkaPlusEntryCard
+import dev.spojka.transit.core.model.EntitlementSnapshot
 import dev.spojka.transit.update.AppAutoUpdateController
 import dev.spojka.transit.update.AppUpdateDialog
 import dev.spojka.transit.feature.search.ConnectionResultsViewModel
@@ -180,6 +184,7 @@ fun SpojAppShell(
 
     val regionRegistry: RegionRegistry = koinInject()
     val autoUpdateController: AppAutoUpdateController = koinInject()
+    val spojkaPlusController: SpojkaPlusController = koinInject()
     val homeSearchViewModel: HomeSearchViewModel = koinViewModel()
     val placeSearchViewModel: PlaceSearchViewModel = koinViewModel()
     val connectionResultsViewModel: ConnectionResultsViewModel = koinViewModel()
@@ -195,6 +200,8 @@ fun SpojAppShell(
     val regionsState by regionsViewModel.uiState.collectAsStateWithLifecycle()
     val homeState by homeSearchViewModel.uiState.collectAsStateWithLifecycle()
     val autoUpdateState by autoUpdateController.uiState.collectAsStateWithLifecycle()
+    val spojkaPlusUiState by spojkaPlusController.uiState.collectAsStateWithLifecycle()
+    val entitlementSnapshot by spojkaPlusController.snapshot.collectAsStateWithLifecycle()
     val languageTag = LocaleHelper.effectiveLanguageTag(AppLanguage.fromStored(settings.appLanguage))
     val shellContext = LocalContext.current
 
@@ -500,11 +507,21 @@ fun SpojAppShell(
                     departuresViewModel.openStop(regionId, stopId)
                     selectedTab = SpojRootTab.DEPARTURES
                 },
+                entitlementSnapshot = entitlementSnapshot,
+                onOpenSpojkaPlus = spojkaPlusController::openSheet,
                 modifier = contentModifier,
             )
             }
         }
     }
+
+    SpojkaPlusDialog(
+        uiState = spojkaPlusUiState,
+        snapshot = entitlementSnapshot,
+        onSelectProduct = spojkaPlusController::purchase,
+        onRestorePurchases = spojkaPlusController::restorePurchases,
+        onDismiss = spojkaPlusController::closeSheet,
+    )
 
     if (autoUpdateState.availableRelease != null) {
         AppUpdateDialog(
@@ -532,6 +549,8 @@ private fun MoreHubScreen(
     moreOverviewViewModel: MoreOverviewViewModel,
     regionsViewModel: RegionsViewModel,
     onOpenFavoriteDepartures: (regionId: String, stopId: String) -> Unit,
+    entitlementSnapshot: EntitlementSnapshot,
+    onOpenSpojkaPlus: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val overviewState by moreOverviewViewModel.uiState.collectAsStateWithLifecycle()
@@ -678,6 +697,13 @@ private fun MoreHubScreen(
                             }
                         }
                     }
+                }
+
+                item(key = "spojka_plus_card") {
+                    SpojkaPlusEntryCard(
+                        snapshot = entitlementSnapshot,
+                        onClick = onOpenSpojkaPlus,
+                    )
                 }
             }
 

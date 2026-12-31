@@ -51,7 +51,7 @@ class MainActivity : ComponentActivity() {
 
             SpojTheme(
                 themeMode = SpojThemeMode.fromStored(settings.themeMode),
-                dynamicColor = settings.dynamicColor,
+                dynamicColor = false,
             ) {
                 SpojAppShell(
                     settings = settings,

@@ -662,13 +662,6 @@ fun SettingsScreen(
 
             Spacer(Modifier.height(8.dp))
             SettingSwitchRow(
-                title = stringResource(R.string.settings_dynamic_color),
-                checked = settings.dynamicColor,
-                onCheckedChange = onDynamicColorChange,
-            )
-
-            Spacer(Modifier.height(4.dp))
-            SettingSwitchRow(
                 title = stringResource(R.string.settings_search_bar_bottom),
                 subtitle = stringResource(R.string.settings_search_bar_bottom_desc),
                 checked = settings.searchBarAtBottom,

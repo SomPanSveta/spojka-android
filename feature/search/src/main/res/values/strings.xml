@@ -207,4 +207,24 @@
     <string name="home_region_auto_switched_banner">Región prepnutý podľa polohy: %1$s</string>
     <string name="home_region_suggest_install_banner">Ste v regióne %1$s — stiahnuť offline poriadky?</string>
     <string name="home_region_suggest_install_action">Stiahnuť</string>
+
+    <!-- #1 Live Trip Lock-Screen Transfer & Delay Copy -->
+    <string name="companion_notif_transfer_suffix"> • Prestup na %1$s za %2$d min</string>
+    <string name="companion_notif_delay_suffix"> (+%1$d min)</string>
+    <string name="companion_notif_platform_suffix"> (%1$s)</string>
+
+    <!-- #2 Mid-Journey Transfer Rescue -->
+    <string name="action_find_alternative_from_transfer">Náhradný spoj z %1$s</string>
+
+    <!-- #5 Nearby Departures Radar -->
+    <string name="home_radar_title">Radar najbližších liniek</string>
+    <string name="home_radar_now">teraz</string>
+    <string name="home_radar_in_min">o %1$d min</string>
+
+    <!-- #6 & #7 Fare Estimate & 1-Tap Ticket CTA -->
+    <string name="detail_ticket_cta_with_price">%1$s • %2$s</string>
+    <string name="fare_estimate_sheet_title">Orientačná cena tejto cesty</string>
+
+    <!-- #8 Rail Track Label -->
+    <string name="detail_track_short">Koľaj %1$s</string>
 </resources>

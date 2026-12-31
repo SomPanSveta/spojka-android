@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import dev.spojka.transit.core.database.meta.CommuteWatchDao
 import dev.spojka.transit.core.database.meta.UserPreferencesDao
 import dev.spojka.transit.core.database.region.RegionDatabaseManager
 import dev.spojka.transit.core.routing.RoutingEngine
@@ -11,6 +12,7 @@ import dev.spojka.transit.data.gtfs.RegionAutoUpdateWorker
 import dev.spojka.transit.data.gtfs.RegionUpdater
 import dev.spojka.transit.data.realtime.RealtimeRegistry
 import dev.spojka.transit.di.spojModules
+import dev.spojka.transit.feature.search.CommuteWatchScheduler
 import dev.spojka.transit.update.AppUpdateCheckWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +53,17 @@ class SpojApplication : Application() {
 
         // Schedule daily background check for newer Spojka GitHub Releases
         runCatching { AppUpdateCheckWorker.schedulePeriodic(this@SpojApplication) }
+
+        // Ensure proactive Commute Watch periodic monitoring stays scheduled after app updates/reboots
+        appScope.launch {
+            runCatching {
+                val enabledWatches = get<CommuteWatchDao>().getAllEnabled()
+                CommuteWatchScheduler.syncSchedule(
+                    context = this@SpojApplication,
+                    hasEnabledWatches = enabledWatches.isNotEmpty(),
+                )
+            }
+        }
 
         // Sync 24h periodic offline GTFS auto-update worker AND perform a silent startup check on Wi-Fi
         appScope.launch {

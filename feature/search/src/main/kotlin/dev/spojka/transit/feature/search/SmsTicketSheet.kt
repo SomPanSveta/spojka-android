@@ -43,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.spojka.transit.core.model.CarrierAppLink
+import dev.spojka.transit.core.model.FareEstimate
 import dev.spojka.transit.core.model.SmartTariffRecommender
 import dev.spojka.transit.core.model.SmsTicketOption
 import java.util.Locale
@@ -58,6 +59,7 @@ fun SmsTicketSheet(
     smsTickets: List<SmsTicketOption>,
     itineraryDurationSec: Int? = null,
     carrierApps: List<CarrierAppLink> = emptyList(),
+    fareEstimate: FareEstimate? = null,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -81,6 +83,41 @@ fun SmsTicketSheet(
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (fareEstimate != null) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.fare_estimate_sheet_title),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                            Text(
+                                text = fareEstimate.tariffLabel(languageTag),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+                            )
+                        }
+                        Text(
+                            text = fareEstimate.priceLabel,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                    }
+                }
+            }
+
             if (smsTickets.isNotEmpty()) {
                 Text(
                     text = stringResource(R.string.sms_ticket_sheet_title),

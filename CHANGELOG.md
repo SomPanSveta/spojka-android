@@ -5,6 +5,25 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.0] - 2026-12-31
+
+### Added
+- **0-Click Nearby Departures Radar on Home (`NearbyDeparturesRadar`, `NearbyRadarBuilder`):**
+  - Added a compact horizontal **„Radar najbližších liniek“** strip directly below Home/Work shortcuts on the Home screen showing the 6 soonest deduplicated departures around the user's GPS position with live pulsing indicators, delay badges, distance, and 1-tap jump to the stop's departure board.
+- **IDS Fare & Zone Estimation (`FareEstimateEngine`) & Contextual 1-Tap Ticket CTA (`ConnectionResultsScreen`, `ConnectionDetailScreen`, `SmsTicketSheet`):**
+  - Added `FareEstimateEngine` covering IDS JMK (Brno 100+101 & regional zones), PID (Praha P+0+B), IDS BK (Bratislava), MHD/SAD Trenčín, DPMK Košice, DPMŽ Žilina, DPMP Prešov, ČD/OneTicket, and ZSSK.
+  - Displays compact fare & zone pills on connection result cards, shows the estimated price directly on the 1-tap ticket/carrier button in `ConnectionDetailScreen`, and adds a fare summary header inside `SmsTicketSheet` alongside SMS tickets and official carrier app launchers.
+- **Mid-Journey Transfer Rescue (`TransferRescueResolver`, `ConnectionResultsViewModel`, `ConnectionDetailScreen`):**
+  - When a delayed leg makes a transfer tight or missed, the 1-tap rescue CTA (**„Náhradný spoj z <zastávka>“**) now re-routes directly from that disrupted transfer stop at the delayed arrival time toward the final destination.
+- **Rail Track Labels & Train Category Badges (`TrainCategoryHelper`, `TransitLegCarousel`, `ConnectionResultsScreen`):**
+  - Detects CZ/SK rail categories (`Ex`, `R`, `EC`, `SC`, `IC`, `Os`, `Sp`, `Zr`, `REX`, `S1–S99`) and renders localized category chips plus dedicated **`Koľaj X` / `Kolej X`** track badges for `RouteType.RAIL` stops.
+
+### Improved
+- **Lock-Screen Live Trip Notification (`TripCompanionService`):**
+  - Upgraded ongoing navigation notifications with `VISIBILITY_PUBLIC`, `BigTextStyle`, tap-to-open app `contentIntent`, live delay suffixes, and upcoming transfer previews (`• Prestup na <linka> za <X> min (Koľaj/Nást. Y)`).
+- **Proactive Commute Watch Persistence (`SpojApplication`):**
+  - Automatically re-syncs periodic WorkManager `CommuteWatchScheduler` on app startup whenever enabled commute watches exist in `app_meta.db`.
+
 ## [0.18.1] - 2026-12-31
 
 ### Fixed

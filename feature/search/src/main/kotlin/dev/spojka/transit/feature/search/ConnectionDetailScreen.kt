@@ -78,6 +78,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import dev.spojka.transit.core.model.CarrierAppLink
 import dev.spojka.transit.core.model.ElevatorOutage
 import dev.spojka.transit.core.model.GtfsTime
+import dev.spojka.transit.core.model.FareEstimateEngine
+import dev.spojka.transit.core.model.RouteType
 import dev.spojka.transit.core.model.SmsTicketOption
 import dev.spojka.transit.core.routing.Itinerary
 import dev.spojka.transit.core.routing.ItineraryLeg
@@ -115,6 +117,7 @@ fun ConnectionDetailScreen(
     onSelectCarouselLeg: (legIndex: Int, leg: ItineraryLeg.TransitLeg) -> Unit = { _, _ -> },
     onShiftTransitLeg: (legIndex: Int, direction: Int) -> Unit = { _, _ -> },
     onFindAlternative: ((Itinerary) -> Unit)? = null,
+    onFindAlternativeFromTransfer: ((Itinerary) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -264,7 +267,39 @@ fun ConnectionDetailScreen(
                                     modifier = Modifier.weight(1f),
                                 )
                             }
-                            if (onFindAlternative != null) {
+                            val disruptedTransfer = remember(itinerary) {
+                                TransferRescueResolver.findDisruptedTransfer(itinerary)
+                            }
+                            if (disruptedTransfer != null && onFindAlternativeFromTransfer != null) {
+                                Button(
+                                    onClick = { onFindAlternativeFromTransfer(itinerary) },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color.White,
+                                        contentColor = bannerBg,
+                                    ),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.AltRoute,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = stringResource(
+                                            R.string.action_find_alternative_from_transfer,
+                                            disruptedTransfer.stopName,
+                                        ),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            } else if (onFindAlternative != null) {
                                 Button(
                                     onClick = { onFindAlternative(itinerary) },
                                     colors = ButtonDefaults.buttonColors(
@@ -420,8 +455,28 @@ fun ConnectionDetailScreen(
             }
 
             // Bottom SMS ticket & Official Carrier App CTA (whenever either is configured on region)
-            if (smsTickets.isNotEmpty() || carrierApps.isNotEmpty()) {
+            val fareEstimate = FareEstimateEngine.estimate(
+                regionId = regionId,
+                durationSec = itinerary.totalDurationSec,
+                zoneIds = itinerary.zoneIds,
+                smsTickets = smsTickets,
+                isRailOnly = itinerary.transitLegs.isNotEmpty() &&
+                    itinerary.transitLegs.all { it.routeType == RouteType.RAIL },
+            )
+            if (smsTickets.isNotEmpty() || carrierApps.isNotEmpty() || fareEstimate != null) {
                 item(key = "sms_ticket_cta") {
+                    val baseLabel = stringResource(
+                        if (smsTickets.isNotEmpty() && carrierApps.isEmpty()) {
+                            R.string.detail_sms_ticket
+                        } else {
+                            R.string.detail_tickets_and_apps
+                        }
+                    )
+                    val ctaText = if (fareEstimate != null) {
+                        stringResource(R.string.detail_ticket_cta_with_price, baseLabel, fareEstimate.priceLabel)
+                    } else {
+                        baseLabel
+                    }
                     FilledTonalButton(
                         onClick = { showSmsSheet = true },
                         modifier = Modifier
@@ -431,15 +486,7 @@ fun ConnectionDetailScreen(
                     ) {
                         Icon(Icons.Rounded.Sms, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(
-                                if (smsTickets.isNotEmpty() && carrierApps.isEmpty()) {
-                                    R.string.detail_sms_ticket
-                                } else {
-                                    R.string.detail_tickets_and_apps
-                                }
-                            )
-                        )
+                        Text(text = ctaText)
                     }
                 }
             }
@@ -447,10 +494,21 @@ fun ConnectionDetailScreen(
     }
 
     if (showSmsSheet && (smsTickets.isNotEmpty() || carrierApps.isNotEmpty())) {
+        val sheetFareEstimate = remember(regionId, itinerary, smsTickets) {
+            FareEstimateEngine.estimate(
+                regionId = regionId,
+                durationSec = itinerary.totalDurationSec,
+                zoneIds = itinerary.zoneIds,
+                smsTickets = smsTickets,
+                isRailOnly = itinerary.transitLegs.isNotEmpty() &&
+                    itinerary.transitLegs.all { it.routeType == RouteType.RAIL },
+            )
+        }
         SmsTicketSheet(
             smsTickets = smsTickets,
             itineraryDurationSec = itinerary.totalDurationSec,
             carrierApps = carrierApps,
+            fareEstimate = sheetFareEstimate,
             onDismiss = { showSmsSheet = false },
         )
     }

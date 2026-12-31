@@ -256,6 +256,7 @@ class TripCompanionService : Service() {
         ).build()
 
         val activeLeg = snapshot.itinerary.transitLegs.getOrNull(snapshot.activeTransitLegIndex)
+        val nextLeg = snapshot.itinerary.transitLegs.getOrNull(snapshot.activeTransitLegIndex + 1)
         val delayMin = activeLeg?.delaySeconds?.let { it / 60 } ?: 0
         val wearCopy = WearNotificationFormatter.formatDeparture(
             item = WearDepartureItem(
@@ -269,12 +270,38 @@ class TripCompanionService : Service() {
         )
 
         val title = wearCopy.title
-        val body = getString(
+        val baseBody = getString(
             R.string.companion_notif_body,
             snapshot.remainingStopsCount,
             snapshot.targetStopName,
             snapshot.minutesToTarget,
         )
+        val delaySuffix = if (delayMin > 0) {
+            getString(R.string.companion_notif_delay_suffix, delayMin)
+        } else {
+            ""
+        }
+        val transferSuffix = if (snapshot.isTransferTarget && activeLeg != null && nextLeg != null) {
+            val activeArrival = activeLeg.endTimeSec + (activeLeg.delaySeconds ?: 0)
+            val nextDeparture = nextLeg.startTimeSec + (nextLeg.delaySeconds ?: 0)
+            val transferWaitMin = ((nextDeparture - activeArrival) / 60).coerceAtLeast(0)
+            val platformPart = nextLeg.fromPlatformCode?.takeIf { it.isNotBlank() }?.let { code ->
+                val formatted = if (nextLeg.routeType == dev.spojka.transit.core.model.RouteType.RAIL) {
+                    getString(R.string.detail_track_short, code)
+                } else {
+                    getString(R.string.detail_platform_short, code)
+                }
+                getString(R.string.companion_notif_platform_suffix, formatted)
+            }.orEmpty()
+            getString(
+                R.string.companion_notif_transfer_suffix,
+                nextLeg.routeShortName,
+                transferWaitMin,
+            ) + platformPart
+        } else {
+            ""
+        }
+        val body = baseBody + delaySuffix + transferSuffix
 
         val totalStops = snapshot.totalStopsCount.coerceAtLeast(1)
         val completedStops = snapshot.completedStopsCount.coerceIn(0, totalStops)
@@ -283,13 +310,27 @@ class TripCompanionService : Service() {
             .addAction(wearStopAction)
             .setBridgeTag("spojka_trip_companion")
 
+        val openAppPending = packageManager.getLaunchIntentForPackage(packageName)?.let { launchIntent ->
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            PendingIntent.getActivity(
+                this,
+                102,
+                launchIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+
         val builder = NotificationCompat.Builder(this, CHANNEL_ONGOING)
             .setSmallIcon(android.R.drawable.ic_menu_directions)
             .setContentTitle(title)
             .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setProgress(totalStops, completedStops, false)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
+            .apply { if (openAppPending != null) setContentIntent(openAppPending) }
             .addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,
                 getString(R.string.detail_companion_stop),

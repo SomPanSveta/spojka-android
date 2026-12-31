@@ -201,6 +201,7 @@ fun HomeSearchScreen(
                 onSelectCarouselLeg = resultsViewModel::selectTransitLegFromCarousel,
                 onShiftTransitLeg = resultsViewModel::shiftTransitLeg,
                 onFindAlternative = resultsViewModel::findAlternativeFor,
+                onFindAlternativeFromTransfer = resultsViewModel::findAlternativeFromDisruptedTransfer,
                 modifier = modifier,
             )
         }
@@ -1293,6 +1294,17 @@ private fun HomeQuickStartContent(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight(),
+                    )
+                }
+            }
+
+            // 3a. 0-click Nearby Departures Radar ("Radar najbližších liniek")
+            val radarItems = NearbyRadarBuilder.build(state.nearbyStops, maxItems = 6)
+            if (radarItems.isNotEmpty()) {
+                item(key = "nearby_departures_radar") {
+                    NearbyDeparturesRadarStrip(
+                        items = radarItems,
+                        onOpenStop = { stopId -> onOpenStopDepartures(activeRegionId, stopId) },
                     )
                 }
             }

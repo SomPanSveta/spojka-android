@@ -85,6 +85,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import dev.spojka.transit.core.model.FareEstimateEngine
 import dev.spojka.transit.core.model.GtfsTime
 import dev.spojka.transit.core.model.RouteType
 import dev.spojka.transit.core.routing.Itinerary
@@ -347,6 +348,7 @@ fun ConnectionResultsScreen(
                     ) { itinerary ->
                         ItineraryResultCard(
                             itinerary = itinerary,
+                            regionId = state.query?.regionId,
                             leaveNowSec = if (isQueryToday) nowSecInZone else null,
                             includeWalkingTime = state.query?.preferences?.includeWalkingTime == true,
                             onClick = { onSelectItinerary(itinerary) },
@@ -400,6 +402,7 @@ fun ConnectionResultsScreen(
 @Composable
 private fun ItineraryResultCard(
     itinerary: Itinerary,
+    regionId: String? = null,
     leaveNowSec: Int? = null,
     includeWalkingTime: Boolean = false,
     onClick: () -> Unit,
@@ -752,19 +755,52 @@ private fun ItineraryResultCard(
                 }
             }
 
-            // Fare zones (when available)
-            if (itinerary.zoneIds.isNotEmpty()) {
+            // Fare estimate, zones, and rail track pill (when available)
+            val fareEstimate = remember(regionId, itinerary) {
+                regionId?.let { rid ->
+                    FareEstimateEngine.estimate(
+                        regionId = rid,
+                        durationSec = itinerary.totalDurationSec,
+                        zoneIds = itinerary.zoneIds,
+                        isRailOnly = itinerary.transitLegs.isNotEmpty() &&
+                            itinerary.transitLegs.all { it.routeType == RouteType.RAIL },
+                    )
+                }
+            }
+            val firstRailTrack = remember(itinerary) {
+                itinerary.transitLegs.firstOrNull {
+                    it.routeType == RouteType.RAIL && !it.fromPlatformCode.isNullOrBlank()
+                }?.fromPlatformCode
+            }
+            if (fareEstimate != null || itinerary.zoneIds.isNotEmpty() || firstRailTrack != null) {
+                val languageTag = java.util.Locale.getDefault().language
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (firstRailTrack != null) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.detail_track_short, firstRailTrack),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                    val fareText = fareEstimate?.compactSummary(languageTag)
+                        ?: stringResource(R.string.results_zones, itinerary.zoneIds.joinToString(" + "))
                     Surface(
                         shape = RoundedCornerShape(50),
                         color = nestedBgColor,
                     ) {
                         Text(
-                            text = stringResource(R.string.results_zones, itinerary.zoneIds.joinToString(" + ")),
+                            text = fareText,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

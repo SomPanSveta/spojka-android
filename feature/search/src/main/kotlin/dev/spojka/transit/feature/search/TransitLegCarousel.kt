@@ -79,6 +79,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import dev.spojka.transit.core.model.GtfsTime
+import dev.spojka.transit.core.model.RouteType
+import dev.spojka.transit.core.model.TrainCategoryHelper
 import dev.spojka.transit.core.routing.IntermediateStop
 import dev.spojka.transit.core.routing.ItineraryLeg
 import dev.spojka.transit.core.routing.RealtimeTripStatus
@@ -404,10 +406,34 @@ private fun TransitLegCardBody(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                VehicleAttributeRow(
-                    wheelchairAccessible = leg.wheelchairAccessible,
-                    bikesAllowed = leg.bikesAllowed,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val trainCategory = remember(leg.routeType, leg.routeShortName) {
+                        TrainCategoryHelper.resolve(leg.routeType, leg.routeShortName)
+                    }
+                    if (trainCategory != null) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.8f),
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        ) {
+                            Text(
+                                text = trainCategory.label(java.util.Locale.getDefault().language),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                    VehicleAttributeRow(
+                        wheelchairAccessible = leg.wheelchairAccessible,
+                        bikesAllowed = leg.bikesAllowed,
+                    )
+                }
             }
             DelayBadge(
                 delaySeconds = leg.delaySeconds,
@@ -470,6 +496,7 @@ private fun TransitLegCardBody(
                 timeText = GtfsTime.formatToDisplayTime(leg.startTimeSec),
                 stopName = leg.fromStopName,
                 platformCode = leg.fromPlatformCode,
+                isRail = leg.routeType == RouteType.RAIL,
                 lineColor = lineColor,
                 nodeFillColor = cardContainerColor,
                 isStart = true,
@@ -596,6 +623,7 @@ private fun TransitLegCardBody(
                 timeText = GtfsTime.formatToDisplayTime(leg.endTimeSec),
                 stopName = leg.toStopName,
                 platformCode = leg.toPlatformCode,
+                isRail = leg.routeType == RouteType.RAIL,
                 lineColor = lineColor,
                 nodeFillColor = cardContainerColor,
                 isStart = false,
@@ -826,6 +854,7 @@ internal fun StopEndpointRow(
     timeText: String,
     stopName: String,
     platformCode: String?,
+    isRail: Boolean = false,
     lineColor: Color,
     nodeFillColor: Color,
     isStart: Boolean,
@@ -917,7 +946,10 @@ internal fun StopEndpointRow(
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 ) {
                     Text(
-                        text = stringResource(R.string.detail_platform_short, platformCode),
+                        text = stringResource(
+                            if (isRail) R.string.detail_track_short else R.string.detail_platform_short,
+                            platformCode,
+                        ),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,

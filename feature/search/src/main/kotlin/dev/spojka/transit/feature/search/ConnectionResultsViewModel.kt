@@ -120,6 +120,31 @@ class ConnectionResultsViewModel(
         searchInternal(query = altQuery, excludeItineraryKey = itineraryStableKey(itinerary))
     }
 
+    /**
+     * Mid-journey transfer rescue (DB Navigator style): when a transfer is at risk or missed due
+     * to a delayed first leg, re-routes directly from that transfer stop at the delayed arrival
+     * time to the original destination. Falls back to [findAlternativeFor] if no disrupted
+     * transfer stop is found.
+     */
+    fun findAlternativeFromDisruptedTransfer(itinerary: Itinerary) {
+        val baseQuery = _uiState.value.query ?: return
+        val zone = runCatching { ZoneId.of(baseQuery.timezone) }.getOrElse { ZoneId.of("Europe/Prague") }
+        val nowZdt = clock.instant().atZone(zone)
+        val itineraryDate = parseServiceDate(itinerary.serviceDateIso) ?: baseQuery.serviceDate
+        val rescueQuery = TransferRescueResolver.buildRescueQuery(
+            baseQuery = baseQuery,
+            itinerary = itinerary,
+            serviceDate = itineraryDate,
+            nowDate = nowZdt.toLocalDate(),
+            nowSec = nowZdt.toLocalTime().toSecondOfDay(),
+        )
+        if (rescueQuery != null) {
+            searchInternal(query = rescueQuery, excludeItineraryKey = null)
+        } else {
+            findAlternativeFor(itinerary)
+        }
+    }
+
     private fun searchInternal(
         query: RouteQuery,
         excludeItineraryKey: String?,

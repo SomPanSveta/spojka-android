@@ -1,6 +1,5 @@
 package dev.spojka.transit.feature.search
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -10,13 +9,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -27,8 +24,10 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsNone
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -41,9 +40,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -57,6 +60,35 @@ import dev.spojka.transit.core.ui.components.LineBadge
 import dev.spojka.transit.core.ui.components.PulsingLiveDot
 import dev.spojka.transit.core.ui.theme.TransportModeStyles
 
+/**
+ * Primary zero-border tonal card surface: pure crisp white (`surfaceContainerLowest`) on a cool
+ * neutral Light canvas, and elevated charcoal (`surfaceContainerLow`) on Dark / AMOLED canvases.
+ */
+@Composable
+internal fun spojCardSurfaceColor(): Color {
+    val scheme = MaterialTheme.colorScheme
+    return if (scheme.background.luminance() > 0.5f) {
+        scheme.surfaceContainerLowest
+    } else {
+        scheme.surfaceContainerLow
+    }
+}
+
+/**
+ * Soft nested tonal container used inside primary cards (unified input wells, transfer boxes,
+ * inline suggestion panels, and subtle badges) without 1 dp wireframe borders.
+ */
+@Composable
+internal fun spojNestedSurfaceColor(): Color =
+    MaterialTheme.colorScheme.surfaceContainer
+
+/**
+ * Elevated pill surface used for floating duration pills and active nested badges.
+ */
+@Composable
+internal fun spojPillSurfaceColor(): Color =
+    MaterialTheme.colorScheme.surfaceContainerHigh
+
 @Composable
 internal fun PinnedRouteCard(
     route: PinnedRoute,
@@ -69,24 +101,32 @@ internal fun PinnedRouteCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 52.dp)
+            .defaultMinSize(minHeight = 56.dp)
             .clickable(role = Role.Button, onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = spojCardSurfaceColor()),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Bookmark,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp),
-            )
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                modifier = Modifier.size(30.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Bookmark,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "${route.originLabel} → ${route.destLabel}",
@@ -161,10 +201,8 @@ internal fun InlinePlaceSuggestionsPanel(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        tonalElevation = 1.dp,
+        shape = RoundedCornerShape(16.dp),
+        color = spojNestedSurfaceColor(),
     ) {
         Column(
             modifier = Modifier
@@ -302,8 +340,8 @@ internal fun InlinePlaceSuggestionsPanel(
                                                     )
                                                 )
                                             },
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = MaterialTheme.colorScheme.surface,
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = spojCardSurfaceColor(),
                                     ) {
                                         Text(
                                             text = stringResource(R.string.picker_platform_item, platLabel),
@@ -319,7 +357,9 @@ internal fun InlinePlaceSuggestionsPanel(
             }
 
             if (searchState.addresses.isNotEmpty()) {
-                if (searchState.stopGroups.isNotEmpty()) HorizontalDivider()
+                if (searchState.stopGroups.isNotEmpty()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                }
                 Text(
                     text = stringResource(R.string.picker_section_addresses),
                     style = MaterialTheme.typography.labelMedium,
@@ -362,7 +402,9 @@ internal fun InlinePlaceSuggestionsPanel(
             }
 
             if (searchState.matchingRoutes.isNotEmpty()) {
-                if (searchState.stopGroups.isNotEmpty() || searchState.addresses.isNotEmpty()) HorizontalDivider()
+                if (searchState.stopGroups.isNotEmpty() || searchState.addresses.isNotEmpty()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                }
                 Text(
                     text = stringResource(R.string.picker_section_lines),
                     style = MaterialTheme.typography.labelMedium,
@@ -377,8 +419,8 @@ internal fun InlinePlaceSuggestionsPanel(
                     searchState.matchingRoutes.take(8).forEach { route ->
                         Surface(
                             modifier = Modifier.clickable { onSelectRoute(route) },
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(10.dp),
+                            color = spojCardSurfaceColor(),
                         ) {
                             LineBadge(
                                 routeShortName = route.shortName,
@@ -466,20 +508,20 @@ internal fun ShortcutCard(
 ) {
     Card(
         modifier = modifier
-            .defaultMinSize(minHeight = 82.dp)
+            .defaultMinSize(minHeight = 84.dp)
             .combinedClickable(
                 role = Role.Button,
                 onClick = onClick,
                 onLongClick = onEdit,
             ),
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        colors = CardDefaults.cardColors(containerColor = spojCardSurfaceColor()),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight()
-                .padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                .padding(start = 12.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -491,7 +533,7 @@ internal fun ShortcutCard(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f),
                         modifier = Modifier.size(28.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -519,7 +561,7 @@ internal fun ShortcutCard(
                             Icons.Rounded.Edit,
                             contentDescription = stringResource(R.string.shortcut_edit_cd),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(15.dp),
                         )
                     }
                 }
@@ -531,83 +573,219 @@ internal fun ShortcutCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(end = 4.dp),
+                    modifier = Modifier.padding(end = 2.dp),
                 )
             }
 
-            // Full-width bottom live status strip (keeps both cards visually balanced)
+            // Full-width bottom live status tonal pill (keeps both cards visually balanced)
             if (preview != null) {
                 val modeStyle = TransportModeStyles.resolve(
                     routeType = preview.firstRouteType,
                     routeShortName = preview.firstRouteShortName,
                     routeColorHex = preview.firstRouteColor,
                 )
-                Row(
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    color = spojNestedSurfaceColor(),
                 ) {
-                    if (preview.isRealtime) {
-                        PulsingLiveDot(
-                            color = MaterialTheme.colorScheme.primary,
-                            size = 6.dp,
-                        )
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = modeStyle.badgeColor,
-                        contentColor = modeStyle.onBadgeColor,
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        if (preview.isRealtime) {
+                            PulsingLiveDot(
+                                color = MaterialTheme.colorScheme.primary,
+                                size = 6.dp,
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = modeStyle.badgeColor,
+                            contentColor = modeStyle.onBadgeColor,
+                        ) {
+                            Text(
+                                text = preview.firstRouteShortName,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                            )
+                        }
+                        val depLabel = if (preview.departInMinutes < 1) {
+                            stringResource(R.string.shortcut_preview_now, preview.totalDurationMinutes)
+                        } else {
+                            stringResource(
+                                R.string.shortcut_preview_in_min,
+                                preview.departInMinutes,
+                                preview.totalDurationMinutes,
+                            )
+                        }
                         Text(
-                            text = preview.firstRouteShortName,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
+                            text = depLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    val depLabel = if (preview.departInMinutes < 1) {
-                        stringResource(R.string.shortcut_preview_now, preview.totalDurationMinutes)
-                    } else {
-                        stringResource(
-                            R.string.shortcut_preview_in_min,
-                            preview.departInMinutes,
-                            preview.totalDurationMinutes,
-                        )
-                    }
-                    Text(
-                        text = depLabel,
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
             } else if (isAtLocation) {
-                Row(
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    color = spojNestedSurfaceColor(),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.LocationOn,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.shortcut_here),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.LocationOn,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.shortcut_here),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                        )
+                    }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun FavoriteStopCard(
+    card: FavoriteStopCardUiModel,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) {},
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = spojCardSurfaceColor()),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                    modifier = Modifier.size(26.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Rounded.Star,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
+                }
+                Text(
+                    text = card.favorite.stopName,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            card.nextDepartures.forEach { snippet ->
+                SnippetRow(snippet)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun NearbyStopCard(
+    nearby: NearbyStopCardUiModel,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) {},
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = spojCardSurfaceColor()),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = nearby.stop.stopName,
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = spojNestedSurfaceColor(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Navigation,
+                            contentDescription = nearby.compassLabel,
+                            modifier = Modifier
+                                .size(14.dp)
+                                .rotate(nearby.bearingDegrees),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = "${nearby.distanceMeters} m ${nearby.compassLabel}",
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+            }
+            nearby.nextDepartures.forEach { snippet ->
+                SnippetRow(snippet)
             }
         }
     }
@@ -636,7 +814,7 @@ internal fun SnippetRow(snippet: HomeDepartureSnippet) {
         )
         DelayBadge(delaySeconds = snippet.delaySeconds, isRealtime = snippet.isRealtime)
         if (snippet.isRealtime && snippet.countdownMinutes < 1) {
-            dev.spojka.transit.core.ui.components.PulsingLiveDot(
+            PulsingLiveDot(
                 color = MaterialTheme.colorScheme.primary,
                 size = 7.dp,
             )

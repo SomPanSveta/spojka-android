@@ -1,6 +1,7 @@
 package dev.spojka.transit.feature.search
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -61,6 +62,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -71,11 +75,14 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.spojka.transit.core.model.GtfsTime
 import dev.spojka.transit.core.model.RouteType
 import dev.spojka.transit.core.routing.Itinerary
+import dev.spojka.transit.core.routing.ItineraryLeg
 import dev.spojka.transit.core.routing.TimelineSegmentType
 import dev.spojka.transit.core.routing.TransferRisk
 import dev.spojka.transit.core.ui.components.EmptyStateCard
@@ -86,7 +93,6 @@ import dev.spojka.transit.core.ui.theme.ContrastUtils
 import dev.spojka.transit.core.ui.theme.TransportModeStyles
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
-import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
@@ -103,7 +109,10 @@ fun ConnectionResultsScreen(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxSize()) {
-        Surface(tonalElevation = 2.dp) {
+        Surface(
+            color = spojCardSurfaceColor(),
+            shadowElevation = 1.dp,
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -234,7 +243,7 @@ fun ConnectionResultsScreen(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (state.itineraries.isNotEmpty()) {
@@ -373,6 +382,14 @@ private fun ItineraryResultCard(
     }
     val worstRisk = itinerary.legs.maxOfOrNull { it.transferRisk } ?: TransferRisk.SAFE
     val transfers = remember(itinerary) { ResultTransferExtractor.extract(itinerary) }
+    val boardingStopName = remember(itinerary) {
+        itinerary.transitLegs.firstOrNull()?.fromStopName?.takeIf { it.isNotBlank() }
+            ?: (itinerary.legs.firstOrNull() as? ItineraryLeg.WalkLeg)?.fromName.orEmpty()
+    }
+    val destinationStopName = remember(itinerary) {
+        itinerary.transitLegs.lastOrNull()?.toStopName?.takeIf { it.isNotBlank() }
+            ?: (itinerary.legs.lastOrNull() as? ItineraryLeg.WalkLeg)?.toName.orEmpty()
+    }
     val leaveStatus = remember(itinerary, leaveNowSec, includeWalkingTime) {
         if (leaveNowSec == null) null
         else {
@@ -389,43 +406,179 @@ private fun ItineraryResultCard(
         }
     }
 
+    val cardBgColor = spojCardSurfaceColor()
+    val nestedBgColor = spojNestedSurfaceColor()
+    val pillBgColor = spojPillSurfaceColor()
+    val primaryTrackDotColor = MaterialTheme.colorScheme.primary
+    val destTrackDotColor = MaterialTheme.colorScheme.tertiary
+    val trackLineColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.36f)
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 48.dp)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) {},
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = cardBgColor),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // Departure -> Arrival + Duration
-            Row(
+            // Asymmetric Departure — Centered Duration Track & Pill — Arrival Hero Section
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text(
-                    text = "${GtfsTime.formatToDisplayTime(itinerary.departureTimeSec)} → ${GtfsTime.formatToDisplayTime(itinerary.arrivalTimeSec)}",
-                    style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = stringResource(R.string.results_duration_min, totalMin),
-                    style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    // Left: Large bold tabular departure time (22.sp, tnum)
+                    Text(
+                        text = GtfsTime.formatToDisplayTime(itinerary.departureTimeSec),
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontSize = 22.sp,
+                            lineHeight = 26.sp,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+
+                    // Center connector: horizontal dotted track + small end dots + centered tonal duration pill
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(14.dp),
+                        ) {
+                            val cy = size.height / 2f
+                            val dotRadius = 2.8.dp.toPx()
+                            val startX = dotRadius + 1.dp.toPx()
+                            val endX = size.width - dotRadius - 1.dp.toPx()
+                            val lineStart = startX + dotRadius + 3.dp.toPx()
+                            val lineEnd = endX - dotRadius - 3.dp.toPx()
+
+                            // Left origin hollow dot
+                            drawCircle(
+                                color = primaryTrackDotColor,
+                                radius = dotRadius,
+                                center = Offset(startX, cy),
+                                style = Stroke(width = 1.8.dp.toPx()),
+                            )
+
+                            // Horizontal dotted track
+                            if (lineEnd > lineStart) {
+                                drawLine(
+                                    color = trackLineColor,
+                                    start = Offset(lineStart, cy),
+                                    end = Offset(lineEnd, cy),
+                                    strokeWidth = 1.6.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                    pathEffect = PathEffect.dashPathEffect(
+                                        floatArrayOf(2.5.dp.toPx(), 4.5.dp.toPx()),
+                                        0f,
+                                    ),
+                                )
+                            }
+
+                            // Right destination accent dot
+                            drawCircle(
+                                color = destTrackDotColor,
+                                radius = dotRadius + 0.4.dp.toPx(),
+                                center = Offset(endX, cy),
+                            )
+                        }
+
+                        // Card-background halo mask + floating tonal duration pill
+                        Box(
+                            modifier = Modifier
+                                .background(cardBgColor, RoundedCornerShape(50))
+                                .padding(horizontal = 4.dp),
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = pillBgColor,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.results_duration_min, totalMin),
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp),
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontSize = 12.sp,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+
+                    // Right: Large bold tabular arrival time (22.sp, tnum)
+                    Text(
+                        text = GtfsTime.formatToDisplayTime(itinerary.arrivalTimeSec),
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontSize = 22.sp,
+                            lineHeight = 26.sp,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+
+                // Boarding stop name (Left) & Destination stop name (Right, Alignment.End) directly underneath
+                if (boardingStopName.isNotBlank() || destinationStopName.isNotBlank()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = boardingStopName,
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = destinationStopName,
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.End,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
 
             if (leaveStatus != null && leaveStatus !is LeaveNowStatus.AlreadyBoarded) {
                 ResultLeaveCountdownBadge(
                     status = leaveStatus,
+                    cardBackgroundColor = cardBgColor,
                     includeWalkingTime = includeWalkingTime,
                 )
             }
@@ -435,15 +588,15 @@ private fun ItineraryResultCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(10.dp)
-                        .clip(RoundedCornerShape(5.dp)),
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(50)),
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     itinerary.timelineSegments.forEach { seg ->
                         val weight = seg.proportion.coerceAtLeast(0.05f)
                         val color = when (seg.type) {
-                            TimelineSegmentType.WALK -> MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
-                            TimelineSegmentType.WAIT -> MaterialTheme.colorScheme.surfaceVariant
+                            TimelineSegmentType.WALK -> MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                            TimelineSegmentType.WAIT -> nestedBgColor
                             TimelineSegmentType.TRANSIT -> TransportModeStyles.resolve(
                                 routeType = seg.routeType ?: RouteType.BUS,
                                 routeShortName = seg.routeShortName.orEmpty(),
@@ -453,14 +606,15 @@ private fun ItineraryResultCard(
                         Box(
                             modifier = Modifier
                                 .weight(weight)
-                                .height(10.dp)
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(3.dp))
                                 .background(color)
                         )
                     }
                 }
             }
 
-            // Line badges sequence with explicit transfer arrows + prominent transfer/direct pill
+            // Line badges sequence with explicit transfer arrows + borderless tonal transfer/direct pill
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -493,28 +647,23 @@ private fun ItineraryResultCard(
                 Spacer(Modifier.width(8.dp))
                 val hasTransfers = itinerary.transferCount > 0 || transfers.isNotEmpty()
                 val transferPillBg = when {
-                    !hasTransfers -> MaterialTheme.colorScheme.secondaryContainer
+                    !hasTransfers -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.78f)
                     worstRisk == TransferRisk.MISSED -> Color(0xFFC62828)
                     worstRisk == TransferRisk.TIGHT -> ContrastUtils.warningBannerBackground()
-                    else -> MaterialTheme.colorScheme.primaryContainer
+                    else -> nestedBgColor
                 }
                 val transferPillFg = when {
                     !hasTransfers -> MaterialTheme.colorScheme.onSecondaryContainer
                     worstRisk != TransferRisk.SAFE -> Color.White
-                    else -> MaterialTheme.colorScheme.onPrimaryContainer
+                    else -> MaterialTheme.colorScheme.onSurface
                 }
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(50),
                     color = transferPillBg,
                     contentColor = transferPillFg,
-                    border = if (hasTransfers && worstRisk == TransferRisk.SAFE) {
-                        BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
-                    } else {
-                        null
-                    },
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
@@ -523,6 +672,11 @@ private fun ItineraryResultCard(
                                 imageVector = Icons.Rounded.SwapHoriz,
                                 contentDescription = null,
                                 modifier = Modifier.size(14.dp),
+                                tint = if (worstRisk != TransferRisk.SAFE) {
+                                    Color.White
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
                             )
                         }
                         Text(
@@ -536,29 +690,29 @@ private fun ItineraryResultCard(
                 }
             }
 
-            // Immediate transfer breakdown right on the card (stop name, arrival -> departure, wait & walk)
+            // Immediate transfer breakdown right on the card (soft tonal fill, border ONLY on TIGHT/MISSED)
             if (transfers.isNotEmpty()) {
-                val transferBoxBorderColor = when (worstRisk) {
-                    TransferRisk.MISSED -> Color(0xFFC62828).copy(alpha = 0.55f)
-                    TransferRisk.TIGHT -> ContrastUtils.warningBannerBackground().copy(alpha = 0.55f)
-                    TransferRisk.SAFE -> MaterialTheme.colorScheme.outlineVariant
+                val warningBorder = when (worstRisk) {
+                    TransferRisk.MISSED -> BorderStroke(1.dp, Color(0xFFC62828).copy(alpha = 0.55f))
+                    TransferRisk.TIGHT -> BorderStroke(1.dp, ContrastUtils.warningBannerBackground().copy(alpha = 0.55f))
+                    TransferRisk.SAFE -> null
                 }
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                    border = BorderStroke(1.dp, transferBoxBorderColor),
+                    shape = RoundedCornerShape(12.dp),
+                    color = nestedBgColor,
+                    border = warningBorder,
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         transfers.forEachIndexed { idx, transfer ->
                             if (idx > 0) {
                                 HorizontalDivider(
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
                                 )
                             }
                             TransferSummaryRow(transfer = transfer)
@@ -575,13 +729,14 @@ private fun ItineraryResultCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = RoundedCornerShape(50),
+                        color = nestedBgColor,
                     ) {
                         Text(
                             text = stringResource(R.string.results_zones, itinerary.zoneIds.joinToString(" + ")),
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
                             style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
@@ -593,14 +748,14 @@ private fun ItineraryResultCard(
                 val isCritical = itinerary.hasCanceledLeg || worstRisk == TransferRisk.MISSED
                 val bannerColor = if (isCritical) Color(0xFFC62828) else ContrastUtils.warningBannerBackground()
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(12.dp),
                     color = bannerColor,
                     contentColor = Color.White,
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row(
@@ -626,7 +781,7 @@ private fun ItineraryResultCard(
                                 containerColor = Color.White,
                                 contentColor = bannerColor,
                             ),
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(50),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -662,11 +817,11 @@ private fun TransferSummaryRow(transfer: ResultTransferSummary) {
     val waitBg = when (transfer.risk) {
         TransferRisk.MISSED -> Color(0xFFC62828)
         TransferRisk.TIGHT -> ContrastUtils.warningBannerBackground()
-        TransferRisk.SAFE -> MaterialTheme.colorScheme.secondaryContainer
+        TransferRisk.SAFE -> spojPillSurfaceColor()
     }
     val waitFg = when (transfer.risk) {
         TransferRisk.MISSED, TransferRisk.TIGHT -> Color.White
-        TransferRisk.SAFE -> MaterialTheme.colorScheme.onSecondaryContainer
+        TransferRisk.SAFE -> MaterialTheme.colorScheme.onSurface
     }
     val waitLabel = if (transfer.risk == TransferRisk.MISSED || transfer.waitMinutes < 0) {
         stringResource(R.string.results_transfer_missed_short)
@@ -712,14 +867,14 @@ private fun TransferSummaryRow(transfer: ResultTransferSummary) {
                 overflow = TextOverflow.Ellipsis,
             )
             Surface(
-                shape = RoundedCornerShape(6.dp),
+                shape = RoundedCornerShape(50),
                 color = waitBg,
                 contentColor = waitFg,
             ) {
                 Text(
                     text = waitLabel,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     softWrap = false,
@@ -729,7 +884,7 @@ private fun TransferSummaryRow(transfer: ResultTransferSummary) {
         Text(
             text = metadataLine,
             modifier = Modifier.padding(start = 22.dp),
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -740,6 +895,7 @@ private fun TransferSummaryRow(transfer: ResultTransferSummary) {
 @Composable
 private fun ResultLeaveCountdownBadge(
     status: LeaveNowStatus,
+    cardBackgroundColor: Color,
     includeWalkingTime: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
@@ -755,7 +911,7 @@ private fun ResultLeaveCountdownBadge(
             }
             LeaveBadgeStyle(
                 bg = Color(0xFF1B5E20).copy(alpha = 0.14f),
-                fg = ContrastUtils.liveGreenForeground(MaterialTheme.colorScheme.surfaceContainerLow),
+                fg = ContrastUtils.liveGreenForeground(cardBackgroundColor),
                 icon = if (includeWalkingTime && status.walkMinutes > 0) Icons.AutoMirrored.Rounded.DirectionsWalk else Icons.Rounded.Schedule,
                 text = label,
             )
@@ -777,12 +933,12 @@ private fun ResultLeaveCountdownBadge(
 
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(50),
         color = bg,
         contentColor = fg,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {

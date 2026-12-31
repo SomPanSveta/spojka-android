@@ -2,6 +2,7 @@ package dev.spojka.transit.core.ui.theme
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -40,14 +41,21 @@ internal val SpojLightColorScheme = lightColorScheme(
     onTertiary = Color.White,
     tertiaryContainer = Color(0xFFFFDBC8),
     onTertiaryContainer = Color(0xFF331200),
-    background = Color(0xFFEEF2F7),
+    background = Color(0xFFF3F5F9),
     onBackground = Color(0xFF14171D),
-    surface = Color(0xFFFFFFFF),
+    surface = Color(0xFFF3F5F9),
     onSurface = Color(0xFF14171D),
-    surfaceVariant = Color(0xFFE1E7F0),
+    surfaceVariant = Color(0xFFE3E8F0),
     onSurfaceVariant = Color(0xFF3B4049),
+    surfaceBright = Color(0xFFFFFFFF),
+    surfaceDim = Color(0xFFD9DEE8),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFFFFFFF),
+    surfaceContainer = Color(0xFFEEF1F6),
+    surfaceContainerHigh = Color(0xFFE5E9F0),
+    surfaceContainerHighest = Color(0xFFDCE1EA),
     outline = Color(0xFF5E6472),
-    outlineVariant = Color(0xFFC3CBD7),
+    outlineVariant = Color(0xFFC5CDD9),
     error = Color(0xFFB71C1C),
     onError = Color.White,
     errorContainer = Color(0xFFFFDAD6),
@@ -67,14 +75,21 @@ internal val SpojDarkColorScheme = darkColorScheme(
     onTertiary = Color(0xFF542100),
     tertiaryContainer = Color(0xFF773100),
     onTertiaryContainer = Color(0xFFFFDBC8),
-    background = Color(0xFF0E1117),
+    background = Color(0xFF0E1116),
     onBackground = Color(0xFFE8ECF4),
-    surface = Color(0xFF171C26),
+    surface = Color(0xFF0E1116),
     onSurface = Color(0xFFE8ECF4),
     surfaceVariant = Color(0xFF252B36),
     onSurfaceVariant = Color(0xFFCBD2DF),
+    surfaceBright = Color(0xFF343B48),
+    surfaceDim = Color(0xFF0A0D11),
+    surfaceContainerLowest = Color(0xFF0A0D11),
+    surfaceContainerLow = Color(0xFF171B22),
+    surfaceContainer = Color(0xFF1E232C),
+    surfaceContainerHigh = Color(0xFF262C37),
+    surfaceContainerHighest = Color(0xFF303744),
     outline = Color(0xFF8C95A6),
-    outlineVariant = Color(0xFF363E4E),
+    outlineVariant = Color(0xFF343C4B),
     error = Color(0xFFFFB4AB),
     onError = Color(0xFF690005),
     errorContainer = Color(0xFF93000A),
@@ -83,14 +98,60 @@ internal val SpojDarkColorScheme = darkColorScheme(
 
 internal val SpojAmoledColorScheme = SpojDarkColorScheme.copy(
     background = Color.Black,
-    surface = Color(0xFF0D1016),
-    outlineVariant = Color(0xFF333B4A),
-    surfaceContainerLowest = Color.Black,
-    surfaceContainerLow = Color(0xFF0A0A0A),
-    surfaceContainer = Color(0xFF121212),
-    surfaceContainerHigh = Color(0xFF1A1A1A),
-    surfaceContainerHighest = Color(0xFF242424),
+    surface = Color.Black,
+    surfaceBright = Color(0xFF2D3340),
+    surfaceDim = Color.Black,
+    surfaceContainerLowest = Color(0xFF090B0F),
+    surfaceContainerLow = Color(0xFF12151B),
+    surfaceContainer = Color(0xFF1A1E26),
+    surfaceContainerHigh = Color(0xFF232833),
+    surfaceContainerHighest = Color(0xFF2D3340),
+    outlineVariant = Color(0xFF2E3543),
 )
+
+private fun ColorScheme.withSpojTonalSurfaces(
+    useDark: Boolean,
+    useAmoled: Boolean,
+): ColorScheme = when {
+    useAmoled -> copy(
+        background = SpojAmoledColorScheme.background,
+        surface = SpojAmoledColorScheme.surface,
+        surfaceBright = SpojAmoledColorScheme.surfaceBright,
+        surfaceDim = SpojAmoledColorScheme.surfaceDim,
+        surfaceContainerLowest = SpojAmoledColorScheme.surfaceContainerLowest,
+        surfaceContainerLow = SpojAmoledColorScheme.surfaceContainerLow,
+        surfaceContainer = SpojAmoledColorScheme.surfaceContainer,
+        surfaceContainerHigh = SpojAmoledColorScheme.surfaceContainerHigh,
+        surfaceContainerHighest = SpojAmoledColorScheme.surfaceContainerHighest,
+        outlineVariant = SpojAmoledColorScheme.outlineVariant,
+    )
+    useDark -> copy(
+        background = SpojDarkColorScheme.background,
+        surface = SpojDarkColorScheme.surface,
+        surfaceVariant = SpojDarkColorScheme.surfaceVariant,
+        surfaceBright = SpojDarkColorScheme.surfaceBright,
+        surfaceDim = SpojDarkColorScheme.surfaceDim,
+        surfaceContainerLowest = SpojDarkColorScheme.surfaceContainerLowest,
+        surfaceContainerLow = SpojDarkColorScheme.surfaceContainerLow,
+        surfaceContainer = SpojDarkColorScheme.surfaceContainer,
+        surfaceContainerHigh = SpojDarkColorScheme.surfaceContainerHigh,
+        surfaceContainerHighest = SpojDarkColorScheme.surfaceContainerHighest,
+        outlineVariant = SpojDarkColorScheme.outlineVariant,
+    )
+    else -> copy(
+        background = SpojLightColorScheme.background,
+        surface = SpojLightColorScheme.surface,
+        surfaceVariant = SpojLightColorScheme.surfaceVariant,
+        surfaceBright = SpojLightColorScheme.surfaceBright,
+        surfaceDim = SpojLightColorScheme.surfaceDim,
+        surfaceContainerLowest = SpojLightColorScheme.surfaceContainerLowest,
+        surfaceContainerLow = SpojLightColorScheme.surfaceContainerLow,
+        surfaceContainer = SpojLightColorScheme.surfaceContainer,
+        surfaceContainerHigh = SpojLightColorScheme.surfaceContainerHigh,
+        surfaceContainerHighest = SpojLightColorScheme.surfaceContainerHighest,
+        outlineVariant = SpojLightColorScheme.outlineVariant,
+    )
+}
 
 val SpojTypography = Typography(
     headlineSmall = TextStyle(
@@ -145,27 +206,14 @@ fun SpojTheme(
     val useAmoled = themeMode == SpojThemeMode.AMOLED
 
     val context = LocalContext.current
-    val baseScheme = when {
+    val colorScheme = when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            if (useDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            val dynamicBase = if (useDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            dynamicBase.withSpojTonalSurfaces(useDark = useDark, useAmoled = useAmoled)
         }
         useAmoled -> SpojAmoledColorScheme
         useDark -> SpojDarkColorScheme
         else -> SpojLightColorScheme
-    }
-
-    val colorScheme = if (useAmoled) {
-        baseScheme.copy(
-            background = Color.Black,
-            surface = Color.Black,
-            surfaceContainerLowest = Color.Black,
-            surfaceContainerLow = Color(0xFF0A0A0A),
-            surfaceContainer = Color(0xFF121212),
-            surfaceContainerHigh = Color(0xFF1A1A1A),
-            surfaceContainerHighest = Color(0xFF242424),
-        )
-    } else {
-        baseScheme
     }
 
     MaterialTheme(

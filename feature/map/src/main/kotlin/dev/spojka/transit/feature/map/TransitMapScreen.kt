@@ -37,10 +37,14 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -109,10 +113,12 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -137,6 +143,29 @@ import dev.spojka.transit.core.ui.components.DelayBadge
 import dev.spojka.transit.core.ui.components.LineBadge
 import dev.spojka.transit.core.ui.theme.ContrastUtils
 import org.koin.androidx.compose.koinViewModel
+
+/**
+ * Vertical clearance above the system navigation bar inset for floating map controls,
+ * the highlighted-vehicle mini-pill, and tucked contextual bottom sheets so they sit cleanly
+ * above `SpojAppShell`'s ~76.dp Floating Pill Bottom Navigation bar on the full-bleed map.
+ */
+internal const val FLOATING_BOTTOM_NAV_CLEARANCE_DP = 84
+internal const val MIN_HOST_BOTTOM_CLEARANCE_DP = 16
+
+internal fun computeFloatingOverlayBottomPaddingPx(
+    navBarInsetPx: Int,
+    pillClearancePx: Int,
+    minClearancePx: Int,
+    alreadyInsetFromWindowBottomPx: Int,
+): Int {
+    val targetFromWindowBottomPx = navBarInsetPx.coerceAtLeast(0) + pillClearancePx.coerceAtLeast(0)
+    val effectiveHostInsetPx = alreadyInsetFromWindowBottomPx.coerceAtLeast(0)
+    return if (effectiveHostInsetPx == 0) {
+        targetFromWindowBottomPx
+    } else {
+        (targetFromWindowBottomPx - effectiveHostInsetPx).coerceAtLeast(minClearancePx.coerceAtLeast(0))
+    }
+}
 
 /**
  * Interactive Phase 3 Transit Map Screen built on MapLibre Native + OpenFreeMap vector tiles.
@@ -296,6 +325,32 @@ fun TransitMapScreen(
     var topOverlayHeightPx by remember { mutableIntStateOf(0) }
     var bottomSheetHeightPx by remember { mutableIntStateOf(0) }
 
+    val rootView = LocalView.current
+    val density = LocalDensity.current
+    val navBarBottomPx = WindowInsets.navigationBars.getBottom(density)
+    val pillClearancePx = with(density) { FLOATING_BOTTOM_NAV_CLEARANCE_DP.dp.roundToPx() }
+    val minClearancePx = with(density) { MIN_HOST_BOTTOM_CLEARANCE_DP.dp.roundToPx() }
+    val highlightedPillExtraPx = with(density) { 58.dp.roundToPx() }
+    var alreadyInsetFromWindowBottomPx by remember { mutableIntStateOf(0) }
+
+    val floatingOverlayBottomPaddingPx = computeFloatingOverlayBottomPaddingPx(
+        navBarInsetPx = navBarBottomPx,
+        pillClearancePx = pillClearancePx,
+        minClearancePx = minClearancePx,
+        alreadyInsetFromWindowBottomPx = alreadyInsetFromWindowBottomPx,
+    )
+    val floatingOverlayBottomPaddingDp = with(density) { floatingOverlayBottomPaddingPx.toDp() }
+    val consumedNavBarPadding = PaddingValues(bottom = with(density) { navBarBottomPx.toDp() })
+
+    val highlightedLiveVehicle = remember(uiState.allVehicles, uiState.highlightedVehicleId) {
+        uiState.highlightedVehicleId?.let { vid ->
+            uiState.allVehicles.firstOrNull { it.vehicleId == vid }
+        }
+    }
+    val showHighlightedVehiclePill = !hasBottomSheet &&
+        uiState.highlightedPolyline.isNotEmpty() &&
+        !uiState.highlightedRouteShortName.isNullOrBlank()
+
     val selectedVehicleId = uiState.selectedVehicle?.vehicle?.vehicleId
     LaunchedEffect(selectedVehicleId) {
         isFollowingSelectedVehicle = selectedVehicleId != null
@@ -309,7 +364,31 @@ fun TransitMapScreen(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    val effectiveBottomCameraPaddingPx = if (hasBottomSheet && bottomSheetHeightPx > 0) {
+        bottomSheetHeightPx
+    } else {
+        floatingOverlayBottomPaddingPx
+    }
+    val effectiveAttributionBottomPaddingPx = when {
+        hasBottomSheet && bottomSheetHeightPx > 0 -> bottomSheetHeightPx
+        showHighlightedVehiclePill -> floatingOverlayBottomPaddingPx + highlightedPillExtraPx
+        else -> floatingOverlayBottomPaddingPx
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                val windowHeight = rootView.height
+                if (windowHeight > 0 && coords.size.height > 0) {
+                    val bottomInWindow = (coords.positionInWindow().y + coords.size.height).roundToInt()
+                    val inset = (windowHeight - bottomInWindow).coerceAtLeast(0)
+                    if (inset != alreadyInsetFromWindowBottomPx) {
+                        alreadyInsetFromWindowBottomPx = inset
+                    }
+                }
+            },
+    ) {
         // 1. Fullscreen MapLibre Native Canvas
         MapLibreTransitHost(
             isDarkTheme = isDarkTheme,
@@ -330,7 +409,8 @@ fun TransitMapScreen(
             bikeshareStations = uiState.bikeshareStations,
             followSelectedVehicle = isFollowingSelectedVehicle && selectedVehicleId != null,
             topCameraPaddingPx = topOverlayHeightPx,
-            bottomCameraPaddingPx = if (hasBottomSheet) bottomSheetHeightPx else 0,
+            bottomCameraPaddingPx = effectiveBottomCameraPaddingPx,
+            attributionBottomPaddingPx = effectiveAttributionBottomPaddingPx,
             onViewportChanged = viewModel::onViewportChanged,
             onStopClick = { stopId ->
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -424,22 +504,17 @@ fun TransitMapScreen(
 
         // 2b. Highlighted Vehicle Mini-Pill when the bottom sheet was swiped down
         // Tapping reopens the vehicle's live stop list; tapping [X] clears the route polyline.
-        val highlightedLiveVehicle = remember(uiState.allVehicles, uiState.highlightedVehicleId) {
-            uiState.highlightedVehicleId?.let { vid ->
-                uiState.allVehicles.firstOrNull { it.vehicleId == vid }
-            }
-        }
-        val showHighlightedVehiclePill = !hasBottomSheet &&
-            uiState.highlightedPolyline.isNotEmpty() &&
-            !uiState.highlightedRouteShortName.isNullOrBlank()
-
         AnimatedVisibility(
             visible = showHighlightedVehiclePill,
-            enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-            exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+            enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(animationSpec = tween(200)),
+            exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(animationSpec = tween(160)),
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(start = 14.dp, end = 84.dp, bottom = 22.dp),
+                .padding(
+                    start = 14.dp,
+                    end = 88.dp,
+                    bottom = floatingOverlayBottomPaddingDp,
+                ),
         ) {
             val shortName = uiState.highlightedRouteShortName.orEmpty()
             val routeType = highlightedLiveVehicle?.routeType
@@ -466,14 +541,18 @@ fun TransitMapScreen(
             )
         }
 
-        // 3. Floating Action Controls (smoothly fade out while bottom sheet is open so nothing overlaps)
+        // 3. Tucked Floating Action Controls above the Floating Pill Bottom Bar
+        // Smoothly slide and fade out while a bottom sheet is open so controls never collide.
         AnimatedVisibility(
             visible = !hasBottomSheet,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(animationSpec = tween(200)),
+            exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(animationSpec = tween(160)),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 14.dp, bottom = 20.dp),
+                .padding(
+                    end = 16.dp,
+                    bottom = floatingOverlayBottomPaddingDp,
+                ),
         ) {
             Column(
                 horizontalAlignment = Alignment.End,
@@ -486,6 +565,7 @@ fun TransitMapScreen(
                 ) {
                     SmallFloatingActionButton(
                         onClick = viewModel::onClearPolyline,
+                        shape = CircleShape,
                         containerColor = MaterialTheme.colorScheme.errorContainer,
                         contentColor = MaterialTheme.colorScheme.onErrorContainer,
                     ) {
@@ -498,6 +578,7 @@ fun TransitMapScreen(
 
                 SmallFloatingActionButton(
                     onClick = { showRegionSwitcher = true },
+                    shape = CircleShape,
                     containerColor = MaterialTheme.colorScheme.surface,
                     contentColor = MaterialTheme.colorScheme.onSurface,
                     elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp),
@@ -533,8 +614,10 @@ fun TransitMapScreen(
                             viewModel.onRecenterToActiveRegion()
                         }
                     },
+                    shape = RoundedCornerShape(18.dp),
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.MyLocation,
@@ -545,6 +628,7 @@ fun TransitMapScreen(
         }
 
         // 4. Contextual Bottom Sheet (Stop Detail, Vehicle Detail, or Bikeshare Station)
+        // Tucked cleanly above the Floating Pill Bottom Navigation bar so action buttons never collide.
         val sheetKey: String? = when {
             uiState.selectedStop != null -> "stop_${uiState.selectedStop!!.stop.stopId}"
             uiState.selectedVehicle != null -> "vehicle_${uiState.selectedVehicle!!.vehicle.vehicleId}"
@@ -561,7 +645,13 @@ fun TransitMapScreen(
                     if (hasBottomSheet && !isBottomSheetExpanded) {
                         bottomSheetHeightPx = coords.size.height
                     }
-                },
+                }
+                .padding(
+                    start = if (isBottomSheetExpanded) 0.dp else 10.dp,
+                    end = if (isBottomSheetExpanded) 0.dp else 10.dp,
+                    bottom = floatingOverlayBottomPaddingDp,
+                )
+                .consumeWindowInsets(consumedNavBarPadding),
         ) {
             ExpandableDismissibleSheetContainer(
                 sheetKey = sheetKey,
@@ -576,6 +666,11 @@ fun TransitMapScreen(
                 onDismiss = {
                     isBottomSheetExpanded = false
                     viewModel.onDismissBottomSheet()
+                },
+                modifier = if (isBottomSheetExpanded) {
+                    Modifier
+                } else {
+                    Modifier.clip(RoundedCornerShape(24.dp))
                 },
             ) {
                 AnimatedContent(
@@ -650,6 +745,7 @@ fun TransitMapScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .padding(bottom = 24.dp),
             ) {
                 Text(

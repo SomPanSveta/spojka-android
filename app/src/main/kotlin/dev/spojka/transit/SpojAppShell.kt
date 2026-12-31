@@ -3,23 +3,34 @@ package dev.spojka.transit
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountTree
@@ -38,10 +49,9 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,14 +65,20 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.spojka.transit.core.database.meta.AppSettings
@@ -309,46 +325,33 @@ fun SpojAppShell(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         bottomBar = {
-            NavigationBar {
-                NavigationBarItem(
-                    selected = selectedTab == SpojRootTab.SEARCH,
-                    onClick = {
-                        if (selectedTab != SpojRootTab.SEARCH) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        selectedTab = SpojRootTab.SEARCH
-                    },
-                    icon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    label = { Text(stringResource(R.string.tab_search)) },
-                )
-                NavigationBarItem(
-                    selected = selectedTab == SpojRootTab.DEPARTURES,
-                    onClick = {
-                        if (selectedTab != SpojRootTab.DEPARTURES) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        selectedTab = SpojRootTab.DEPARTURES
-                    },
-                    icon = { Icon(Icons.Rounded.Schedule, contentDescription = null) },
-                    label = { Text(stringResource(R.string.tab_departures)) },
-                )
-                NavigationBarItem(
-                    selected = selectedTab == SpojRootTab.MAP,
-                    onClick = {
+            SpojFloatingPillBottomBar(
+                selectedTab = selectedTab,
+                onSelectSearch = {
+                    if (selectedTab != SpojRootTab.SEARCH) {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        mapOpenNonce++
-                        mapNavArgs = MapNavArgs(recenterOnUserNonce = mapOpenNonce)
-                        selectedTab = SpojRootTab.MAP
-                    },
-                    icon = { Icon(Icons.Rounded.Map, contentDescription = null) },
-                    label = { Text(stringResource(R.string.tab_map)) },
-                )
-                NavigationBarItem(
-                    selected = selectedTab == SpojRootTab.MORE,
-                    onClick = {
-                        if (selectedTab != SpojRootTab.MORE) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        selectedTab = SpojRootTab.MORE
-                    },
-                    icon = { Icon(Icons.Rounded.MoreHoriz, contentDescription = null) },
-                    label = { Text(stringResource(R.string.tab_more)) },
-                )
-            }
+                    }
+                    selectedTab = SpojRootTab.SEARCH
+                },
+                onSelectDepartures = {
+                    if (selectedTab != SpojRootTab.DEPARTURES) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                    selectedTab = SpojRootTab.DEPARTURES
+                },
+                onSelectMap = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    mapOpenNonce++
+                    mapNavArgs = MapNavArgs(recenterOnUserNonce = mapOpenNonce)
+                    selectedTab = SpojRootTab.MAP
+                },
+                onSelectMore = {
+                    if (selectedTab != SpojRootTab.MORE) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                    selectedTab = SpojRootTab.MORE
+                },
+            )
         },
     ) { innerPadding ->
         val contentModifier = Modifier
@@ -441,10 +444,8 @@ fun SpojAppShell(
                     departuresViewModel.openStop(regionId, stop.stopId)
                     selectedTab = SpojRootTab.DEPARTURES
                 },
-                // Let the vector map draw edge-to-edge behind the status bar so floating filter chips sit directly on the map
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(bottom = innerPadding.calculateBottomPadding()),
+                // Let the vector map draw full-bleed edge-to-edge behind both the status bar and the floating pill bottom bar
+                modifier = Modifier.fillMaxSize(),
             )
 
             SpojRootTab.MORE -> MoreHubScreen(
@@ -480,7 +481,10 @@ private fun MoreHubScreen(
     val languageTag = LocaleHelper.effectiveLanguageTag(language)
 
     Column(modifier = modifier.fillMaxSize()) {
-        PrimaryTabRow(selectedTabIndex = selectedSubTab.ordinal) {
+        PrimaryTabRow(
+            selectedTabIndex = selectedSubTab.ordinal,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
             MoreHubTab(
                 selected = selectedSubTab == MoreSubTab.OVERVIEW,
                 icon = Icons.Rounded.WarningAmber,
@@ -571,8 +575,10 @@ private fun MoreHubScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { onOpenFavoriteDepartures(fav.regionId, fav.stopId) },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            ),
                         ) {
                             Row(
                                 modifier = Modifier
@@ -649,6 +655,151 @@ private fun MoreHubScreen(
                 apkDownloadState = regionsState.apkDownloadState,
                 onDownloadApk = regionsViewModel::downloadAppUpdate,
                 onResetApkDownload = regionsViewModel::resetApkDownload,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SpojFloatingPillBottomBar(
+    selectedTab: SpojRootTab,
+    onSelectSearch: () -> Unit,
+    onSelectDepartures: () -> Unit,
+    onSelectMap: () -> Unit,
+    onSelectMore: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            modifier = Modifier
+                .widthIn(max = 440.dp)
+                .fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
+            tonalElevation = 4.dp,
+            shadowElevation = 10.dp,
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .selectableGroup()
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SpojFloatingPillNavItem(
+                    selected = selectedTab == SpojRootTab.SEARCH,
+                    icon = Icons.Rounded.Search,
+                    label = stringResource(R.string.tab_search),
+                    onClick = onSelectSearch,
+                    modifier = Modifier.weight(1f),
+                )
+                SpojFloatingPillNavItem(
+                    selected = selectedTab == SpojRootTab.DEPARTURES,
+                    icon = Icons.Rounded.Schedule,
+                    label = stringResource(R.string.tab_departures),
+                    onClick = onSelectDepartures,
+                    modifier = Modifier.weight(1f),
+                )
+                SpojFloatingPillNavItem(
+                    selected = selectedTab == SpojRootTab.MAP,
+                    icon = Icons.Rounded.Map,
+                    label = stringResource(R.string.tab_map),
+                    onClick = onSelectMap,
+                    modifier = Modifier.weight(1f),
+                )
+                SpojFloatingPillNavItem(
+                    selected = selectedTab == SpojRootTab.MORE,
+                    icon = Icons.Rounded.MoreHoriz,
+                    label = stringResource(R.string.tab_more),
+                    onClick = onSelectMore,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpojFloatingPillNavItem(
+    selected: Boolean,
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val capsuleColor by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            Color.Transparent
+        },
+        animationSpec = tween(durationMillis = 200),
+        label = "spoj_nav_pill_bg",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        animationSpec = tween(durationMillis = 180),
+        label = "spoj_nav_pill_fg",
+    )
+    val iconScale by animateFloatAsState(
+        targetValue = if (selected) 1.06f else 1.0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "spoj_nav_pill_icon_scale",
+    )
+
+    Box(
+        modifier = modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 54.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(capsuleColor)
+            .selectable(
+                selected = selected,
+                onClick = onClick,
+                role = Role.Tab,
+            )
+            .padding(horizontal = 6.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier
+                    .size(22.dp)
+                    .graphicsLayer {
+                        scaleX = iconScale
+                        scaleY = iconScale
+                    },
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                ),
+                color = contentColor,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

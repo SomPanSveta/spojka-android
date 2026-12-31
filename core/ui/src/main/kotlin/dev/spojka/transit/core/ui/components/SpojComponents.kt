@@ -185,7 +185,7 @@ fun LineBadge(
  *  - Deep green "Načas" / "Včas" when live and within +-60s (>= 7.9:1)
  *  - Deep crimson "+X min" when late (>= 5.6:1)
  *  - Deep blue "-X min" when early (>= 8.6:1)
- *  - Outlined "Plán" / "JŘ" when scheduled-only
+ *  - Tonal "Plán" / "JŘ" pill when scheduled-only
  */
 @Composable
 fun DelayBadge(
@@ -196,7 +196,7 @@ fun DelayBadge(
     val isScheduledOnly = !isRealtime || delaySeconds == null
     val (bg, fg, label) = if (isScheduledOnly) {
         Triple(
-            MaterialTheme.colorScheme.surfaceVariant,
+            MaterialTheme.colorScheme.surfaceContainerHigh,
             MaterialTheme.colorScheme.onSurfaceVariant,
             stringResource(R.string.delay_scheduled),
         )
@@ -226,7 +226,6 @@ fun DelayBadge(
         shape = RoundedCornerShape(6.dp),
         color = bg,
         contentColor = fg,
-        border = if (isScheduledOnly) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
     ) {
         Text(
             text = label,
@@ -319,12 +318,7 @@ fun VehicleSourceBadge(
     Surface(
         modifier = modifier.semantics(mergeDescendants = true) {},
         shape = RoundedCornerShape(999.dp),
-        color = if (isLive) liveBg else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-        border = if (isLive) {
-            BorderStroke(1.dp, liveFg.copy(alpha = 0.55f))
-        } else {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-        },
+        color = if (isLive) liveBg else MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
@@ -386,8 +380,7 @@ fun ServiceAlertBanner(
             containerColor = containerColor,
             contentColor = contentColor,
         ),
-        border = BorderStroke(1.dp, contentColor.copy(alpha = 0.35f)),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -495,8 +488,8 @@ fun SkeletonList(
                     .fillMaxWidth()
                     .height(68.dp)
                     .alpha(alpha),
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
             ) {}
         }
     }
@@ -516,9 +509,9 @@ fun EmptyStateCard(
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
     ) {
         Column(

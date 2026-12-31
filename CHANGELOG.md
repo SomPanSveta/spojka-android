@@ -5,6 +5,25 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.15.0] - 2026-12-31
+
+### Changed
+- **Metrópoli Color-Coded Vertical Timeline Spine & Transfer Connector Nodes (`ConnectionDetailScreen`, `TransitLegCarousel`):**
+  - Redesigned transit leg cards around a continuous `6.dp` line-colored vertical timeline spine (`TransportModeStyles` with automatic Light/Dark contrast lifting), pairing `15.sp` tabular (`tnum`) boarding/alighting times with `14.dp` surface-filled station rings, tonal platform micro-pills, expandable intermediate stops with embedded `6.dp` white/surface dots, and zero-border tonal carousel cards.
+  - Replaced boxy bordered walk and transfer cards (including same-stop transfer banners) with sleek vertical dashed `Canvas` connector rows passing through `32.dp` circular walk and risk-aware transfer node badges (`SAFE`, `TIGHT`, `MISSED`).
+  - Aligned the Connection Detail top departure countdown banner with Connection Results when leading walk legs are excluded (`safetyBufferSec = 0`, *Odchod o X min* / *Odchádza teraz*).
+- **Asymmetric Departure — Centered Duration Pill — Arrival Result Cards (`ConnectionResultsScreen`):**
+  - Redesigned `ItineraryResultCard` around a bold `22.sp` tabular Departure — horizontal dotted `Canvas` duration track with origin/destination end dots and a centered tonal duration pill — `22.sp` tabular Arrival hero layout, with 1-line boarding and destination stop subtitles directly underneath and borderless tonal transfer/zone pills.
+- **Unified Zero-Border A→B Search Hero Card & Floating Swap Button (`HomeSearchScreen`, `HomeSearchComponents`):**
+  - Combined *Odkiaľ* and *Kam* into a unified zero-border card featuring a left `Canvas` dotted origin-to-destination connector spine, stacked borderless inputs separated by a hairline divider, a floating circular `40.dp` Swap (`⇅`) button straddling the divider, borderless tonal time preset chips, and polished zero-border shortcut, favorite, and nearby stop cards.
+- **3-Tier Tonal Surface Hierarchy Without Wireframe Borders (`SpojTheme`, `SpojComponents`, `DeparturesScreen`):**
+  - Upgraded Light (`#F3F5F9` canvas → `#FFFFFF` primary cards → `#EEF1F6`/`#E5E9F0`/`#DCE1EA` nested containers), Dark (`#0E1116` → `#171B22` → `#1E232C`/`#262C37`/`#303744`), and AMOLED (`#000000` → `#12151B` → `#1A1E26`/`#232833`/`#2D3340`) themes across both static palettes and Android 12+ dynamic colors, removing 1 dp wireframe `BorderStroke` card outlines across shared badges, alerts, skeletons, and *Odchody*.
+- **Floating Pill Bottom Navigation Bar (`SpojAppShell`):**
+  - Replaced the full-width bottom `NavigationBar` with `SpojFloatingPillBottomBar` (`RoundedCornerShape(28.dp)`, elevated translucent `surfaceContainerHigh`, concentric `22.dp` `primaryContainer` active tab capsules, haptic tab transitions, and full-bleed bottom map rendering).
+- **Calm, Desaturated Transit-First MapLibre Base Map & Tucked Controls (`MapLibreHost`, `TransitMapScreen`, `TransitBaseMapStylerTest`):**
+  - Added pure-Kotlin `TransitBaseMapStyler` on OpenFreeMap `liberty` style load to hide/mute commercial shop and highway-shield clutter, desaturate bright yellow/orange motorway and primary road fills/casings and 2D/3D buildings, and emphasize steel-slate railway and tram tracks while protecting all Spojka custom layers and transit labels.
+  - Tucked bottom-right map FABs, highlighted vehicle mini-pills, MapLibre attribution/compass margins, and floating half-sheets cleanly above the ~`76.dp` Floating Pill Bottom Bar with smooth slide/fade sheet transitions and unit test coverage.
+
 ## [0.14.7] - 2026-12-31
 
 ### Improved

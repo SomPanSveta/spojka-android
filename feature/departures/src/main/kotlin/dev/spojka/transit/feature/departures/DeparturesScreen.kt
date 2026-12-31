@@ -7,7 +7,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -140,7 +139,10 @@ fun DeparturesScreen(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        PrimaryTabRow(selectedTabIndex = state.selectedTab.ordinal) {
+        PrimaryTabRow(
+            selectedTabIndex = state.selectedTab.ordinal,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
             Tab(
                 selected = state.selectedTab == DeparturesModeTab.BOARD,
                 onClick = { departuresViewModel.selectTab(DeparturesModeTab.BOARD) },
@@ -226,8 +228,8 @@ fun DeparturesBoardContent(
     Column(modifier = modifier.fillMaxSize()) {
         // Stop switcher header + favorite star + refresh
         Surface(
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 2.dp,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shadowElevation = 1.dp,
         ) {
             Column(
                 modifier = Modifier
@@ -341,7 +343,7 @@ fun DeparturesBoardContent(
                         }
                     }
                     if (state.searchResults.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             state.searchResults.take(6).forEach { group ->
                                 Surface(
                                     modifier = Modifier
@@ -351,8 +353,8 @@ fun DeparturesBoardContent(
                                             showStopSwitcher = false
                                             onSelectStopGroup(group)
                                         },
-                                    shape = RoundedCornerShape(8.dp),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainer,
                                 ) {
                                     Text(
                                         text = group.primaryStop.stopName,
@@ -544,7 +546,7 @@ private fun DepartureRowCard(
                     if (!dep.platformCode.isNullOrBlank()) {
                         Surface(
                             shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         ) {
                             Text(
                                 text = stringResource(R.string.dep_platform_label, dep.platformCode!!),
@@ -663,7 +665,6 @@ internal fun DepartureOccupancyBadge(
         shape = RoundedCornerShape(6.dp),
         color = bg,
         contentColor = fg,
-        border = BorderStroke(1.dp, fg.copy(alpha = 0.4f)),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
@@ -704,12 +705,11 @@ internal fun ElevatorOutageBanner(
         modifier = modifier
             .fillMaxWidth()
             .semantics { liveRegion = LiveRegionMode.Polite },
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
             containerColor = containerColor,
             contentColor = contentColor,
         ),
-        border = BorderStroke(1.dp, contentColor.copy(alpha = 0.45f)),
     ) {
         Column(
             modifier = Modifier

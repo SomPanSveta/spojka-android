@@ -3,11 +3,11 @@ package dev.spojka.transit.feature.search
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -44,7 +44,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -85,6 +84,7 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import kotlin.math.abs
 
 @Composable
 fun ConnectionDetailScreen(
@@ -129,12 +129,20 @@ fun ConnectionDetailScreen(
             delay(15_000L)
         }
     }
-    val leaveNowStatus = remember(itinerary, currentEffectiveNowSec, isTrackingThis) {
+    val hasLeadingWalk = remember(itinerary) {
+        itinerary.legs.firstOrNull() is ItineraryLeg.WalkLeg
+    }
+    val leaveNowStatus = remember(itinerary, currentEffectiveNowSec, isTrackingThis, hasLeadingWalk) {
         val nearWindow = currentEffectiveNowSec in (itinerary.departureTimeSec - 6 * 3600)..(itinerary.arrivalTimeSec + 3600)
         if (nearWindow) {
             LeaveNowCalculator.evaluate(
                 itinerary = itinerary,
                 nowSec = currentEffectiveNowSec,
+                safetyBufferSec = if (hasLeadingWalk) {
+                    LeaveNowCalculator.DEFAULT_SAFETY_BUFFER_SEC
+                } else {
+                    0
+                },
                 isBoarded = isTrackingThis,
             )
         } else {
@@ -178,14 +186,17 @@ fun ConnectionDetailScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(top = 14.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             // Smart "Kedy vyraziť" (Leave-Now) Banner (auto-refreshing every 15s)
             if (leaveNowStatus != null) {
                 item(key = "leave_now_banner") {
-                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                        LeaveNowBanner(status = leaveNowStatus)
+                    Box(modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp)) {
+                        LeaveNowBanner(
+                            status = leaveNowStatus,
+                            hasLeadingWalk = hasLeadingWalk,
+                        )
                     }
                 }
             }
@@ -196,8 +207,8 @@ fun ConnectionDetailScreen(
                     val isCritical = itinerary.hasCanceledLeg || worstRisk == TransferRisk.MISSED
                     val bannerBg = if (isCritical) Color(0xFFC62828) else ContrastUtils.warningBannerBackground()
                     Surface(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
+                        shape = RoundedCornerShape(16.dp),
                         color = bannerBg,
                         contentColor = Color.White,
                     ) {
@@ -260,7 +271,7 @@ fun ConnectionDetailScreen(
             // Elevator Outages Warning Banner (barrier-free accessibility alert)
             if (elevatorOutages.isNotEmpty()) {
                 item(key = "detail_elevator_outages") {
-                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    Box(modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp)) {
                         ElevatorOutagesBanner(outages = elevatorOutages)
                     }
                 }
@@ -315,7 +326,7 @@ fun ConnectionDetailScreen(
 
             // Interactive MapLibre Mini-Map below the itinerary legs
             item(key = "mini_map_preview") {
-                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                Box(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp)) {
                     ItineraryMiniMap(
                         itinerary = itinerary,
                         onShowItineraryOnMap = { onShowOnFullMap(itinerary) },
@@ -325,11 +336,11 @@ fun ConnectionDetailScreen(
 
             // "Idem týmto spojom" Trip Companion CTA below the map
             item(key = "trip_companion_cta") {
-                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                Box(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp)) {
                     if (isTrackingThis) {
                         Card(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(16.dp),
                         ) {
                             Column(
                                 modifier = Modifier
@@ -415,19 +426,24 @@ fun ConnectionDetailScreen(
 }
 
 @Composable
-private fun LeaveNowBanner(status: LeaveNowStatus) {
+private fun LeaveNowBanner(
+    status: LeaveNowStatus,
+    hasLeadingWalk: Boolean,
+) {
     val surface = MaterialTheme.colorScheme.surface
     val (bgColor, fgColor, icon, text) = when (status) {
         is LeaveNowStatus.LeaveIn -> {
-            val base = if (status.walkMinutes > 0) {
-                stringResource(R.string.leave_now_in_with_walk, status.minutes, status.walkMinutes)
-            } else {
-                stringResource(R.string.leave_now_in_no_walk, status.minutes)
+            val base = when {
+                !hasLeadingWalk -> stringResource(R.string.results_depart_in, status.minutes)
+                status.walkMinutes > 0 -> stringResource(R.string.leave_now_in_with_walk, status.minutes, status.walkMinutes)
+                else -> stringResource(R.string.leave_now_in_no_walk, status.minutes)
             }
-            val full = if (status.delayMinutes > 0) {
-                "$base ${stringResource(R.string.leave_now_in_delayed_suffix, status.delayMinutes).trimStart()}"
-            } else {
-                base
+            val full = when {
+                status.delayMinutes > 0 ->
+                    "$base ${stringResource(R.string.leave_now_in_delayed_suffix, status.delayMinutes).trimStart()}"
+                status.delayMinutes < 0 ->
+                    "$base • ${stringResource(dev.spojka.transit.core.ui.R.string.delay_early_min, abs(status.delayMinutes))}"
+                else -> base
             }
             LeaveNowBannerSpec(
                 bg = MaterialTheme.colorScheme.primaryContainer,
@@ -437,16 +453,27 @@ private fun LeaveNowBanner(status: LeaveNowStatus) {
             )
         }
         is LeaveNowStatus.LeaveNow -> {
-            val msg = if (status.walkMinutes > 0) {
-                stringResource(R.string.leave_now_immediately_with_walk, status.walkMinutes)
-            } else {
-                stringResource(R.string.leave_now_immediately)
+            val base = when {
+                !hasLeadingWalk -> stringResource(R.string.results_depart_now)
+                status.walkMinutes > 0 -> stringResource(R.string.leave_now_immediately_with_walk, status.walkMinutes)
+                else -> stringResource(R.string.leave_now_immediately)
+            }
+            val full = when {
+                status.delayMinutes > 0 ->
+                    "$base ${stringResource(R.string.leave_now_in_delayed_suffix, status.delayMinutes).trimStart()}"
+                status.delayMinutes < 0 ->
+                    "$base • ${stringResource(dev.spojka.transit.core.ui.R.string.delay_early_min, abs(status.delayMinutes))}"
+                else -> base
             }
             LeaveNowBannerSpec(
                 bg = ContrastUtils.warningBannerBackground(),
                 fg = Color.White,
-                icon = Icons.AutoMirrored.Rounded.DirectionsWalk,
-                text = msg,
+                icon = if (hasLeadingWalk) {
+                    Icons.AutoMirrored.Rounded.DirectionsWalk
+                } else {
+                    Icons.Rounded.Schedule
+                },
+                text = full,
             )
         }
         LeaveNowStatus.MissedDeparture -> LeaveNowBannerSpec(
@@ -467,7 +494,7 @@ private fun LeaveNowBanner(status: LeaveNowStatus) {
         modifier = Modifier
             .fillMaxWidth()
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         color = bgColor,
         contentColor = fgColor,
     ) {
@@ -506,7 +533,7 @@ private fun ElevatorOutagesBanner(outages: List<ElevatorOutage>) {
         modifier = Modifier
             .fillMaxWidth()
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         color = bgColor,
         contentColor = Color.White,
     ) {
@@ -559,9 +586,8 @@ private fun DepartureReminderCard(
     onSelectLeadMinutes: (Int) -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier
@@ -622,151 +648,185 @@ private fun DepartureReminderCard(
 @Composable
 private fun WalkLegCard(leg: ItineraryLeg.WalkLeg) {
     val mins = ((leg.durationSec + 30) / 60).coerceAtLeast(1)
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    val fromDisplay = when (leg.fromName) {
+        "Start", "Štart" -> stringResource(R.string.search_my_location)
+        "Cieľ", "Cíl" -> stringResource(R.string.walk_placeholder_destination)
+        else -> leg.fromName
+    }
+    val toDisplay = when (leg.toName) {
+        "Start", "Štart" -> stringResource(R.string.search_my_location)
+        "Cieľ", "Cíl" -> stringResource(R.string.walk_placeholder_destination)
+        else -> leg.toName
+    }
+
+    TimelineConnectorNodeRow(
+        leftLabel = GtfsTime.formatToDisplayTime(leg.startTimeSec),
+        leftLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        badgeContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+        badgeContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        badgeIcon = Icons.AutoMirrored.Rounded.DirectionsWalk,
+        dashedLineColor = MaterialTheme.colorScheme.outlineVariant,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Icon(
-                Icons.AutoMirrored.Rounded.DirectionsWalk,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Column(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text(
                     text = stringResource(R.string.detail_walk_step, leg.distanceMeters, mins),
                     style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
                 )
-                val fromDisplay = when (leg.fromName) {
-                    "Start", "Štart" -> stringResource(R.string.search_my_location)
-                    "Cieľ", "Cíl" -> stringResource(R.string.walk_placeholder_destination)
-                    else -> leg.fromName
-                }
-                val toDisplay = when (leg.toName) {
-                    "Start", "Štart" -> stringResource(R.string.search_my_location)
-                    "Cieľ", "Cíl" -> stringResource(R.string.walk_placeholder_destination)
-                    else -> leg.toName
-                }
                 Text(
-                    text = "$fromDisplay → $toDisplay",
-                    style = MaterialTheme.typography.labelMedium,
+                    text = "${GtfsTime.formatToDisplayTime(leg.startTimeSec)}–${GtfsTime.formatToDisplayTime(leg.endTimeSec)}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
             Text(
-                text = "${GtfsTime.formatToDisplayTime(leg.startTimeSec)}–${GtfsTime.formatToDisplayTime(leg.endTimeSec)}",
-                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                text = "$fromDisplay → $toDisplay",
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TransferLegCard(
     leg: ItineraryLeg.TransferLeg,
     onNavigateToStop: (lat: Double, lon: Double, stopName: String) -> Unit,
 ) {
     val waitMin = ((leg.waitDurationSec + 30) / 60).coerceAtLeast(0)
-    val surfaceColor = MaterialTheme.colorScheme.surface
-    val riskColor = when (leg.transferRisk) {
-        TransferRisk.MISSED -> ContrastUtils.errorForeground(surfaceColor)
-        TransferRisk.TIGHT -> ContrastUtils.warningForeground(surfaceColor)
-        TransferRisk.SAFE -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    val nodeStyle = resolveTransferNodeVisualStyle(leg.transferRisk)
     val navLat = if (leg.toLat > 1.0 && leg.toLon > 1.0) leg.toLat else leg.fromLat
     val navLon = if (leg.toLat > 1.0 && leg.toLon > 1.0) leg.toLon else leg.fromLon
     val navName = leg.toStopName.ifBlank { leg.fromStopName }
     val hasValidCoords = navLat > 1.0 && navLon > 1.0
     var compassExpanded by remember(navName, navLat, navLon) { mutableStateOf(false) }
 
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .animateContentSize(),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Icon(Icons.Rounded.TransferWithinAStation, contentDescription = null, tint = riskColor)
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.detail_transfer_step, waitMin),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = riskColor,
-                    )
-                    if (navName.isNotBlank()) {
-                        Text(
-                            text = navName,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (leg.transferRisk != TransferRisk.SAFE) {
-                        Text(
-                            text = stringResource(
-                                if (leg.transferRisk == TransferRisk.MISSED) R.string.results_risk_missed else R.string.results_risk_tight
-                            ),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = riskColor,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                }
-                if (hasValidCoords) {
-                    IconButton(
-                        onClick = { compassExpanded = !compassExpanded },
-                        modifier = Modifier.size(40.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Explore,
-                            contentDescription = stringResource(R.string.compass_toggle_label),
-                            tint = if (compassExpanded) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    IconButton(
-                        onClick = { onNavigateToStop(navLat, navLon, navName) },
-                        modifier = Modifier.size(40.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Directions,
-                            contentDescription = stringResource(R.string.detail_navigate_stop_cd),
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
-            }
-            if (hasValidCoords && compassExpanded) {
+    TimelineConnectorNodeRow(
+        leftLabel = stringResource(R.string.results_transfer_wait_min, waitMin),
+        leftLabelColor = nodeStyle.accentTextColor,
+        badgeContainerColor = nodeStyle.badgeContainerColor,
+        badgeContentColor = nodeStyle.badgeContentColor,
+        badgeIcon = if (leg.transferRisk == TransferRisk.MISSED) {
+            Icons.Rounded.WarningAmber
+        } else {
+            Icons.Rounded.TransferWithinAStation
+        },
+        dashedLineColor = nodeStyle.dashedLineColor,
+        expandedFooterContent = if (hasValidCoords && compassExpanded) {
+            {
                 PlatformCompassCard(
                     stopName = navName,
                     platformCode = null,
                     targetLat = navLat,
                     targetLon = navLon,
-                    modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
                 )
+            }
+        } else {
+            null
+        },
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.detail_transfer_step, waitMin),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = if (leg.transferRisk != TransferRisk.SAFE) FontWeight.Bold else FontWeight.SemiBold,
+                    color = if (leg.transferRisk != TransferRisk.SAFE) {
+                        nodeStyle.accentTextColor
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                )
+                if (navName.isNotBlank()) {
+                    Text(
+                        text = navName,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (leg.distanceMeters > 0 || leg.transferRisk != TransferRisk.SAFE) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (leg.transferRisk != TransferRisk.SAFE) {
+                            TransferRiskMicroPill(
+                                risk = leg.transferRisk,
+                                containerColor = nodeStyle.pillContainerColor,
+                                contentColor = nodeStyle.pillContentColor,
+                            )
+                        }
+                        if (leg.distanceMeters > 0) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.results_transfer_walk_short,
+                                        leg.distanceMeters,
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (hasValidCoords) {
+                IconButton(
+                    onClick = { compassExpanded = !compassExpanded },
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Explore,
+                        contentDescription = stringResource(R.string.compass_toggle_label),
+                        tint = if (compassExpanded) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                IconButton(
+                    onClick = { onNavigateToStop(navLat, navLon, navName) },
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Directions,
+                        contentDescription = stringResource(R.string.detail_navigate_stop_cd),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
         }
     }

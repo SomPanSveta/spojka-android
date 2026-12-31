@@ -108,6 +108,8 @@ data class RegionDefinition(
     val description: LocalizedName,
     val timezone: String,
     val bbox: BoundingBox,
+    val defaultCenterLat: Double = (bbox.minLat + bbox.maxLat) / 2.0,
+    val defaultCenterLon: Double = (bbox.minLon + bbox.maxLon) / 2.0,
     val enabled: Boolean,
     val capabilities: Set<RegionCapability>,
     val gtfsSource: GtfsSourceConfig,

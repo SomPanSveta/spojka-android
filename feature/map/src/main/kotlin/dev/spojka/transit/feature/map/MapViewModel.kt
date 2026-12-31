@@ -82,10 +82,10 @@ class MapViewModel(
                 isInstalled = false,
             )
         }
-        val initialTarget = defaultProvider?.definition?.bbox?.let { bbox ->
+        val initialTarget = defaultProvider?.definition?.let { def ->
             createCameraTarget(
-                lat = (bbox.minLat + bbox.maxLat) / 2.0,
-                lon = (bbox.minLon + bbox.maxLon) / 2.0,
+                lat = def.defaultCenterLat,
+                lon = def.defaultCenterLon,
                 zoom = DEFAULT_REGION_ZOOM,
                 animate = false,
             )
@@ -752,12 +752,12 @@ class MapViewModel(
     }
 
     fun onRecenterToActiveRegion() {
-        val bbox = regionRegistry.getById(_uiState.value.activeRegionId)?.definition?.bbox ?: return
+        val def = regionRegistry.getById(_uiState.value.activeRegionId)?.definition ?: return
         _uiState.update { state ->
             state.copy(
                 cameraTarget = createCameraTarget(
-                    lat = (bbox.minLat + bbox.maxLat) / 2.0,
-                    lon = (bbox.minLon + bbox.maxLon) / 2.0,
+                    lat = def.defaultCenterLat,
+                    lon = def.defaultCenterLon,
                     zoom = DEFAULT_REGION_ZOOM,
                     animate = true,
                 )
@@ -768,7 +768,8 @@ class MapViewModel(
     private fun switchToRegionInternal(regionId: String, moveCamera: Boolean) {
         val provider = regionRegistry.getById(regionId) ?: return
         val languageTag = Locale.getDefault().language
-        val bbox = provider.definition.bbox
+        val def = provider.definition
+        val bbox = def.bbox
         val hasBikeshare = regionHasBikeshare(regionId)
         externalHighlightPolyline = emptyList()
         currentViewportBbox = bbox
@@ -808,8 +809,8 @@ class MapViewModel(
                 activeAlerts = emptyList(),
                 cameraTarget = if (moveCamera) {
                     createCameraTarget(
-                        lat = (bbox.minLat + bbox.maxLat) / 2.0,
-                        lon = (bbox.minLon + bbox.maxLon) / 2.0,
+                        lat = def.defaultCenterLat,
+                        lon = def.defaultCenterLon,
                         zoom = DEFAULT_REGION_ZOOM,
                         animate = true,
                     )

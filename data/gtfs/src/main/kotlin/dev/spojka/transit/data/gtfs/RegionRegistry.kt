@@ -96,6 +96,8 @@ class RegionRegistry(
                         maxLat = 49.65,
                         maxLon = 17.65,
                     ),
+                    defaultCenterLat = 49.1951,
+                    defaultCenterLon = 16.6068,
                     enabled = true,
                     capabilities = setOf(
                         RegionCapability.OFFLINE_SCHEDULE,
@@ -185,6 +187,8 @@ class RegionRegistry(
                         maxLat = 49.32,
                         maxLon = 18.80,
                     ),
+                    defaultCenterLat = 48.8945,
+                    defaultCenterLon = 18.0444,
                     enabled = true,
                     capabilities = setOf(
                         RegionCapability.OFFLINE_SCHEDULE,
@@ -316,6 +320,8 @@ class RegionRegistry(
                     ),
                     timezone = "Europe/Prague",
                     bbox = BoundingBox(minLat = 49.50, minLon = 13.40, maxLat = 50.55, maxLon = 15.55),
+                    defaultCenterLat = 50.0755,
+                    defaultCenterLon = 14.4378,
                     enabled = true,
                     capabilities = setOf(
                         RegionCapability.OFFLINE_SCHEDULE,
@@ -445,6 +451,8 @@ class RegionRegistry(
                     ),
                     timezone = "Europe/Bratislava",
                     bbox = BoundingBox(minLat = 47.99, minLon = 16.83, maxLat = 48.66, maxLon = 17.65),
+                    defaultCenterLat = 48.1486,
+                    defaultCenterLon = 17.1077,
                     enabled = true,
                     capabilities = setOf(
                         RegionCapability.OFFLINE_SCHEDULE,
@@ -523,6 +531,8 @@ class RegionRegistry(
                     ),
                     timezone = "Europe/Bratislava",
                     bbox = BoundingBox(minLat = 48.35, minLon = 20.15, maxLat = 49.05, maxLon = 22.40),
+                    defaultCenterLat = 48.7164,
+                    defaultCenterLon = 21.2611,
                     enabled = true,
                     capabilities = setOf(
                         RegionCapability.OFFLINE_SCHEDULE,
@@ -573,6 +583,8 @@ class RegionRegistry(
                     ),
                     timezone = "Europe/Bratislava",
                     bbox = BoundingBox(minLat = 48.80, minLon = 18.30, maxLat = 49.55, maxLon = 20.10),
+                    defaultCenterLat = 49.2231,
+                    defaultCenterLon = 18.7394,
                     enabled = true,
                     capabilities = setOf(
                         RegionCapability.OFFLINE_SCHEDULE,
@@ -610,6 +622,8 @@ class RegionRegistry(
                     ),
                     timezone = "Europe/Bratislava",
                     bbox = BoundingBox(minLat = 48.75, minLon = 20.80, maxLat = 49.45, maxLon = 22.25),
+                    defaultCenterLat = 48.9986,
+                    defaultCenterLon = 21.2391,
                     enabled = true,
                     capabilities = setOf(
                         RegionCapability.OFFLINE_SCHEDULE,

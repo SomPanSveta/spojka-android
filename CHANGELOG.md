@@ -5,6 +5,12 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.2] - 2026-12-31
+
+### Fixed
+- **Map Region Camera Centering (`RegionModels`, `RegionRegistry`, `MapViewModel`):**
+  - Added explicit city-center coordinates (`defaultCenterLat` / `defaultCenterLon`) to `RegionDefinition` for all CZ/SK regional packs (Brno `49.1951, 16.6068`, Trenčín `48.8945, 18.0444`, Praha `50.0755, 14.4378`, Bratislava `48.1486, 17.1077`, Košice, Žilina, Prešov) instead of centering on the geometric midpoint of the whole county bounding box (which placed Brno ~7 km south near Moravany/Modřice).
+
 ## [0.14.1] - 2026-12-31
 
 ### Fixed

@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.text.Normalizer
 import java.time.LocalDate
 import java.util.Arrays
 import kotlin.math.roundToInt
@@ -226,6 +227,26 @@ class LocalRaptorRoutingEngine(
     // Origin / Destination Resolution (Round 0 & Target Set)
     // -------------------------------------------------------------------------
 
+    private fun equivalentStopNameKeys(rawName: String): Set<String> {
+        val trimmed = rawName.trim()
+        if (trimmed.isEmpty()) return emptySet()
+        val decomposed = Normalizer.normalize(trimmed, Normalizer.Form.NFD)
+            .replace(DIACRITICS_REGEX, "")
+            .lowercase()
+        val full = NON_ALNUM_REGEX.replace(decomposed, " ").trim()
+        if (full.isEmpty()) return emptySet()
+        val keys = LinkedHashSet<String>(2)
+        keys.add(full)
+        val commaIdx = decomposed.indexOf(',')
+        if (commaIdx > 0 && commaIdx + 1 < decomposed.length) {
+            val afterComma = NON_ALNUM_REGEX.replace(decomposed.substring(commaIdx + 1), " ").trim()
+            if (afterComma.length >= 3) {
+                keys.add(afterComma)
+            }
+        }
+        return keys
+    }
+
     private data class AccessStop(
         val stopIdx: Int,
         val walkSec: Int,
@@ -329,6 +350,32 @@ class LocalRaptorRoutingEngine(
                         }
                     }
 
+                    // Always bridge co-located cross-feed equivalent stops (e.g. regional
+                    // "Trenčín, Legionárska" <-> municipal "Legionárska") within 250 m at 0s walk.
+                    if (GeoUtils.isValidCoordinate(placeLat, placeLon)) {
+                        val primaryKeys = equivalentStopNameKeys(primaryStop.stopName)
+                        if (primaryKeys.isNotEmpty()) {
+                            for ((nearIdx, _) in graph.findNearbyStops(placeLat, placeLon, CO_LOCATED_EQUIVALENT_STOP_RADIUS_M)) {
+                                if (nearIdx in bestByStop) continue
+                                val nearStop = graph.stops[nearIdx]
+                                if (equivalentStopNameKeys(nearStop.stopName).any { it in primaryKeys }) {
+                                    offer(
+                                        AccessStop(
+                                            stopIdx = nearIdx,
+                                            walkSec = 0,
+                                            walkMeters = 0,
+                                            isSameStation = true,
+                                            needsWalkLeg = false,
+                                            placeName = primaryStop.stopName,
+                                            placeLat = placeLat,
+                                            placeLon = placeLon,
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     // Also include walkable nearby stops up to maxWalkDistanceMeters when walking time is enabled.
                     if (prefs.includeWalkingTime && prefs.maxWalkDistanceMeters > 0 && GeoUtils.isValidCoordinate(placeLat, placeLon)) {
                         for ((nearIdx, dist) in graph.findNearbyStops(placeLat, placeLon, prefs.maxWalkDistanceMeters.toDouble())) {
@@ -408,6 +455,35 @@ class LocalRaptorRoutingEngine(
                                 placeLon = place.lon,
                             )
                         )
+                    }
+                }
+
+                // Bridge co-located cross-feed equivalent stops (e.g. "Trenčín, Legionárska" <-> "Legionárska")
+                if (GeoUtils.isValidCoordinate(place.lat, place.lon)) {
+                    val groupKeys = LinkedHashSet<String>()
+                    groupKeys.addAll(equivalentStopNameKeys(place.stationName))
+                    for (idx in bestByStop.keys) {
+                        groupKeys.addAll(equivalentStopNameKeys(graph.stops[idx].stopName))
+                    }
+                    if (groupKeys.isNotEmpty()) {
+                        for ((nearIdx, _) in graph.findNearbyStops(place.lat, place.lon, CO_LOCATED_EQUIVALENT_STOP_RADIUS_M)) {
+                            if (nearIdx in bestByStop) continue
+                            val nearStop = graph.stops[nearIdx]
+                            if (equivalentStopNameKeys(nearStop.stopName).any { it in groupKeys }) {
+                                offer(
+                                    AccessStop(
+                                        stopIdx = nearIdx,
+                                        walkSec = 0,
+                                        walkMeters = 0,
+                                        isSameStation = true,
+                                        needsWalkLeg = false,
+                                        placeName = place.stationName,
+                                        placeLat = place.lat,
+                                        placeLon = place.lon,
+                                    )
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -1998,6 +2074,9 @@ class LocalRaptorRoutingEngine(
         private const val NEG_INF = Int.MIN_VALUE / 4
         private const val GtfsDaySec = 86_400
         private const val MAX_DEPARTURE_WINDOW_SEC = 6 * 3600
+        private const val CO_LOCATED_EQUIVALENT_STOP_RADIUS_M = 250.0
+        private val DIACRITICS_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
+        private val NON_ALNUM_REGEX = Regex("[^a-z0-9]+")
         private const val MAX_COORDINATE_ACCESS_STOPS = 24
     }
 }

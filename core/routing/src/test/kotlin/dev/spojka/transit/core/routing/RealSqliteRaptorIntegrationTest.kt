@@ -727,6 +727,39 @@ class RealSqliteRaptorIntegrationTest {
         )
         assertTrue("Expected real Trenčín arrive-by route, got $arriveByRes", arriveByRes is RoutingResult.Success)
         assertTrue((arriveByRes as RoutingResult.Success).itineraries.all { it.arrivalTimeSec <= lastArr + 300 })
+
+        // Verify urban MHD Trenčín routing on the exact user scenario:
+        // Armádna, Trenčín (48.90066, 18.07779) -> Trenčín, Legionárska (even when selected via regional StopPlace with includeWalkingTime = false!)
+        val nytDate = LocalDate.of(2026, 12, 31)
+        val nytGraph = engine.preloadGraph("sk_trencin_tsk", nytDate)!!
+        val sadLegionarska = nytGraph.stops.firstOrNull { it.stopName.equals("Trenčín, Legionárska", ignoreCase = true) }
+        val mhdLegionarska = nytGraph.stops.firstOrNull { it.stopName.equals("Legionárska", ignoreCase = true) }
+        if (mhdLegionarska != null) {
+            val destStop = sadLegionarska ?: mhdLegionarska
+            val urbanRes = engine.planRoute(
+                RouteQuery(
+                    regionId = "sk_trencin_tsk",
+                    origin = RoutePlace.CoordinatePlace(48.90066, 18.07779, "Armádna, Trenčín"),
+                    destination = RoutePlace.StopPlace(destStop.stopId, destStop.stopName, destStop.lat, destStop.lon),
+                    serviceDate = nytDate,
+                    departureTimeSec = GtfsTime.parseToSeconds("15:17:00"),
+                    preferences = RoutingPreferences(includeWalkingTime = false),
+                    maxItineraries = 5,
+                )
+            )
+            assertTrue(
+                "Expected MHD Trenčín connections for Armádna, Trenčín -> ${destStop.stopName} on 2026-12-31 15:17, got $urbanRes",
+                urbanRes is RoutingResult.Success,
+            )
+            val urbanIts = (urbanRes as RoutingResult.Success).itineraries
+            assertTrue("Expected >= 2 MHD Trenčín itineraries, got ${urbanIts.size}", urbanIts.size >= 2)
+            println(
+                "TRENCIN_MHD_VERIFIED: Armádna -> ${destStop.stopName} found ${urbanIts.size} connections; first=" +
+                    urbanIts.first().transitLegs.joinToString(" -> ") { leg ->
+                        "${leg.routeShortName} (${leg.startTimeSec / 3600}:${"%02d".format((leg.startTimeSec % 3600) / 60)} ${leg.fromStopName} -> ${leg.endTimeSec / 3600}:${"%02d".format((leg.endTimeSec % 3600) / 60)} ${leg.toStopName})"
+                    }
+            )
+        }
     }
 
     @Test

@@ -5,6 +5,14 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.2] - 2026-12-31
+
+### Added
+- **MHD Trenčín (TD Transport) Integration (`RegionRegistry`, `transit-data-pipeline` `v0.5.0`):**
+  - Integrated full municipal MHD Trenčín timetable & OpenStreetMap stop/street-shape GTFS package (`24` lines `1–25`, `P5–P7`, `A–F`, `N1–N3`, `90` active stops, `1,409` trips, `34,726` OSM shape points) merged alongside regional SAD Trenčín in `region_sk_trencin_tsk.db.gz` (`data-v1`).
+- **Cross-Feed Co-Located Stop Complex Bridging (`LocalRaptorRoutingEngine`):**
+  - When `includeWalkingTime` is disabled (default), `StopPlace` and `StationGroupPlace` now automatically bridge co-located equivalent stops across merged municipal + regional feeds within `250 m` (e.g. `"Trenčín, Legionárska"` ↔ `"Legionárska"`, `"Trenčín, aut. st."` ↔ `"Autobusová stanica"`) at `0 s` walk time, so selecting either regional or MHD stop entries finds all municipal and regional connections immediately.
+
 ## [0.16.1] - 2026-12-31
 
 ### Fixed

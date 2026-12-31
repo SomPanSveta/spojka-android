@@ -171,14 +171,14 @@ class RegionRegistry(
                     id = REGION_TRENCIN_TSK,
                     country = CountryCode.SK,
                     name = LocalizedName(
-                        cs = "Trenčín a Trenčínský kraj (SAD Trenčín / TSK)",
-                        sk = "Trenčín a Trenčiansky kraj (SAD Trenčín / TSK)",
-                        en = "Trenčín & Trenčín Region (SAD Trenčín / TSK)",
+                        cs = "Trenčín a Trenčínský kraj (MHD Trenčín + SAD Trenčín)",
+                        sk = "Trenčín a Trenčiansky kraj (MHD Trenčín + SAD Trenčín)",
+                        en = "Trenčín & Trenčín Region (MHD Trenčín + SAD Trenčín)",
                     ),
                     description = LocalizedName(
-                        cs = "Regionální a příměstské spoje Trenčínského kraje s přesnými trasami a odhadem polohy.",
-                        sk = "Regionálne a prímestské spoje Trenčianskeho kraja s presnými trasami a odhadom polohy.",
-                        en = "Trenčín & TSK regional transit with full shapes and schedule-interpolated vehicles.",
+                        cs = "MHD Trenčín (TD Transport) a příměstské spoje SAD Trenčín s přesnými trasami a odhadem polohy.",
+                        sk = "MHD Trenčín (TD Transport) a prímestské spoje SAD Trenčín s presnými trasami a odhadom polohy.",
+                        en = "MHD Trenčín urban lines & SAD Trenčín regional transit with full shapes and schedule interpolation.",
                     ),
                     timezone = "Europe/Bratislava",
                     bbox = BoundingBox(
@@ -196,14 +196,15 @@ class RegionRegistry(
                         RegionCapability.LOCAL_ROUTING,
                     ),
                     gtfsSource = GtfsSourceConfig(
-                        directZipUrl = "https://transiq.xhyrom.dev/gtfs/sk/sad-trencin-as.zip",
+                        directZipUrl = "https://github.com/SomPanSveta/transit-data-pipeline/releases/download/data-v1/mhd_trencin_gtfs.zip",
                         prebuiltRegionKey = REGION_TRENCIN_TSK,
                         fallbackZipUrls = listOf(
+                            "https://transiq.xhyrom.dev/gtfs/sk/sad-trencin-as.zip",
                             "https://raw.githubusercontent.com/xhyrom/transiq/gtfs/gtfs/sk/sad-trencin-as.zip",
                         ),
                     ),
                     realtimeSource = null,
-                    smokeTestStop = "Trencin",
+                    smokeTestStop = "Legionarska",
                     carrierApps = listOf(
                         CarrierAppLink(
                             name = "BUS Trenčín",

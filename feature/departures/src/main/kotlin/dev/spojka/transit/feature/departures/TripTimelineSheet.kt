@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material3.Button
@@ -25,6 +27,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -40,8 +43,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.spojka.transit.core.model.Departure
 import dev.spojka.transit.core.model.OccupancyStatus
+import dev.spojka.transit.core.model.VehiclePositionSource
 import dev.spojka.transit.core.ui.components.DelayBadge
 import dev.spojka.transit.core.ui.components.LineBadge
+import dev.spojka.transit.core.ui.components.PulsingLiveDot
 import dev.spojka.transit.core.ui.components.SkeletonList
 import dev.spojka.transit.core.ui.components.VehicleSourceBadge
 import dev.spojka.transit.core.ui.theme.TransportModeStyles
@@ -130,7 +135,16 @@ fun TripTimelineBottomSheet(
             if (state.isLoading) {
                 SkeletonList(itemCount = 5, modifier = Modifier.padding(bottom = 24.dp))
             } else {
+                val listState = rememberLazyListState()
+                val targetScrollIndex = DeparturesLogic.initialTimelineScrollIndex(state.rows)
+                LaunchedEffect(departure.tripId, state.rows.size, targetScrollIndex) {
+                    if (state.rows.isNotEmpty()) {
+                        listState.scrollToItem(targetScrollIndex)
+                    }
+                }
+
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(360.dp),
@@ -140,86 +154,107 @@ fun TripTimelineBottomSheet(
                         val isLast = idx == state.rows.lastIndex
                         val isPassed = row.status == TripStopStatus.PASSED
                         val isCurrent = row.status == TripStopStatus.CURRENT
+                        val isLiveVehicle = state.vehicleSource == VehiclePositionSource.LIVE_GPS
 
-                        Row(
+                        Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .alpha(if (isPassed) 0.45f else 1f)
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                                .padding(vertical = if (isCurrent) 3.dp else 0.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isCurrent) {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            } else {
+                                androidx.compose.ui.graphics.Color.Transparent
+                            },
                         ) {
-                            // Vertical rail indicator
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.width(28.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(if (isCurrent) 14.dp else 10.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            when {
-                                                isCurrent -> modeStyle.badgeColor
-                                                isPassed -> MaterialTheme.colorScheme.outline
-                                                else -> modeStyle.badgeColor.copy(alpha = 0.7f)
-                                            }
-                                        )
-                                )
-                                if (!isLast) {
-                                    Box(
-                                        modifier = Modifier
-                                            .width(3.dp)
-                                            .height(26.dp)
-                                            .background(
-                                                if (isPassed) {
-                                                    MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
-                                                } else {
-                                                    modeStyle.badgeColor.copy(alpha = 0.55f)
-                                                }
-                                            )
-                                    )
-                                }
-                            }
-
-                            Spacer(Modifier.width(8.dp))
-
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = row.stop.stopName,
-                                    style = if (isCurrent) {
-                                        MaterialTheme.typography.titleMedium
-                                    } else {
-                                        MaterialTheme.typography.bodyMedium
-                                    },
-                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                )
-                                if (isCurrent) {
-                                    Text(
-                                        text = stringResource(R.string.trip_status_current),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = modeStyle.badgeColor,
-                                    )
-                                } else if (!row.stop.platformCode.isNullOrBlank()) {
-                                    Text(
-                                        text = stringResource(R.string.dep_platform_label, row.stop.platformCode!!),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-
                             Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .alpha(if (isPassed) 0.45f else 1f)
+                                    .padding(horizontal = if (isCurrent) 8.dp else 4.dp, vertical = if (isCurrent) 8.dp else 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                if (!isPassed && row.isRealtime && row.delaySeconds != null) {
-                                    DelayBadge(delaySeconds = row.delaySeconds, isRealtime = true)
+                                // Vertical rail indicator
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier.width(28.dp),
+                                ) {
+                                    if (isCurrent && isLiveVehicle) {
+                                        PulsingLiveDot(
+                                            color = modeStyle.badgeColor,
+                                            size = 16.dp,
+                                        )
+                                    } else {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(if (isCurrent) 14.dp else 10.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    when {
+                                                        isCurrent -> modeStyle.badgeColor
+                                                        isPassed -> MaterialTheme.colorScheme.outline
+                                                        else -> modeStyle.badgeColor.copy(alpha = 0.7f)
+                                                    }
+                                                )
+                                        )
+                                    }
+                                    if (!isLast) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(3.dp)
+                                                .height(26.dp)
+                                                .background(
+                                                    if (isPassed) {
+                                                        MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                                                    } else {
+                                                        modeStyle.badgeColor.copy(alpha = 0.55f)
+                                                    }
+                                                )
+                                        )
+                                    }
                                 }
-                                Text(
-                                    text = row.formattedTime,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                )
+
+                                Spacer(Modifier.width(8.dp))
+
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = row.stop.stopName,
+                                        style = if (isCurrent) {
+                                            MaterialTheme.typography.titleMedium
+                                        } else {
+                                            MaterialTheme.typography.bodyMedium
+                                        },
+                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                                    )
+                                    if (isCurrent) {
+                                        Text(
+                                            text = stringResource(R.string.trip_status_current),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = modeStyle.badgeColor,
+                                        )
+                                    } else if (!row.stop.platformCode.isNullOrBlank()) {
+                                        Text(
+                                            text = stringResource(R.string.dep_platform_label, row.stop.platformCode!!),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    if (!isPassed && row.isRealtime && row.delaySeconds != null) {
+                                        DelayBadge(delaySeconds = row.delaySeconds, isRealtime = true)
+                                    }
+                                    Text(
+                                        text = row.formattedTime,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                    )
+                                }
                             }
                         }
                     }

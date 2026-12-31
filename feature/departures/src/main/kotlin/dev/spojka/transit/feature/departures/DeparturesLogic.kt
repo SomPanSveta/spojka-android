@@ -234,11 +234,9 @@ object DeparturesLogic {
                 val normLast = GtfsStopIdNormalizer.normalize(vehicleLastId)
                 val lastIdx = ordered.indexOfFirst { GtfsStopIdNormalizer.normalize(it.stopId) == normLast }
                 if (lastIdx >= 0) {
-                    return@run if (matchedVehicle.isAtStop) {
-                        lastIdx
-                    } else {
-                        (lastIdx + 1).coerceAtMost(ordered.lastIndex)
-                    }
+                    // In GTFS-RT (KORDIS, PID, ZSR), `VehiclePosition.stop_id` already names the
+                    // current stop (STOPPED_AT) or target next stop (IN_TRANSIT_TO), matching MapViewModel.
+                    return@run lastIdx
                 }
             }
             val firstNotPassed = ordered.indexOfFirst { stop ->
@@ -265,6 +263,15 @@ object DeparturesLogic {
                 formattedTime = GtfsTime.formatToDisplayTime(liveDep),
             )
         }
+    }
+
+    /**
+     * Computes the initial scroll index for the Trip Timeline list so the user immediately sees
+     * 1 recently passed stop for context followed by the highlighted CURRENT vehicle stop.
+     */
+    fun initialTimelineScrollIndex(rows: List<TripTimelineRowUiModel>): Int {
+        val currentIdx = rows.indexOfFirst { it.status == TripStopStatus.CURRENT }
+        return if (currentIdx > 0) currentIdx - 1 else 0
     }
 
     /**

@@ -5,6 +5,13 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.3] - 2026-12-31
+
+### Improved
+- **Trip Timeline Auto-Scroll to Live Vehicle Position (`TripTimelineSheet`, `DeparturesLogic`):**
+  - Opening the Trip Timeline sheet from *Odchody* now automatically scrolls directly to the vehicle's current live stop (showing 1 recently passed stop above for context) instead of starting at the first terminus of the trip.
+  - Highlighted the current stop in a clean tonal surface card with a `PulsingLiveDot` for live GPS vehicles and aligned GTFS-RT `stop_id` matching (`IN_TRANSIT_TO` / `STOPPED_AT`) with the map vehicle detail sheet.
+
 ## [0.14.2] - 2026-12-31
 
 ### Fixed

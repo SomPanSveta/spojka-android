@@ -196,6 +196,21 @@ class DeparturesLogicTest {
         assertEquals("10:09", rows[2].formattedTime)
         assertTrue(rows[2].isRealtime)
         assertEquals(180, rows[2].delaySeconds)
+
+        // Initial scroll index shows 1 passed stop before CURRENT stop for context
+        assertEquals(0, DeparturesLogic.initialTimelineScrollIndex(rows))
+        val laterRows = DeparturesLogic.buildTripTimelineRows(
+            stops = listOf(
+                TripTimelineStop(1, "S1", "Čertova rokle", null, 36_000, 36_000, 49.22, 16.62, 1),
+                TripTimelineStop(2, "S2", "Halasovo náměstí", null, 36_060, 36_060, 49.21, 16.62, 1),
+                TripTimelineStop(3, "S3", "Fügnerova", null, 36_120, 36_120, 49.21, 16.61, 1),
+                TripTimelineStop(4, "S4", "Česká", null, 36_300, 36_300, 49.19, 16.60, 1),
+            ),
+            nowSec = 36_250,
+            matchedVehicle = liveVehicle.copy(nextStopId = null, lastStopId = "S4", isAtStop = false),
+        )
+        assertEquals(TripStopStatus.CURRENT, laterRows[3].status)
+        assertEquals(2, DeparturesLogic.initialTimelineScrollIndex(laterRows))
     }
 
     @Test

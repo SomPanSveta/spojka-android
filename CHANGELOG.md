@@ -5,6 +5,13 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.0] - 2026-12-31
+
+### Performance
+- **Instant Map Loading & Warm MapView Reuse (`MapStyleCache`, `MapLibreHost`, `TransitMapScreen`, `SpojApplication`, `SpojAppShell`):**
+  - Added 24-hour disk cache (`MapStyleCache`) for the OpenFreeMap Liberty vector style JSON (`Style.Builder().fromJson(...)`) + silent background prefetch and `MapLibre.getInstance()` warmup on app startup so the first map open skips style network latency.
+  - Switched `MapView` to `TextureView` mode (`textureMode(true)`) and kept `TransitMapScreen` warm & paused (`View.GONE`, `onPause()`/`onStop()`, GPS & vehicle polling suspended) across tab switches so reopening the **Mapa** tab renders instantaneously on frame 1 with zero bleed-through or idle battery drain.
+
 ## [0.20.2] - 2026-12-31
 
 ### Fixed

@@ -4,6 +4,7 @@ import android.content.ComponentCallbacks
 import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
 import android.graphics.RectF
+import android.view.View
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -31,11 +32,15 @@ import dev.spojka.transit.core.model.VehiclePosition
 import dev.spojka.transit.core.model.VehiclePositionSource
 import dev.spojka.transit.core.ui.theme.TransportModeStyles
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
@@ -450,6 +455,7 @@ internal object TransitBaseMapStyler {
 @Composable
 fun MapLibreTransitHost(
     isDarkTheme: Boolean,
+    isTabActive: Boolean = true,
     stops: List<Stop>,
     favoriteStopIds: Set<String>,
     selectedStop: Stop?,
@@ -505,8 +511,28 @@ fun MapLibreTransitHost(
 
     val mapView = remember(context) {
         MapLibre.getInstance(context.applicationContext)
-        MapView(context).apply {
+        val options = MapLibreMapOptions.createFromAttributes(context).apply {
+            textureMode(true)
+        }
+        MapView(context, options).apply {
             onCreate(null)
+        }
+    }
+
+    val latestIsTabActive by rememberUpdatedState(isTabActive)
+
+    // Sync MapView visibility and pause/resume strictly with tab visibility so keeping the
+    // MapView warm across tab switches costs zero GPU/CPU when another tab is active.
+    LaunchedEffect(mapView, isTabActive) {
+        mapView.visibility = if (isTabActive) View.VISIBLE else View.GONE
+        val lifecycleAtLeastStarted = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        val lifecycleAtLeastResumed = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        if (isTabActive) {
+            if (lifecycleAtLeastStarted) mapView.onStart()
+            if (lifecycleAtLeastResumed) mapView.onResume()
+        } else {
+            mapView.onPause()
+            mapView.onStop()
         }
     }
 
@@ -514,8 +540,8 @@ fun MapLibreTransitHost(
     DisposableEffect(lifecycleOwner, mapView) {
         val lifecycleObserver = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> mapView.onStart()
-                Lifecycle.Event.ON_RESUME -> mapView.onResume()
+                Lifecycle.Event.ON_START -> if (latestIsTabActive) mapView.onStart()
+                Lifecycle.Event.ON_RESUME -> if (latestIsTabActive) mapView.onResume()
                 Lifecycle.Event.ON_PAUSE -> mapView.onPause()
                 Lifecycle.Event.ON_STOP -> mapView.onStop()
                 else -> Unit
@@ -545,13 +571,25 @@ fun MapLibreTransitHost(
         }
     }
 
-    // Load or reload OpenFreeMap style when map initializes or light/dark theme flips
+    // Load or reload OpenFreeMap style when map initializes or light/dark theme flips.
+    // Reads cached style JSON from disk first for instant (<50ms) basemap startup, and
+    // silently refreshes the cached file in the background when older than 24h.
     val styleUrl = OpenFreeMapStyles.styleUrlForTheme(isDarkTheme)
     LaunchedEffect(mapLibreMap, styleUrl) {
         val map = mapLibreMap ?: return@LaunchedEffect
         loadedStyle = null
         registeredIconIds.clear()
-        map.setStyle(Style.Builder().fromUri(styleUrl)) { style ->
+        val cachedJson = MapStyleCache.readCachedStyleJson(context)
+        val styleBuilder = if (cachedJson != null) {
+            Style.Builder().fromJson(cachedJson)
+        } else {
+            Style.Builder().fromUri(styleUrl)
+        }
+        // Refresh style cache silently in the background without blocking map rendering
+        launch(Dispatchers.IO) {
+            MapStyleCache.prefetchIfStale(context.applicationContext, styleUrl)
+        }
+        map.setStyle(styleBuilder) { style ->
             // Disable MapLibre's default 300ms symbol cross-fade so vehicle badges appear immediately
             // at full opacity on every zoom level without fading out between GeoJSON updates.
             style.transition = TransitionOptions(0, 0, false)
@@ -868,7 +906,7 @@ fun MapLibreTransitHost(
         }
 
         var lastPushMs = System.currentTimeMillis()
-        while (motionAnimator.hasActiveTransitions(System.currentTimeMillis())) {
+        while (latestIsTabActive && motionAnimator.hasActiveTransitions(System.currentTimeMillis())) {
             withFrameMillis {
                 if (isUserDraggingCamera) return@withFrameMillis
                 val nowMs = System.currentTimeMillis()

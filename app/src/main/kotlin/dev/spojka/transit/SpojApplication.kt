@@ -12,6 +12,7 @@ import dev.spojka.transit.data.gtfs.RegionAutoUpdateWorker
 import dev.spojka.transit.data.gtfs.RegionUpdater
 import dev.spojka.transit.data.realtime.RealtimeRegistry
 import dev.spojka.transit.di.spojModules
+import dev.spojka.transit.feature.map.MapStyleCache
 import dev.spojka.transit.feature.search.CommuteWatchScheduler
 import dev.spojka.transit.update.AppUpdateCheckWorker
 import kotlinx.coroutines.CoroutineScope
@@ -53,6 +54,13 @@ class SpojApplication : Application() {
 
         // Schedule daily background check for newer Spojka GitHub Releases
         runCatching { AppUpdateCheckWorker.schedulePeriodic(this@SpojApplication) }
+
+        // Pre-warm MapLibre native engine & disk-cache OpenFreeMap vector style JSON so
+        // the Map tab renders its basemap immediately without waiting on style HTTP fetch.
+        MapStyleCache.warmUpMapLibre(this@SpojApplication)
+        appScope.launch {
+            runCatching { MapStyleCache.prefetchIfStale(this@SpojApplication) }
+        }
 
         // Ensure proactive Commute Watch periodic monitoring stays scheduled after app updates/reboots
         appScope.launch {

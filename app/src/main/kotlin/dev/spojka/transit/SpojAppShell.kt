@@ -179,6 +179,7 @@ fun SpojAppShell(
     modifier: Modifier = Modifier,
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(SpojRootTab.SEARCH) }
+    var hasVisitedMap by rememberSaveable { mutableStateOf(false) }
     var moreSubTab by rememberSaveable { mutableStateOf(MoreSubTab.OVERVIEW) }
     var mapNavArgs by remember { mutableStateOf(MapNavArgs(recenterOnUserNonce = 1L)) }
     var mapOpenNonce by rememberSaveable { mutableLongStateOf(1L) }
@@ -206,6 +207,12 @@ fun SpojAppShell(
     val entitlementSnapshot by spojkaPlusController.snapshot.collectAsStateWithLifecycle()
     val languageTag = LocaleHelper.effectiveLanguageTag(AppLanguage.fromStored(settings.appLanguage))
     val shellContext = LocalContext.current
+
+    LaunchedEffect(selectedTab) {
+        if (selectedTab == SpojRootTab.MAP) {
+            hasVisitedMap = true
+        }
+    }
 
     // Automatic silent GitHub Release check on app startup (6h cooldown, respects skipped version)
     LaunchedEffect(Unit) {
@@ -402,125 +409,130 @@ fun SpojAppShell(
             .padding(topAndHorizontalSafePadding)
             .consumeWindowInsets(topAndHorizontalSafePadding)
 
-        AnimatedContent(
-            targetState = selectedTab,
-            transitionSpec = {
-                if (initialState == SpojRootTab.MAP || targetState == SpojRootTab.MAP) {
-                    // MapLibre renders on a SurfaceView which ignores Compose alpha fades;
-                    // swap instantaneously so the map never bleeds through the incoming tab.
-                    EnterTransition.None togetherWith ExitTransition.None
-                } else {
-                    fadeIn(animationSpec = tween(durationMillis = 170)) togetherWith
-                        fadeOut(animationSpec = tween(durationMillis = 120))
-                }
-            },
-            label = "spoj_root_tab_transition",
-        ) { tab ->
-            when (tab) {
-            SpojRootTab.SEARCH -> HomeSearchScreen(
-                homeViewModel = homeSearchViewModel,
-                placeSearchViewModel = placeSearchViewModel,
-                resultsViewModel = connectionResultsViewModel,
-                searchBarAtBottom = regionsState.settings.searchBarAtBottom,
-                onOpenRegions = {
-                    moreSubTab = MoreSubTab.REGIONS
-                    selectedTab = SpojRootTab.MORE
-                },
-                onOpenStopDepartures = { regionId, stopId ->
-                    departuresViewModel.selectTab(DeparturesModeTab.BOARD)
-                    departuresViewModel.openStop(regionId, stopId)
-                    selectedTab = SpojRootTab.DEPARTURES
-                },
-                onOpenRoute = { regionId, route ->
-                    if (lineTimetableViewModel.uiState.value.activeRegionId != regionId) {
-                        lineTimetableViewModel.loadRoutesForRegion(regionId)
+        Box(modifier = Modifier.fillMaxSize()) {
+            // Keep MapLibre MapView warm & paused in memory after first visit so switching
+            // back to the Map tab renders on frame 1 (0 ms) with zero tile/style reload.
+            if (hasVisitedMap) {
+                TransitMapScreen(
+                    viewModel = mapViewModel,
+                    navArgs = mapNavArgs,
+                    isDarkTheme = false,
+                    isTabActive = selectedTab == SpojRootTab.MAP,
+                    onRequestUserLocation = {
+                        homeState.currentLocation?.let { GeoPoint(it.lat, it.lon) }
+                    },
+                    onNavigateFromStop = { _, stop ->
+                        homeSearchViewModel.prefillOrigin(
+                            RoutePlace.StopPlace(stop.stopId, stop.stopName, stop.lat, stop.lon)
+                        )
+                        selectedTab = SpojRootTab.SEARCH
+                    },
+                    onNavigateToStop = { _, stop ->
+                        homeSearchViewModel.prefillDestination(
+                            RoutePlace.StopPlace(stop.stopId, stop.stopName, stop.lat, stop.lon)
+                        )
+                        selectedTab = SpojRootTab.SEARCH
+                    },
+                    onOpenDepartures = { regionId, stop ->
+                        departuresViewModel.selectTab(DeparturesModeTab.BOARD)
+                        departuresViewModel.openStop(regionId, stop.stopId)
+                        selectedTab = SpojRootTab.DEPARTURES
+                    },
+                    // Let the vector map draw full-bleed edge-to-edge behind both the status bar and the floating pill bottom bar
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            if (selectedTab != SpojRootTab.MAP) {
+                AnimatedContent(
+                    targetState = selectedTab,
+                    transitionSpec = {
+                        fadeIn(animationSpec = tween(durationMillis = 170)) togetherWith
+                            fadeOut(animationSpec = tween(durationMillis = 120))
+                    },
+                    label = "spoj_root_tab_transition",
+                ) { tab ->
+                    when (tab) {
+                        SpojRootTab.SEARCH -> HomeSearchScreen(
+                            homeViewModel = homeSearchViewModel,
+                            placeSearchViewModel = placeSearchViewModel,
+                            resultsViewModel = connectionResultsViewModel,
+                            searchBarAtBottom = regionsState.settings.searchBarAtBottom,
+                            onOpenRegions = {
+                                moreSubTab = MoreSubTab.REGIONS
+                                selectedTab = SpojRootTab.MORE
+                            },
+                            onOpenStopDepartures = { regionId, stopId ->
+                                departuresViewModel.selectTab(DeparturesModeTab.BOARD)
+                                departuresViewModel.openStop(regionId, stopId)
+                                selectedTab = SpojRootTab.DEPARTURES
+                            },
+                            onOpenRoute = { regionId, route ->
+                                if (lineTimetableViewModel.uiState.value.activeRegionId != regionId) {
+                                    lineTimetableViewModel.loadRoutesForRegion(regionId)
+                                }
+                                lineTimetableViewModel.selectRoute(route)
+                                departuresViewModel.selectTab(DeparturesModeTab.LINES)
+                                selectedTab = SpojRootTab.DEPARTURES
+                            },
+                            onShowItineraryOnMap = { regionId, itinerary ->
+                                val polyline = itinerary.polylineCoordinates
+                                    .filter { it.lat > 1.0 && it.lon > 1.0 }
+                                    .map { GeoPoint(it.lat, it.lon) }
+                                mapNavArgs = MapNavArgs(
+                                    regionId = regionId,
+                                    highlightRoutePolyline = polyline,
+                                )
+                                selectedTab = SpojRootTab.MAP
+                            },
+                            onTrackVehicleOnMap = { regionId, tripId ->
+                                mapOpenNonce++
+                                mapNavArgs = MapNavArgs(
+                                    regionId = regionId,
+                                    trackTripId = tripId,
+                                    recenterOnUserNonce = mapOpenNonce,
+                                )
+                                selectedTab = SpojRootTab.MAP
+                            },
+                            smsTicketsForRegion = { regionId ->
+                                regionRegistry.getById(regionId)?.definition?.smsTickets.orEmpty()
+                            },
+                            modifier = contentModifier,
+                        )
+
+                        SpojRootTab.DEPARTURES -> DeparturesScreen(
+                            departuresViewModel = departuresViewModel,
+                            tripTimelineViewModel = tripTimelineViewModel,
+                            lineTimetableViewModel = lineTimetableViewModel,
+                            onTrackVehicleOnMap = { regionId, tripId, _ ->
+                                mapNavArgs = MapNavArgs(
+                                    regionId = regionId,
+                                    trackTripId = tripId,
+                                )
+                                selectedTab = SpojRootTab.MAP
+                            },
+                            modifier = contentModifier,
+                        )
+
+                        SpojRootTab.MORE -> MoreHubScreen(
+                            selectedSubTab = moreSubTab,
+                            onSelectSubTab = { moreSubTab = it },
+                            moreOverviewViewModel = moreOverviewViewModel,
+                            regionsViewModel = regionsViewModel,
+                            onOpenFavoriteDepartures = { regionId, stopId ->
+                                departuresViewModel.selectTab(DeparturesModeTab.BOARD)
+                                departuresViewModel.openStop(regionId, stopId)
+                                selectedTab = SpojRootTab.DEPARTURES
+                            },
+                            entitlementSnapshot = entitlementSnapshot,
+                            showSpojkaPlusUi = spojkaPlusUiState.isUiEnabled,
+                            onOpenSpojkaPlus = spojkaPlusController::openSheet,
+                            modifier = contentModifier,
+                        )
+
+                        SpojRootTab.MAP -> Unit
                     }
-                    lineTimetableViewModel.selectRoute(route)
-                    departuresViewModel.selectTab(DeparturesModeTab.LINES)
-                    selectedTab = SpojRootTab.DEPARTURES
-                },
-                onShowItineraryOnMap = { regionId, itinerary ->
-                    val polyline = itinerary.polylineCoordinates
-                        .filter { it.lat > 1.0 && it.lon > 1.0 }
-                        .map { GeoPoint(it.lat, it.lon) }
-                    mapNavArgs = MapNavArgs(
-                        regionId = regionId,
-                        highlightRoutePolyline = polyline,
-                    )
-                    selectedTab = SpojRootTab.MAP
-                },
-                onTrackVehicleOnMap = { regionId, tripId ->
-                    mapOpenNonce++
-                    mapNavArgs = MapNavArgs(
-                        regionId = regionId,
-                        trackTripId = tripId,
-                        recenterOnUserNonce = mapOpenNonce,
-                    )
-                    selectedTab = SpojRootTab.MAP
-                },
-                smsTicketsForRegion = { regionId ->
-                    regionRegistry.getById(regionId)?.definition?.smsTickets.orEmpty()
-                },
-                modifier = contentModifier,
-            )
-
-            SpojRootTab.DEPARTURES -> DeparturesScreen(
-                departuresViewModel = departuresViewModel,
-                tripTimelineViewModel = tripTimelineViewModel,
-                lineTimetableViewModel = lineTimetableViewModel,
-                onTrackVehicleOnMap = { regionId, tripId, _ ->
-                    mapNavArgs = MapNavArgs(
-                        regionId = regionId,
-                        trackTripId = tripId,
-                    )
-                    selectedTab = SpojRootTab.MAP
-                },
-                modifier = contentModifier,
-            )
-
-            SpojRootTab.MAP -> TransitMapScreen(
-                viewModel = mapViewModel,
-                navArgs = mapNavArgs,
-                isDarkTheme = false,
-                onRequestUserLocation = {
-                    homeState.currentLocation?.let { GeoPoint(it.lat, it.lon) }
-                },
-                onNavigateFromStop = { _, stop ->
-                    homeSearchViewModel.prefillOrigin(
-                        RoutePlace.StopPlace(stop.stopId, stop.stopName, stop.lat, stop.lon)
-                    )
-                    selectedTab = SpojRootTab.SEARCH
-                },
-                onNavigateToStop = { _, stop ->
-                    homeSearchViewModel.prefillDestination(
-                        RoutePlace.StopPlace(stop.stopId, stop.stopName, stop.lat, stop.lon)
-                    )
-                    selectedTab = SpojRootTab.SEARCH
-                },
-                onOpenDepartures = { regionId, stop ->
-                    departuresViewModel.selectTab(DeparturesModeTab.BOARD)
-                    departuresViewModel.openStop(regionId, stop.stopId)
-                    selectedTab = SpojRootTab.DEPARTURES
-                },
-                // Let the vector map draw full-bleed edge-to-edge behind both the status bar and the floating pill bottom bar
-                modifier = Modifier.fillMaxSize(),
-            )
-
-            SpojRootTab.MORE -> MoreHubScreen(
-                selectedSubTab = moreSubTab,
-                onSelectSubTab = { moreSubTab = it },
-                moreOverviewViewModel = moreOverviewViewModel,
-                regionsViewModel = regionsViewModel,
-                onOpenFavoriteDepartures = { regionId, stopId ->
-                    departuresViewModel.selectTab(DeparturesModeTab.BOARD)
-                    departuresViewModel.openStop(regionId, stopId)
-                    selectedTab = SpojRootTab.DEPARTURES
-                },
-                entitlementSnapshot = entitlementSnapshot,
-                showSpojkaPlusUi = spojkaPlusUiState.isUiEnabled,
-                onOpenSpojkaPlus = spojkaPlusController::openSheet,
-                modifier = contentModifier,
-            )
+                }
             }
         }
     }

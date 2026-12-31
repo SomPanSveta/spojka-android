@@ -176,6 +176,7 @@ fun TransitMapScreen(
     viewModel: MapViewModel = koinViewModel(),
     navArgs: MapNavArgs = MapNavArgs(),
     isDarkTheme: Boolean = false,
+    isTabActive: Boolean = true,
     onNavigateFromStop: (regionId: String, stop: Stop) -> Unit = { _, _ -> },
     onNavigateToStop: (regionId: String, stop: Stop) -> Unit = { _, _ -> },
     onOpenDepartures: (regionId: String, stop: Stop) -> Unit = { _, _ -> },
@@ -254,8 +255,8 @@ fun TransitMapScreen(
     }
 
     // Keep user's live GPS marker continuously updated while viewing the Map
-    DisposableEffect(context, hasLocationPermission, hasExplicitMapFocus) {
-        if (!hasLocationPermission) {
+    DisposableEffect(context, isTabActive, hasLocationPermission, hasExplicitMapFocus) {
+        if (!isTabActive || !hasLocationPermission) {
             onDispose { }
         } else {
             val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
@@ -289,18 +290,20 @@ fun TransitMapScreen(
         }
     }
 
-    // Drive 6-second polling loop strictly while the map screen is active (RESUMED)
-    DisposableEffect(lifecycleOwner, viewModel) {
+    // Drive 6-second polling loop strictly while the map tab is visible AND RESUMED
+    DisposableEffect(lifecycleOwner, viewModel, isTabActive) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> viewModel.setMapActive(true)
+                Lifecycle.Event.ON_RESUME -> viewModel.setMapActive(isTabActive)
                 Lifecycle.Event.ON_PAUSE -> viewModel.setMapActive(false)
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+        if (isTabActive && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
             viewModel.setMapActive(true)
+        } else {
+            viewModel.setMapActive(false)
         }
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
@@ -392,6 +395,7 @@ fun TransitMapScreen(
         // 1. Fullscreen MapLibre Native Canvas
         MapLibreTransitHost(
             isDarkTheme = isDarkTheme,
+            isTabActive = isTabActive,
             stops = if (uiState.showStopsLayer) filteredStops else emptyList(),
             favoriteStopIds = uiState.favoriteStopIds,
             selectedStop = uiState.selectedStop?.stop,

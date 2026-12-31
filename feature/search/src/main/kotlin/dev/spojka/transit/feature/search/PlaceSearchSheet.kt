@@ -172,6 +172,14 @@ fun PlaceSearchSheet(
                     }
                     itemsIndexed(state.stopGroups, key = { idx, it -> "sg_${idx}_${it.primaryStop.stopId}" }) { _, group ->
                         val isExpanded = group.primaryStop.stopId in state.expandedStopGroupKeys
+                        val distanceText = currentLocation?.let { loc ->
+                            StopDistanceFormatter.formatDistance(
+                                userLat = loc.lat,
+                                userLon = loc.lon,
+                                stopLat = group.primaryStop.lat,
+                                stopLon = group.primaryStop.lon,
+                            )
+                        }
                         Column {
                             Row(
                                 modifier = Modifier
@@ -205,20 +213,41 @@ fun PlaceSearchSheet(
                                     modifier = Modifier.size(20.dp),
                                 )
                                 Spacer(Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
                                     Text(
                                         text = group.primaryStop.stopName,
                                         style = MaterialTheme.typography.bodyMedium,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                    if (group.platforms.size > 1) {
-                                        Text(
-                                            text = stringResource(R.string.picker_platforms_expand, group.platforms.size),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
+                                    if (group.routeTypes.isNotEmpty() || group.platforms.size > 1) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            if (group.routeTypes.isNotEmpty()) {
+                                                StopModeBadgesRow(routeTypes = group.routeTypes)
+                                            }
+                                            if (group.platforms.size > 1) {
+                                                Text(
+                                                    text = stringResource(R.string.picker_platforms_expand, group.platforms.size),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
                                     }
+                                }
+                                if (distanceText != null) {
+                                    Text(
+                                        text = distanceText,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 6.dp),
+                                    )
                                 }
                                 if (group.platforms.size > 1) {
                                     IconButton(onClick = { viewModel.toggleStopGroupExpanded(group.primaryStop.stopId) }) {

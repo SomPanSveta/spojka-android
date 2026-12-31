@@ -1,10 +1,15 @@
 package dev.spojka.transit
 
 import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import dev.spojka.transit.core.database.meta.UserPreferencesDao
 import dev.spojka.transit.core.database.region.RegionDatabaseManager
 import dev.spojka.transit.core.routing.RoutingEngine
 import dev.spojka.transit.data.gtfs.RegionAutoUpdateWorker
+import dev.spojka.transit.data.gtfs.RegionUpdater
+import dev.spojka.transit.data.realtime.RealtimeRegistry
 import dev.spojka.transit.di.spojModules
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,22 +31,24 @@ class SpojApplication : Application() {
             modules(spojModules)
         }
 
-        // Invalidate cached offline RAPTOR graphs whenever any region database is atomically swapped
+        // Invalidate cached offline RAPTOR graphs & realtime trip caches whenever any region database is atomically swapped
         appScope.launch {
             val dbManager = get<RegionDatabaseManager>()
             val routingEngine = get<RoutingEngine>()
+            val realtimeRegistry = get<RealtimeRegistry>()
             var lastTimestamps: Map<String, Long> = emptyMap()
             dbManager.regionUpdates.collectLatest { updates ->
                 for ((regionId, ts) in updates) {
                     if (lastTimestamps[regionId] != ts) {
                         runCatching { routingEngine.invalidateCache(regionId) }
+                        runCatching { realtimeRegistry.clearCacheForRegion(regionId) }
                     }
                 }
                 lastTimestamps = updates
             }
         }
 
-        // Sync 24h periodic offline GTFS auto-update worker with persisted user preferences
+        // Sync 24h periodic offline GTFS auto-update worker AND perform a silent startup check on Wi-Fi
         appScope.launch {
             runCatching {
                 val prefs = get<UserPreferencesDao>().get()?.toAppSettings()
@@ -51,6 +58,18 @@ class SpojApplication : Application() {
                     RegionAutoUpdateWorker.schedulePeriodic(this@SpojApplication, wifiOnly = wifiOnly)
                 } else {
                     RegionAutoUpdateWorker.cancelPeriodic(this@SpojApplication)
+                }
+
+                val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                val caps = cm?.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+                val hasInternet = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+                val isUnmetered = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
+                if (hasInternet) {
+                    get<RegionUpdater>().silentAutoUpdateInstalledRegions(
+                        isUnmeteredNetwork = isUnmetered,
+                        wifiOnlyPref = wifiOnly,
+                        autoUpdateEnabled = autoEnabled,
+                    )
                 }
             }
         }

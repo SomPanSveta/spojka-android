@@ -7,6 +7,7 @@ import dev.spojka.transit.core.database.region.RegionDbValidationResult
 import dev.spojka.transit.core.database.region.RegionSchema
 import dev.spojka.transit.core.model.InstalledRegionInfo
 import dev.spojka.transit.core.model.RegionDataStatus
+import dev.spojka.transit.core.model.RegionManifest
 import dev.spojka.transit.core.model.RegionManifestEntry
 import dev.spojka.transit.core.network.ManifestClient
 import dev.spojka.transit.core.network.RemoteChangeDetector
@@ -15,6 +16,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.BufferedInputStream
 import java.io.File
@@ -75,10 +78,83 @@ class RegionUpdater(
     private val _progress = MutableStateFlow<Map<String, RegionUpdateProgress>>(emptyMap())
     val progress: StateFlow<Map<String, RegionUpdateProgress>> = _progress.asStateFlow()
 
+    private val manifestCacheMutex = Mutex()
+    private var cachedManifestAtMs: Long = 0L
+    private var cachedManifest: RegionManifest? = null
+
     init {
         if (!stagingDir.exists()) {
             stagingDir.mkdirs()
         }
+    }
+
+    private suspend fun fetchManifestCached(ttlMs: Long = 60_000L): RegionManifest? =
+        manifestCacheMutex.withLock {
+            val now = System.currentTimeMillis()
+            val hit = cachedManifest
+            if (hit != null && (now - cachedManifestAtMs) < ttlMs) {
+                return@withLock hit
+            }
+            val fetched = runCatching { manifestClient.fetchManifest(manifestUrl) }.getOrNull()
+            if (fetched != null) {
+                cachedManifest = fetched
+                cachedManifestAtMs = now
+            }
+            fetched
+        }
+
+    /**
+     * Light (~2 KB cached) check against `manifest.json` returning the remote [RegionManifestEntry]
+     * when an installed region has a newer prebuilt SQLite snapshot available.
+     */
+    suspend fun checkAvailableUpdate(regionId: String): RegionManifestEntry? = withContext(Dispatchers.IO) {
+        val provider = regionRegistry.getById(regionId) ?: return@withContext null
+        val existing = installedRegionDao.getById(regionId) ?: return@withContext null
+        if (!regionDatabaseManager.isRegionInstalledOnDisk(regionId)) return@withContext null
+
+        val manifest = fetchManifestCached() ?: return@withContext null
+        if (manifest.schemaVersion != RegionSchema.SCHEMA_VERSION) return@withContext null
+        val entry = manifest.regions[provider.definition.gtfsSource.prebuiltRegionKey] ?: return@withContext null
+        if (existing.dbSha256 != null && existing.dbSha256.equals(entry.dbSha256, ignoreCase = true)) {
+            null
+        } else {
+            entry
+        }
+    }
+
+    /**
+     * Silently updates any installed regions whose prebuilt `dbSha256` differs from `manifest.json`
+     * whenever the user is on an unmetered Wi-Fi network (or has allowed mobile-data updates).
+     */
+    suspend fun silentAutoUpdateInstalledRegions(
+        isUnmeteredNetwork: Boolean,
+        wifiOnlyPref: Boolean,
+        autoUpdateEnabled: Boolean,
+    ): List<String> = withContext(Dispatchers.IO) {
+        if (!autoUpdateEnabled) return@withContext emptyList()
+        if (wifiOnlyPref && !isUnmeteredNetwork) return@withContext emptyList()
+
+        val installed = installedRegionDao.getAll()
+        if (installed.isEmpty()) return@withContext emptyList()
+
+        val manifest = fetchManifestCached(ttlMs = 15_000L) ?: return@withContext emptyList()
+        if (manifest.schemaVersion != RegionSchema.SCHEMA_VERSION) return@withContext emptyList()
+
+        val updatedIds = mutableListOf<String>()
+        for (reg in installed) {
+            val provider = regionRegistry.getById(reg.regionId) ?: continue
+            val entry = manifest.regions[provider.definition.gtfsSource.prebuiltRegionKey] ?: continue
+            val isSameSha = reg.dbSha256 != null &&
+                reg.dbSha256.equals(entry.dbSha256, ignoreCase = true) &&
+                regionDatabaseManager.isRegionInstalledOnDisk(reg.regionId)
+            if (isSameSha) continue
+
+            val outcome = installOrUpdateFromManifestEntry(reg.regionId, entry, force = false)
+            if (outcome is RegionUpdateOutcome.Updated) {
+                updatedIds.add(reg.regionId)
+            }
+        }
+        updatedIds
     }
 
     /**
@@ -94,7 +170,7 @@ class RegionUpdater(
             ?: return RegionUpdateOutcome.Failed(regionId, "Unknown region: $regionId")
 
         if (!preferDirectZip) {
-            val manifestResult = runCatching { manifestClient.fetchManifest(manifestUrl) }.getOrNull()
+            val manifestResult = fetchManifestCached(ttlMs = 15_000L)
             val entry = manifestResult?.regions?.get(provider.definition.gtfsSource.prebuiltRegionKey)
             if (entry != null && manifestResult.schemaVersion == RegionSchema.SCHEMA_VERSION) {
                 val prebuiltOutcome = installOrUpdateFromManifestEntry(regionId, entry, force)

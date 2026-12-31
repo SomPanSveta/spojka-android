@@ -45,6 +45,13 @@ class RealtimeRegistry(
 
     fun hasServiceAlerts(regionId: String): Boolean = alertsByRegion.containsKey(regionId)
 
+    fun hasLiveScheduleMismatch(regionId: String): Boolean =
+        (liveByRegion[regionId] as? GtfsRtRealtimeProvider)?.hasScheduleMismatch == true
+
+    suspend fun clearCacheForRegion(regionId: String) {
+        (liveByRegion[regionId] as? GtfsRtRealtimeProvider)?.clearCache()
+    }
+
     suspend fun getVehicles(
         regionId: String,
         bbox: BoundingBox? = null,

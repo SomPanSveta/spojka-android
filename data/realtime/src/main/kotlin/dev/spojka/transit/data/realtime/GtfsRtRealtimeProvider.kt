@@ -66,8 +66,19 @@ class GtfsRtRealtimeProvider(
 
     override val source: VehiclePositionSource = VehiclePositionSource.LIVE_GPS
 
+    @Volatile
+    var hasScheduleMismatch: Boolean = false
+        private set
+
     private val feedCacheMutex = Mutex()
     private val feedCache = HashMap<String, Pair<Long, GtfsRtFeedMessage>>()
+
+    suspend fun clearCache() {
+        feedCacheMutex.withLock {
+            feedCache.clear()
+        }
+        hasScheduleMismatch = false
+    }
 
     override suspend fun fetchVehicles(
         bbox: BoundingBox?,
@@ -178,9 +189,13 @@ class GtfsRtRealtimeProvider(
             if (resolvedWithStopsCount >= MIN_SAMPLE_FOR_FEED_MISMATCH &&
                 rejectedMismatchCount * 2 > resolvedWithStopsCount
             ) {
+                hasScheduleMismatch = true
                 rawFeedVehicleCount = 0
                 emptyList()
             } else {
+                if (resolvedWithStopsCount >= MIN_SAMPLE_FOR_FEED_MISMATCH) {
+                    hasScheduleMismatch = false
+                }
                 mappedVehicles
             }
         }

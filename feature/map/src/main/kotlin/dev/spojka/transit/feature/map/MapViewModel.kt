@@ -2,6 +2,7 @@ package dev.spojka.transit.feature.map
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.spojka.transit.core.database.region.StopGroup
 import dev.spojka.transit.core.database.region.TripTimelineStop
 import dev.spojka.transit.core.model.BoundingBox
 import dev.spojka.transit.core.model.Departure
@@ -9,6 +10,7 @@ import dev.spojka.transit.core.model.GtfsStopIdNormalizer
 import dev.spojka.transit.core.model.OccupancyStatus
 import dev.spojka.transit.core.model.ServiceAlert
 import dev.spojka.transit.core.model.Stop
+import dev.spojka.transit.core.model.TextNormalizer
 import dev.spojka.transit.core.model.VehiclePosition
 import dev.spojka.transit.core.model.VehiclePositionSource
 import dev.spojka.transit.data.gtfs.RegionRegistry
@@ -54,10 +56,16 @@ class MapViewModel(
     private var stopSelectionJob: Job? = null
     private var vehicleSelectionJob: Job? = null
     private var bikeshareJob: Job? = null
+    private var mapSearchJob: Job? = null
+    private var updateProgressJob: Job? = null
+    private var updateTriggerJob: Job? = null
+    private val checkedManifestRegions = mutableSetOf<String>()
+    private val dismissedUpdateBannerRegions = mutableSetOf<String>()
 
     init {
         observeInstalledAndActiveRegions()
         observeFavoritesForRegion(_uiState.value.activeRegionId)
+        observeRegionUpdateProgress(_uiState.value.activeRegionId)
     }
 
     private fun buildInitialState(): MapUiState {
@@ -480,6 +488,7 @@ class MapViewModel(
                     highlightedRouteStops = stopEtas,
                     highlightedRouteType = currentVehicle.routeType,
                     highlightedRouteShortName = currentVehicle.routeShortName,
+                    highlightedRouteHeadsign = currentVehicle.headsign,
                 )
             }
 
@@ -553,7 +562,118 @@ class MapViewModel(
                 highlightedRouteStops = emptyList(),
                 highlightedRouteType = null,
                 highlightedRouteShortName = null,
+                highlightedRouteHeadsign = null,
             )
+        }
+    }
+
+    fun onReopenHighlightedVehicle() {
+        val state = _uiState.value
+        val vid = state.highlightedVehicleId
+        if (!vid.isNullOrBlank() && state.allVehicles.any { it.vehicleId == vid }) {
+            onVehicleClicked(vid, focusCamera = false)
+        } else if (!state.highlightedRouteShortName.isNullOrBlank()) {
+            onSelectRouteFilter(state.highlightedRouteShortName)
+        }
+    }
+
+    fun onOpenMapSearch() {
+        mapSearchJob?.cancel()
+        _uiState.update { state ->
+            state.copy(
+                isMapSearchOpen = true,
+                mapSearchQuery = "",
+                mapSearchRouteMatches = computeMapRouteMatches(state.allVehicles, ""),
+                mapSearchStopMatches = emptyList(),
+            )
+        }
+    }
+
+    fun onCloseMapSearch() {
+        mapSearchJob?.cancel()
+        _uiState.update { state ->
+            state.copy(
+                isMapSearchOpen = false,
+                mapSearchQuery = "",
+                mapSearchRouteMatches = emptyList(),
+                mapSearchStopMatches = emptyList(),
+            )
+        }
+    }
+
+    fun onMapSearchQueryChanged(query: String) {
+        mapSearchJob?.cancel()
+        val regionId = _uiState.value.activeRegionId
+        _uiState.update { state ->
+            state.copy(
+                mapSearchQuery = query,
+                mapSearchRouteMatches = computeMapRouteMatches(state.allVehicles, query),
+                mapSearchStopMatches = if (query.trim().length < 2) emptyList() else state.mapSearchStopMatches,
+            )
+        }
+        val trimmed = query.trim()
+        if (trimmed.length >= 2) {
+            mapSearchJob = viewModelScope.launch {
+                delay(120L)
+                val stops = runCatching { repository.searchStopsGrouped(regionId, trimmed, limit = 8) }
+                    .getOrDefault(emptyList())
+                _uiState.update { state ->
+                    if (state.activeRegionId == regionId && state.isMapSearchOpen) {
+                        state.copy(mapSearchStopMatches = stops)
+                    } else {
+                        state
+                    }
+                }
+            }
+        }
+    }
+
+    fun onMapSearchSelectRoute(routeShortName: String) {
+        onCloseMapSearch()
+        onSelectRouteFilter(routeShortName)
+    }
+
+    fun onMapSearchSelectStop(group: StopGroup) {
+        onCloseMapSearch()
+        onStopClicked(group.primaryStop.stopId, focusCamera = true)
+    }
+
+    fun onDismissScheduleUpdateBanner() {
+        val regionId = _uiState.value.activeRegionId
+        dismissedUpdateBannerRegions.add(regionId)
+        _uiState.update { it.copy(hasScheduleUpdateBanner = false) }
+    }
+
+    fun onTriggerScheduleUpdateFromMap() {
+        if (updateTriggerJob?.isActive == true) return
+        val regionId = _uiState.value.activeRegionId
+        updateTriggerJob = viewModelScope.launch {
+            _uiState.update { it.copy(scheduleUpdateProgressPct = 5) }
+            val updated = runCatching { repository.updateRegionNow(regionId) }.getOrDefault(false)
+            _uiState.update { state ->
+                state.copy(
+                    hasScheduleUpdateBanner = if (updated) false else state.hasScheduleUpdateBanner,
+                    scheduleUpdateProgressPct = null,
+                )
+            }
+            if (updated) {
+                pollVehiclesInternal()
+            }
+        }
+    }
+
+    private fun observeRegionUpdateProgress(regionId: String) {
+        updateProgressJob?.cancel()
+        updateProgressJob = viewModelScope.launch {
+            repository.observeRegionUpdateProgressPct(regionId).collectLatest { pct ->
+                _uiState.update { state ->
+                    if (state.activeRegionId == regionId) {
+                        state.copy(scheduleUpdateProgressPct = pct)
+                    } else {
+                        state
+                    }
+                }
+            }
         }
     }
 
@@ -673,6 +793,18 @@ class MapViewModel(
                 elevatorOutages = emptyList(),
                 highlightedPolyline = emptyList(),
                 highlightedPolylineColorHex = null,
+                highlightedVehicleId = null,
+                highlightedRouteStops = emptyList(),
+                highlightedRouteType = null,
+                highlightedRouteShortName = null,
+                highlightedRouteHeadsign = null,
+                isMapSearchOpen = false,
+                mapSearchQuery = "",
+                mapSearchRouteMatches = emptyList(),
+                mapSearchStopMatches = emptyList(),
+                hasScheduleUpdateBanner = false,
+                scheduleUpdateSizeBytes = null,
+                scheduleUpdateProgressPct = null,
                 activeAlerts = emptyList(),
                 cameraTarget = if (moveCamera) {
                     createCameraTarget(
@@ -688,6 +820,7 @@ class MapViewModel(
         }
 
         observeFavoritesForRegion(regionId)
+        observeRegionUpdateProgress(regionId)
         viewModelScope.launch {
             loadAlertsForActiveRegion()
             loadElevatorOutagesForActiveRegion()
@@ -849,12 +982,18 @@ class MapViewModel(
                         estimatedVehicleCount = filtered.count { it.source == VehiclePositionSource.SCHEDULE_ESTIMATED },
                         selectedStop = updatedSelectedStop,
                         selectedVehicle = updatedSelectedVehicle,
+                        mapSearchRouteMatches = if (state.isMapSearchOpen) {
+                            computeMapRouteMatches(validVehicles, state.mapSearchQuery)
+                        } else {
+                            state.mapSearchRouteMatches
+                        },
                         lastVehicleUpdateEpochMs = now,
                         isPollingVehicles = false,
                         errorMessage = null,
                     )
                 }
 
+                checkScheduleMismatchOrUpdateBanner(regionId)
                 autoSelectVehicleId?.let { onVehicleClicked(it, focusCamera = true) }
             },
             onFailure = { err ->
@@ -866,6 +1005,26 @@ class MapViewModel(
                 }
             },
         )
+    }
+
+    private suspend fun checkScheduleMismatchOrUpdateBanner(regionId: String) {
+        if (regionId in dismissedUpdateBannerRegions) return
+        val mismatch = repository.hasLiveScheduleMismatch(regionId)
+        val shouldCheckManifest = mismatch || checkedManifestRegions.add(regionId)
+        if (!shouldCheckManifest) return
+
+        val sizeBytes = runCatching { repository.checkRegionUpdateSizeBytes(regionId) }.getOrNull()
+        val showBanner = mismatch || sizeBytes != null
+        _uiState.update { state ->
+            if (state.activeRegionId == regionId) {
+                state.copy(
+                    hasScheduleUpdateBanner = showBanner,
+                    scheduleUpdateSizeBytes = sizeBytes ?: state.scheduleUpdateSizeBytes,
+                )
+            } else {
+                state
+            }
+        }
     }
 
     private fun applyFilterToState(state: MapUiState, nextFilter: MapFilterState): MapUiState {
@@ -917,6 +1076,47 @@ class MapViewModel(
             zoom >= 13.0 -> 115.0
             zoom >= 11.8 -> 170.0
             else -> 0.0
+        }
+
+        internal fun computeMapRouteMatches(
+            vehicles: List<VehiclePosition>,
+            query: String,
+            limit: Int = 10,
+        ): List<MapRouteSearchMatch> {
+            if (vehicles.isEmpty()) return emptyList()
+            val normQuery = TextNormalizer.toAsciiLowercase(query.trim())
+            val grouped = vehicles.groupBy { it.routeShortName.trim() }
+                .filterKeys { it.isNotEmpty() }
+
+            return grouped.entries
+                .mapNotNull { (shortName, list) ->
+                    val shortNorm = TextNormalizer.toAsciiLowercase(shortName)
+                    val headsign = list.firstNotNullOfOrNull { it.headsign?.takeIf(String::isNotBlank) }
+                    val headsignNorm = headsign?.let(TextNormalizer::toAsciiLowercase).orEmpty()
+                    val matches = normQuery.isEmpty() ||
+                        shortNorm.startsWith(normQuery) ||
+                        (normQuery.length >= 2 && headsignNorm.contains(normQuery))
+                    if (!matches) return@mapNotNull null
+
+                    MapRouteSearchMatch(
+                        routeShortName = shortName,
+                        routeType = list.first().routeType,
+                        activeVehicleCount = list.size,
+                        sampleHeadsign = headsign,
+                    )
+                }
+                .sortedWith(
+                    compareByDescending<MapRouteSearchMatch> {
+                        normQuery.isNotEmpty() && TextNormalizer.toAsciiLowercase(it.routeShortName) == normQuery
+                    }
+                        .thenByDescending {
+                            normQuery.isNotEmpty() && TextNormalizer.toAsciiLowercase(it.routeShortName).startsWith(normQuery)
+                        }
+                        .thenByDescending { it.activeVehicleCount }
+                        .thenBy { it.routeShortName.length }
+                        .thenBy { it.routeShortName }
+                )
+                .take(limit)
         }
 
         private fun findNearestInMemory(

@@ -16,11 +16,15 @@ import dev.spojka.transit.core.model.ShortcutType
 import dev.spojka.transit.core.model.SmsTicketOption
 import dev.spojka.transit.core.model.Stop
 import dev.spojka.transit.core.model.VehiclePositionSource
+import dev.spojka.transit.core.routing.RealtimeItineraryOverlay
+import dev.spojka.transit.core.routing.RealtimeTripStatus
 import dev.spojka.transit.core.routing.RoutePlace
 import dev.spojka.transit.core.routing.RouteQuery
 import dev.spojka.transit.core.routing.RoutingPreferences
+import dev.spojka.transit.core.routing.RoutingResult
 import dev.spojka.transit.data.gtfs.RegionExpiryAssessment
 import dev.spojka.transit.data.gtfs.RegionExpiryHelper
+import dev.spojka.transit.data.realtime.GeoMath
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -58,6 +62,17 @@ data class NearbyStopCardUiModel(
     val siblingStopIds: List<String> = listOf(stop.stopId),
 )
 
+@Immutable
+data class ShortcutLivePreviewUiModel(
+    val departInMinutes: Int,
+    val firstRouteShortName: String,
+    val firstRouteType: RouteType,
+    val firstRouteColor: String? = null,
+    val totalDurationMinutes: Int,
+    val transferCount: Int = 0,
+    val isRealtime: Boolean = false,
+)
+
 enum class PlacePickerTarget {
     ORIGIN,
     DESTINATION,
@@ -79,6 +94,9 @@ data class HomeSearchUiState(
     val activePickerTarget: PlacePickerTarget? = null,
     val homeShortcut: PinnedShortcut? = null,
     val workShortcut: PinnedShortcut? = null,
+    val homeShortcutPreview: ShortcutLivePreviewUiModel? = null,
+    val workShortcutPreview: ShortcutLivePreviewUiModel? = null,
+    val currentHourOfDay: Int = 12,
     val pinnedRoutes: List<PinnedRoute> = emptyList(),
     val commuteWatchesByRouteId: Map<Long, CommuteWatchEntity> = emptyMap(),
     val favoriteCards: List<FavoriteStopCardUiModel> = emptyList(),
@@ -102,6 +120,7 @@ class HomeSearchViewModel(
     private val _uiState = MutableStateFlow(
         HomeSearchUiState(
             timeSelection = SearchTimeSelection.now(clock.instant().atZone(defaultZoneId)),
+            currentHourOfDay = clock.instant().atZone(defaultZoneId).hour,
         )
     )
     val uiState: StateFlow<HomeSearchUiState> = _uiState.asStateFlow()
@@ -111,6 +130,7 @@ class HomeSearchViewModel(
     private var pinnedRoutesJob: Job? = null
     private var commuteWatchesJob: Job? = null
     private var preloadGraphJob: Job? = null
+    private var shortcutPreviewsJob: Job? = null
     private var userClearedOrigin: Boolean = false
 
     init {
@@ -137,19 +157,24 @@ class HomeSearchViewModel(
                         workShortcut = shortcuts.firstOrNull { it.type == ShortcutType.WORK },
                     )
                 }
+                refreshShortcutPreviews()
             }
         }
 
         viewModelScope.launch {
             repository.observeActiveRegion().collectLatest { region ->
                 val zone = region?.let { ZoneId.of(repository.getRegionTimezone(it.regionId)) } ?: defaultZoneId
-                val today = clock.instant().atZone(zone).toLocalDate()
+                val zonedNow = clock.instant().atZone(zone)
+                val today = zonedNow.toLocalDate()
                 val expiry = RegionExpiryHelper.assess(region, today = today)
 
                 _uiState.update {
                     it.copy(
                         activeRegion = region,
                         expiryAssessment = expiry,
+                        currentHourOfDay = zonedNow.hour,
+                        homeShortcutPreview = null,
+                        workShortcutPreview = null,
                     )
                 }
 
@@ -710,6 +735,7 @@ class HomeSearchViewModel(
                     currentLocation = loc,
                     nearbyStops = offlineCards,
                     isLoadingNearby = false,
+                    currentHourOfDay = zoned.hour,
                     origin = if (shouldAutoFillGpsOrigin) {
                         RoutePlace.CoordinatePlace(loc.lat, loc.lon, label = null)
                     } else {
@@ -718,6 +744,7 @@ class HomeSearchViewModel(
                     useMyLocationAsOrigin = if (shouldAutoFillGpsOrigin) true else current.useMyLocationAsOrigin,
                 )
             }
+            refreshShortcutPreviews()
 
             // Phase 2: Smoothly overlay realtime delays once HTTP/cached feed resolves
             if (scheduledEntries.isNotEmpty()) {
@@ -771,6 +798,109 @@ class HomeSearchViewModel(
                 is RoutePlace.CoordinatePlace -> Quad("coord_${place.lat}_${place.lon}", place.displayLabel(), place.lat, place.lon)
             }
             repository.savePinnedShortcut(type, label, regionId, stopId, stopName, lat, lon)
+        }
+    }
+
+    private fun refreshShortcutPreviews() {
+        shortcutPreviewsJob?.cancel()
+        val state = _uiState.value
+        val region = state.activeRegion ?: return
+        val home = state.homeShortcut?.takeIf { it.regionId == region.regionId }
+        val work = state.workShortcut?.takeIf { it.regionId == region.regionId }
+        if (home == null && work == null) {
+            _uiState.update { it.copy(homeShortcutPreview = null, workShortcutPreview = null) }
+            return
+        }
+
+        val origin: RoutePlace = state.currentLocation?.let {
+            RoutePlace.CoordinatePlace(it.lat, it.lon, label = null)
+        } ?: state.nearbyStops.firstOrNull()?.stop?.let {
+            RoutePlace.StopPlace(it.stopId, it.stopName, it.lat, it.lon)
+        } ?: state.origin ?: return
+
+        shortcutPreviewsJob = viewModelScope.launch {
+            val tz = repository.getRegionTimezone(region.regionId)
+            val zone = ZoneId.of(tz)
+            val zonedNow = clock.instant().atZone(zone)
+            val today = zonedNow.toLocalDate()
+            val nowSec = zonedNow.toLocalTime().toSecondOfDay()
+            val vehicles = repository.loadRealtimeVehicles(region.regionId).getOrDefault(emptyList())
+            val delaysByTripId = vehicles
+                .filter { it.source == VehiclePositionSource.LIVE_GPS && !it.tripId.isNullOrBlank() && it.delaySeconds != null }
+                .associate { it.tripId!! to it.delaySeconds!! }
+
+            suspend fun computePreview(shortcut: PinnedShortcut?): ShortcutLivePreviewUiModel? {
+                if (shortcut == null) return null
+                // Skip preview if user is already right at the shortcut destination (< 140m or same stopId)
+                val originStopId = (origin as? RoutePlace.StopPlace)?.stopId
+                if (originStopId != null && originStopId == shortcut.stopId) return null
+                val originCoords = when (origin) {
+                    is RoutePlace.CoordinatePlace -> origin.lat to origin.lon
+                    is RoutePlace.StopPlace -> origin.lat to origin.lon
+                    is RoutePlace.StationGroupPlace -> origin.lat to origin.lon
+                }
+                if (originCoords.first > 1.0 && shortcut.lat > 1.0) {
+                    val dist = GeoMath.haversineMeters(originCoords.first, originCoords.second, shortcut.lat, shortcut.lon)
+                    if (dist < 140.0) return null
+                }
+
+                val dest: RoutePlace = if (shortcut.stopId.startsWith("coord_")) {
+                    RoutePlace.CoordinatePlace(shortcut.lat, shortcut.lon, label = shortcut.stopName)
+                } else {
+                    RoutePlace.StopPlace(shortcut.stopId, shortcut.stopName, shortcut.lat, shortcut.lon)
+                }
+                val query = RouteQuery(
+                    regionId = region.regionId,
+                    origin = origin,
+                    destination = dest,
+                    serviceDate = today,
+                    departureTimeSec = nowSec,
+                    isArriveBy = false,
+                    preferences = state.preferences,
+                    timezone = tz,
+                )
+                val result = runCatching { repository.planRoute(query) }.getOrNull()
+                if (result !is RoutingResult.Success || result.itineraries.isEmpty()) return null
+                val overlaid = if (delaysByTripId.isNotEmpty()) {
+                    RealtimeItineraryOverlay.applyDelays(
+                        itineraries = result.itineraries,
+                        delaysByTripId = delaysByTripId,
+                        minTransferTimeSec = state.preferences.minTransferTimeSec,
+                    )
+                } else {
+                    result.itineraries
+                }
+                val next = overlaid
+                    .filter { it.departureTimeSec >= nowSec - 45 }
+                    .minByOrNull { it.departureTimeSec }
+                    ?: overlaid.firstOrNull()
+                    ?: return null
+                val firstTransit = next.transitLegs.firstOrNull() ?: return null
+                val departInMin = (((next.departureTimeSec - nowSec).coerceAtLeast(0)) + 30) / 60
+                val totalMin = ((next.totalDurationSec + 30) / 60).coerceAtLeast(1)
+                return ShortcutLivePreviewUiModel(
+                    departInMinutes = departInMin,
+                    firstRouteShortName = firstTransit.routeShortName,
+                    firstRouteType = firstTransit.routeType,
+                    firstRouteColor = firstTransit.routeColor,
+                    totalDurationMinutes = totalMin,
+                    transferCount = next.transferCount,
+                    isRealtime = firstTransit.realtimeStatus == RealtimeTripStatus.LIVE,
+                )
+            }
+
+            val homePreview = computePreview(home)
+            val workPreview = computePreview(work)
+            _uiState.update { current ->
+                if (current.activeRegion?.regionId == region.regionId) {
+                    current.copy(
+                        homeShortcutPreview = homePreview,
+                        workShortcutPreview = workPreview,
+                    )
+                } else {
+                    current
+                }
+            }
         }
     }
 

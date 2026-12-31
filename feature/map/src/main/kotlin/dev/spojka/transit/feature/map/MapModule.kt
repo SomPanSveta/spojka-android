@@ -19,6 +19,7 @@ val featureMapModule = module {
             gbfsBikeshareProvider = get(),
             elevatorOutageProvider = get(),
             routeGeometrySnapper = getOrNull<HttpClient>()?.let { RouteGeometrySnapper(it) },
+            regionUpdater = getOrNull(),
         )
     }
     viewModel {

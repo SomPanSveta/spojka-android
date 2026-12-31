@@ -65,6 +65,9 @@ class MapViewModelTest {
         var bikeshareFetchCount: Int = 0
         var routeContext: VehicleRouteContext = VehicleRouteContext(emptyList(), emptyList())
         var favoriteRoutes: Set<String> = emptySet()
+        var scheduleMismatch: Boolean = false
+        var remoteUpdateSizeBytes: Long? = null
+        var updateRegionCalledCount: Int = 0
 
         override fun observeActiveRegionId(): Flow<String?> = activeRegionFlow
         override fun observeInstalledRegionIds(): Flow<Set<String>> = installedRegionsFlow
@@ -126,6 +129,17 @@ class MapViewModelTest {
 
         override suspend fun getElevatorOutages(regionId: String): Result<List<ElevatorOutage>> =
             Result.success(elevatorOutagesByRegion[regionId].orEmpty())
+
+        override fun hasLiveScheduleMismatch(regionId: String): Boolean = scheduleMismatch
+
+        override suspend fun checkRegionUpdateSizeBytes(regionId: String): Long? = remoteUpdateSizeBytes
+
+        override suspend fun updateRegionNow(regionId: String): Boolean {
+            updateRegionCalledCount++
+            scheduleMismatch = false
+            remoteUpdateSizeBytes = null
+            return true
+        }
 
         override suspend fun getVehicleRouteContext(
             regionId: String,
@@ -698,5 +712,87 @@ class MapViewModelTest {
 
         assertNull("Vehicle polling must pass bbox = null to keep pan/zoom instant and glitch-free", repo.lastVehicleQueryBbox)
         assertEquals(2, vm.uiState.value.filteredVehicles.size)
+    }
+
+    @Test
+    fun `dismissing vehicle sheet keeps highlighted route and vehicle metadata and reopen restores sheet`() = runTest {
+        val repo = FakeMapDataRepository()
+        repo.vehicles = listOf(
+            VehiclePosition(
+                vehicleId = "veh_33",
+                regionId = RegionRegistry.REGION_BRNO_JMK,
+                routeShortName = "33",
+                routeType = RouteType.TROLLEYBUS,
+                tripId = "trip_33",
+                headsign = "Slatina, sídliště",
+                lat = 49.182,
+                lon = 16.685,
+                delaySeconds = 120,
+                source = VehiclePositionSource.LIVE_GPS,
+                timestampEpochMs = 10_000L,
+            )
+        )
+        val poly = listOf(GeoPoint(49.182, 16.685), GeoPoint(49.185, 16.695))
+        repo.routeContext = VehicleRouteContext(polyline = poly, timelineStops = emptyList(), routeColorHex = "#2E7D32")
+
+        val vm = createViewModel(repo)
+        vm.refreshVehiclesOnce()
+        advanceUntilIdle()
+
+        vm.onVehicleClicked("veh_33")
+        advanceUntilIdle()
+        assertNotNull(vm.uiState.value.selectedVehicle)
+        assertEquals("veh_33", vm.uiState.value.highlightedVehicleId)
+        assertEquals("33", vm.uiState.value.highlightedRouteShortName)
+        assertEquals("Slatina, sídliště", vm.uiState.value.highlightedRouteHeadsign)
+
+        // Swiping down the bottom sheet closes the sheet while preserving the highlighted route & vehicle id
+        vm.onDismissBottomSheet()
+        assertNull(vm.uiState.value.selectedVehicle)
+        assertEquals(poly, vm.uiState.value.highlightedPolyline)
+        assertEquals("veh_33", vm.uiState.value.highlightedVehicleId)
+        assertEquals("33", vm.uiState.value.highlightedRouteShortName)
+
+        // Tapping the mini-pill reopens the vehicle detail sheet
+        vm.onReopenHighlightedVehicle()
+        advanceUntilIdle()
+        assertNotNull(vm.uiState.value.selectedVehicle)
+        assertEquals("veh_33", vm.uiState.value.selectedVehicle!!.vehicle.vehicleId)
+    }
+
+    @Test
+    fun `map quick search ranks exact line match first and 1-tap schedule update banner clears on update`() = runTest {
+        val repo = FakeMapDataRepository()
+        repo.scheduleMismatch = true
+        repo.remoteUpdateSizeBytes = 22L * 1_048_576L
+        repo.vehicles = listOf(
+            VehiclePosition("v33_a", RegionRegistry.REGION_BRNO_JMK, "33", routeType = RouteType.TROLLEYBUS, headsign = "Slatina", lat = 49.18, lon = 16.68, source = VehiclePositionSource.LIVE_GPS, timestampEpochMs = 1L),
+            VehiclePosition("v33_b", RegionRegistry.REGION_BRNO_JMK, "33", routeType = RouteType.TROLLEYBUS, headsign = "Hlavní nádraží", lat = 49.19, lon = 16.62, source = VehiclePositionSource.LIVE_GPS, timestampEpochMs = 1L),
+            VehiclePosition("v3", RegionRegistry.REGION_BRNO_JMK, "3", routeType = RouteType.TRAM, headsign = "Bystrc", lat = 49.20, lon = 16.60, source = VehiclePositionSource.LIVE_GPS, timestampEpochMs = 1L),
+        )
+
+        val vm = createViewModel(repo)
+        vm.refreshVehiclesOnce()
+        advanceUntilIdle()
+
+        // Mismatch triggers 1-tap schedule update banner
+        assertTrue(vm.uiState.value.hasScheduleUpdateBanner)
+        assertEquals(22L * 1_048_576L, vm.uiState.value.scheduleUpdateSizeBytes)
+
+        // Quick search ranks exact line "3" ahead of prefix "33" even though "33" has 2 vehicles
+        vm.onOpenMapSearch()
+        vm.onMapSearchQueryChanged("3")
+        assertEquals(listOf("3", "33"), vm.uiState.value.mapSearchRouteMatches.map { it.routeShortName })
+
+        vm.onMapSearchSelectRoute("33")
+        assertFalse(vm.uiState.value.isMapSearchOpen)
+        assertEquals("33", vm.uiState.value.filter.routeShortName)
+        assertEquals(2, vm.uiState.value.filteredVehicles.size)
+
+        // Triggering 1-tap update clears banner and refreshes live vehicles
+        vm.onTriggerScheduleUpdateFromMap()
+        advanceUntilIdle()
+        assertEquals(1, repo.updateRegionCalledCount)
+        assertFalse(vm.uiState.value.hasScheduleUpdateBanner)
     }
 }

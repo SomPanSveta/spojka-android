@@ -5,6 +5,27 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.0] - 2026-12-31
+
+### Added
+- **Highlighted Vehicle Mini-Pill on Map (`TransitMapScreen`, `MapViewModel`, `MapModels`):**
+  - After swiping down a vehicle bottom sheet, a compact floating mini-pill (`[33] Slatina, sídliště • +2 min  ✕`) stays at the bottom-left of the map: tapping the pill immediately reopens the vehicle's live stop list, while `✕` clears the route polyline.
+- **Quick Line & Stop Search Directly on Map (`TransitMapScreen`, `MapViewModel`, `MapRepository`):**
+  - Added a quick search button (`Search`) at the start of the top map filter strip that opens an instant overlay for filtering active lines on the map (`33` → shows active vehicle counts) or jumping straight to any stop (`Česká`) with live departures.
+- **Silent Wi-Fi Region Auto-Updates & 1-Tap Map Schedule Update Banner (`RegionUpdater`, `SpojApplication`, `GtfsRtRealtimeProvider`, `RealtimeProviders`, `TransitMapScreen`):**
+  - On app launch over unmetered Wi-Fi, Spojka silently checks `manifest.json` and atomically updates any installed region with a newer prebuilt SQLite snapshot in the background (automatically clearing RAPTOR and GTFS-RT caches).
+  - When on mobile data or when live GTFS-RT `trip_id` validation detects an out-of-sync local timetable, the map displays a compact 1-tap **Nové CP — Aktualizovať** banner with live download progress.
+- **Zero-Tap Live Connection Preview on *Domov* & *Práca* Cards (`HomeSearchViewModel`, `HomeSearchComponents`, `HomeSearchScreen`):**
+  - *Domov* and *Práca* shortcut cards on the Home screen now automatically compute and display the next live connection from the user's current position (`[31] o 6 min · 22 min` with live delay overlay) without requiring a single tap.
+- **Time-of-Day Contextual *Kam* Chips & Richer Stop Autocomplete (`SearchLogic`, `RegionDao`, `HomeSearchComponents`, `PlaceSearchSheet`):**
+  - Tapping the *Kam* (Destination) input shows smart 1-tap chips ordered by time of day (*Práca* first in the morning, *Domov* first in the afternoon/evening, followed by the top 3 most frequently searched destinations).
+  - Stop autocomplete rows now show color-coded transport mode badges (metro, train, tram, trolleybus, bus) served by each station alongside distance from the user (`240 m` / `1.4 km`).
+- **Color-Coded *Vyraz o X min* Badges on Results & Transfer Carousel Position Hint (`ConnectionResultsScreen`, `TransitLegCarousel`):**
+  - Connection result cards now display live color-coded departure countdown chips (*Vyraz o 5 min* green, *Vyraz ihneď!* amber, *Nestíhaš* red) accounting for walking time and live vehicle delays, plus clean tonal card surfaces and tabular numerals.
+  - Multi-leg transfer carousels now show explicit `Spoj X/Y · potiahni pre iný` position hints under the pager dots.
+- **Resilient GitHub Release Publishing (`.github/workflows/android-ci.yml`):**
+  - Added 4-attempt exponential backoff retry around `gh release create` / `gh release upload` to survive transient GitHub API `HTTP 500` errors.
+
 ## [0.13.5] - 2026-12-31
 
 ### Fixed

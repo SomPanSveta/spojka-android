@@ -60,4 +60,17 @@
     <string name="map_elevator_outage_title_one">Výpadok výťahu v stanici</string>
     <string name="map_elevator_outage_title_many">Výpadky výťahov v stanici (%1$d)</string>
     <string name="map_elevator_outage_valid_until">Do: %1$s</string>
+
+    <!-- Map Quick Search, Highlighted Vehicle Pill & Schedule Update Banner -->
+    <string name="map_search_button_cd">Hľadať linku alebo zastávku na mape</string>
+    <string name="map_search_placeholder">Linka (napr. 33) alebo zastávka…</string>
+    <string name="map_search_active_lines">Aktívne linky na mape</string>
+    <string name="map_search_stops">Zastávky</string>
+    <string name="map_search_vehicle_count">%1$d× na mape</string>
+    <string name="map_search_no_results">Žiadna linka ani zastávka sa nenašla</string>
+    <string name="map_reopen_vehicle_cd">Otvoriť detail spoja</string>
+    <string name="map_update_banner_title">Nové cestovné poriadky</string>
+    <string name="map_update_banner_title_size">Nové CP (%1$d MB)</string>
+    <string name="map_update_banner_action">Aktualizovať</string>
+    <string name="map_update_banner_progress">Aktualizujem CP… %1$d %%</string>
 </resources>

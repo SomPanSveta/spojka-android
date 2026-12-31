@@ -25,11 +25,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.AltRoute
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.DirectionsTransit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
@@ -48,8 +50,11 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,7 +84,11 @@ import dev.spojka.transit.core.ui.components.ServiceAlertBanner
 import dev.spojka.transit.core.ui.components.SkeletonList
 import dev.spojka.transit.core.ui.theme.ContrastUtils
 import dev.spojka.transit.core.ui.theme.TransportModeStyles
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -154,6 +163,22 @@ fun ConnectionResultsScreen(
         val listState = rememberLazyListState()
         val latestOnLoadLater by rememberUpdatedState(onLoadLater)
         val latestState by rememberUpdatedState(state)
+
+        val queryZone = remember(state.query?.timezone) {
+            runCatching { ZoneId.of(state.query?.timezone ?: "Europe/Prague") }
+                .getOrElse { ZoneId.of("Europe/Prague") }
+        }
+        var todayInZone by remember(queryZone) { mutableStateOf(ZonedDateTime.now(queryZone).toLocalDate()) }
+        var nowSecInZone by remember(queryZone) { mutableIntStateOf(ZonedDateTime.now(queryZone).toLocalTime().toSecondOfDay()) }
+        LaunchedEffect(queryZone) {
+            while (true) {
+                val zdt = ZonedDateTime.now(queryZone)
+                todayInZone = zdt.toLocalDate()
+                nowSecInZone = zdt.toLocalTime().toSecondOfDay()
+                delay(15_000L)
+            }
+        }
+        val isQueryToday = state.query?.serviceDate == todayInZone
 
         // Infinite scroll trigger at the bottom: automatically loads later connections as user scrolls near end
         LaunchedEffect(listState, state.itineraries.size, state.isLoadingLater, state.hasMoreLater) {
@@ -282,6 +307,7 @@ fun ConnectionResultsScreen(
                     ) { itinerary ->
                         ItineraryResultCard(
                             itinerary = itinerary,
+                            leaveNowSec = if (isQueryToday) nowSecInZone else null,
                             onClick = { onSelectItinerary(itinerary) },
                             onFindAlternative = { onFindAlternative(itinerary) },
                         )
@@ -333,6 +359,7 @@ fun ConnectionResultsScreen(
 @Composable
 private fun ItineraryResultCard(
     itinerary: Itinerary,
+    leaveNowSec: Int? = null,
     onClick: () -> Unit,
     onFindAlternative: () -> Unit = {},
 ) {
@@ -344,6 +371,17 @@ private fun ItineraryResultCard(
     }
     val worstRisk = itinerary.legs.maxOfOrNull { it.transferRisk } ?: TransferRisk.SAFE
     val transfers = remember(itinerary) { ResultTransferExtractor.extract(itinerary) }
+    val leaveStatus = remember(itinerary, leaveNowSec) {
+        if (leaveNowSec == null) null
+        else {
+            val deltaSec = itinerary.departureTimeSec - leaveNowSec
+            if (deltaSec in (-15 * 60)..(60 * 60)) {
+                LeaveNowCalculator.evaluate(itinerary = itinerary, nowSec = leaveNowSec)
+            } else {
+                null
+            }
+        }
+    }
 
     Card(
         modifier = Modifier
@@ -351,10 +389,8 @@ private fun ItineraryResultCard(
             .defaultMinSize(minHeight = 48.dp)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) {},
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Column(
             modifier = Modifier
@@ -370,15 +406,19 @@ private fun ItineraryResultCard(
             ) {
                 Text(
                     text = "${GtfsTime.formatToDisplayTime(itinerary.departureTimeSec)} → ${GtfsTime.formatToDisplayTime(itinerary.arrivalTimeSec)}",
-                    style = MaterialTheme.typography.headlineSmall,
+                    style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
                     text = stringResource(R.string.results_duration_min, totalMin),
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold,
                 )
+            }
+
+            if (leaveStatus != null && leaveStatus !is LeaveNowStatus.AlreadyBoarded) {
+                ResultLeaveCountdownBadge(status = leaveStatus)
             }
 
             // Proportional visual timeline bar (walk / transit / wait)
@@ -687,3 +727,71 @@ private fun TransferSummaryRow(transfer: ResultTransferSummary) {
         )
     }
 }
+
+@Composable
+private fun ResultLeaveCountdownBadge(
+    status: LeaveNowStatus,
+    modifier: Modifier = Modifier,
+) {
+    val (bg, fg, icon, text) = when (status) {
+        is LeaveNowStatus.LeaveIn -> {
+            val label = if (status.walkMinutes > 0) {
+                stringResource(R.string.results_leave_in_walk, status.minutes, status.walkMinutes)
+            } else {
+                stringResource(R.string.results_leave_in, status.minutes)
+            }
+            LeaveBadgeStyle(
+                bg = Color(0xFF1B5E20).copy(alpha = 0.14f),
+                fg = ContrastUtils.liveGreenForeground(MaterialTheme.colorScheme.surfaceContainerLow),
+                icon = if (status.walkMinutes > 0) Icons.AutoMirrored.Rounded.DirectionsWalk else Icons.Rounded.Schedule,
+                text = label,
+            )
+        }
+        is LeaveNowStatus.LeaveNow -> LeaveBadgeStyle(
+            bg = ContrastUtils.warningBannerBackground(),
+            fg = Color.White,
+            icon = Icons.AutoMirrored.Rounded.DirectionsWalk,
+            text = stringResource(R.string.results_leave_now),
+        )
+        LeaveNowStatus.MissedDeparture -> LeaveBadgeStyle(
+            bg = Color(0xFFC62828),
+            fg = Color.White,
+            icon = Icons.Rounded.WarningAmber,
+            text = stringResource(R.string.results_leave_missed),
+        )
+        LeaveNowStatus.AlreadyBoarded -> return
+    }
+
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(8.dp),
+        color = bg,
+        contentColor = fg,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(14.dp),
+            )
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+private data class LeaveBadgeStyle(
+    val bg: Color,
+    val fg: Color,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val text: String,
+)

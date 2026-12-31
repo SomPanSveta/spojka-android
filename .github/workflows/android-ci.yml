@@ -66,11 +66,17 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${GITHUB_REF_NAME}"
-          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk "spojka-${TAG}-arm64-v8a-release.apk"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "spojka-${TAG}-arm64-v8a-release.apk" --clobber
-          else
-            gh release create "$TAG" "spojka-${TAG}-arm64-v8a-release.apk" \
-              --title "Spojka ${TAG}" \
-              --generate-notes
-          fi
+          APK="spojka-${TAG}-arm64-v8a-release.apk"
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk "$APK"
+          for attempt in 1 2 3 4; do
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              gh release upload "$TAG" "$APK" --clobber && exit 0
+            else
+              gh release create "$TAG" "$APK" \
+                --title "Spojka ${TAG}" \
+                --generate-notes && exit 0
+            fi
+            echo "GitHub Release API failed on attempt ${attempt}, retrying in $((attempt * 5))s..."
+            sleep $((attempt * 5))
+          done
+          exit 1

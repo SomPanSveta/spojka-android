@@ -362,10 +362,33 @@ private fun HomeQuickStartContent(
         focusManager.clearFocus()
     }
 
-    val quickPlaces = remember(state.favoriteCards, state.nearbyStops) {
-        QuickSuggestionsBuilder.build(
+    val homeTitleLabel = stringResource(R.string.shortcut_home)
+    val workTitleLabel = stringResource(R.string.shortcut_work)
+    val quickPlaces = remember(
+        activeInlineField,
+        state.currentHourOfDay,
+        activeRegionId,
+        state.homeShortcut,
+        state.workShortcut,
+        homeTitleLabel,
+        workTitleLabel,
+        state.searchHistory,
+        state.favoriteCards,
+        state.nearbyStops,
+        state.origin,
+    ) {
+        QuickSuggestionsBuilder.buildContextual(
+            isDestinationField = activeInlineField == PlacePickerTarget.DESTINATION,
+            hourOfDay = state.currentHourOfDay,
+            activeRegionId = activeRegionId,
+            homeShortcut = state.homeShortcut,
+            workShortcut = state.workShortcut,
+            homeLabel = homeTitleLabel,
+            workLabel = workTitleLabel,
+            searchHistory = state.searchHistory,
             favoriteCards = state.favoriteCards,
             nearbyStops = state.nearbyStops,
+            excludePlace = if (activeInlineField == PlacePickerTarget.DESTINATION) state.origin else null,
             maxItems = 6,
         )
     }
@@ -417,12 +440,27 @@ private fun HomeQuickStartContent(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            quickPlaces.forEach { (label, place) ->
+                            quickPlaces.forEach { item ->
+                                val chipIcon = when (item.kind) {
+                                    QuickSuggestionKind.SHORTCUT_HOME -> Icons.Rounded.Home
+                                    QuickSuggestionKind.SHORTCUT_WORK -> Icons.Rounded.Work
+                                    QuickSuggestionKind.FREQUENT_HISTORY -> Icons.Rounded.History
+                                    QuickSuggestionKind.FAVORITE -> Icons.Rounded.Star
+                                    QuickSuggestionKind.NEARBY -> Icons.Rounded.Place
+                                }
                                 AssistChip(
-                                    onClick = { handleInlinePlacePicked(place) },
+                                    onClick = { handleInlinePlacePicked(item.place) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = chipIcon,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    },
                                     label = {
                                         Text(
-                                            text = label,
+                                            text = item.label,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -435,6 +473,7 @@ private fun HomeQuickStartContent(
             } else if (hasInlineSuggestions) {
                 InlinePlaceSuggestionsPanel(
                     searchState = searchState,
+                    currentLocation = state.currentLocation,
                     onSelectPlace = ::handleInlinePlacePicked,
                     onToggleStopGroup = placeSearchViewModel::toggleStopGroupExpanded,
                     onSelectRoute = { route ->
@@ -884,6 +923,7 @@ private fun HomeQuickStartContent(
                     title = stringResource(R.string.shortcut_home),
                     subtitle = state.homeShortcut?.stopName ?: stringResource(R.string.shortcut_set_hint),
                     icon = Icons.Rounded.Home,
+                    preview = state.homeShortcutPreview,
                     onClick = { onTriggerShortcut(ShortcutType.HOME) },
                     onEdit = { onEditShortcut(ShortcutType.HOME) },
                     modifier = Modifier.weight(1f),
@@ -892,6 +932,7 @@ private fun HomeQuickStartContent(
                     title = stringResource(R.string.shortcut_work),
                     subtitle = state.workShortcut?.stopName ?: stringResource(R.string.shortcut_set_hint),
                     icon = Icons.Rounded.Work,
+                    preview = state.workShortcutPreview,
                     onClick = { onTriggerShortcut(ShortcutType.WORK) },
                     onEdit = { onEditShortcut(ShortcutType.WORK) },
                     modifier = Modifier.weight(1f),

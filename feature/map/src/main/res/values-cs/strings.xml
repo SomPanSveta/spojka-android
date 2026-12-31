@@ -60,4 +60,17 @@
     <string name="map_elevator_outage_title_one">Výpadek výtahu ve stanici</string>
     <string name="map_elevator_outage_title_many">Výpadky výtahů ve stanici (%1$d)</string>
     <string name="map_elevator_outage_valid_until">Do: %1$s</string>
+
+    <!-- Map Quick Search, Highlighted Vehicle Pill & Schedule Update Banner -->
+    <string name="map_search_button_cd">Hledat linku nebo zastávku na mapě</string>
+    <string name="map_search_placeholder">Linka (např. 33) nebo zastávka…</string>
+    <string name="map_search_active_lines">Aktivní linky na mapě</string>
+    <string name="map_search_stops">Zastávky</string>
+    <string name="map_search_vehicle_count">%1$d× na mapě</string>
+    <string name="map_search_no_results">Žádná linka ani zastávka nenalezena</string>
+    <string name="map_reopen_vehicle_cd">Otevřít detail spoje</string>
+    <string name="map_update_banner_title">Nové jízdní řády</string>
+    <string name="map_update_banner_title_size">Nové JŘ (%1$d MB)</string>
+    <string name="map_update_banner_action">Aktualizovat</string>
+    <string name="map_update_banner_progress">Aktualizuji JŘ… %1$d %%</string>
 </resources>

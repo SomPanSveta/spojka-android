@@ -274,7 +274,7 @@ internal fun TransitLegCarousel(
                     liveVehicleStop = if (isCurrentCard) liveVehicleStops[cardLeg.tripId] else null,
                     expanded = expanded && isCurrentCard,
                     isShifting = isShifting && isCurrentCard,
-                    showSwipeHint = showSwipeHint && !hasCarouselNeighbors,
+                    showSwipeHint = showSwipeHint,
                     showBoardingCompass = showBoardingCompass && isCurrentCard,
                     shiftNotice = if (isCurrentCard) shiftNotice else null,
                     currentIndex = page,
@@ -539,10 +539,28 @@ private fun TransitLegCardBody(
                         )
                     }
                     totalCount > 1 -> {
-                        CarouselDotsIndicator(
-                            currentIndex = currentIndex,
-                            totalCount = totalCount,
-                        )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            CarouselDotsIndicator(
+                                currentIndex = currentIndex,
+                                totalCount = totalCount,
+                            )
+                            if (showSwipeHint) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.detail_leg_carousel_position_hint,
+                                        currentIndex + 1,
+                                        totalCount,
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
                     showSwipeHint -> {
                         Row(

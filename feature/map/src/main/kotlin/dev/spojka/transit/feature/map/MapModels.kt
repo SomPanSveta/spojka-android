@@ -1,6 +1,7 @@
 package dev.spojka.transit.feature.map
 
 import androidx.compose.runtime.Immutable
+import dev.spojka.transit.core.database.region.StopGroup
 import dev.spojka.transit.core.model.BikeshareStation
 import dev.spojka.transit.core.model.BoundingBox
 import dev.spojka.transit.core.model.Departure
@@ -100,6 +101,14 @@ data class SelectedVehicleDetail(
 )
 
 @Immutable
+data class MapRouteSearchMatch(
+    val routeShortName: String,
+    val routeType: RouteType,
+    val activeVehicleCount: Int,
+    val sampleHeadsign: String? = null,
+)
+
+@Immutable
 data class MapRegionOption(
     val regionId: String,
     val displayName: String,
@@ -128,6 +137,14 @@ data class MapUiState(
     val highlightedRouteStops: List<VehicleStopEta> = emptyList(),
     val highlightedRouteType: RouteType? = null,
     val highlightedRouteShortName: String? = null,
+    val highlightedRouteHeadsign: String? = null,
+    val isMapSearchOpen: Boolean = false,
+    val mapSearchQuery: String = "",
+    val mapSearchRouteMatches: List<MapRouteSearchMatch> = emptyList(),
+    val mapSearchStopMatches: List<StopGroup> = emptyList(),
+    val hasScheduleUpdateBanner: Boolean = false,
+    val scheduleUpdateSizeBytes: Long? = null,
+    val scheduleUpdateProgressPct: Int? = null,
     val activeAlerts: List<ServiceAlert> = emptyList(),
     val showStopsLayer: Boolean = false,
     val showBikeshareLayer: Boolean = false,

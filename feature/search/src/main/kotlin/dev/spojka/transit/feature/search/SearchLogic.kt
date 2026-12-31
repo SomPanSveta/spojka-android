@@ -4,6 +4,8 @@ import dev.spojka.transit.core.model.ElevatorOutage
 import dev.spojka.transit.core.model.GeoCoordinates
 import dev.spojka.transit.core.model.GtfsStopIdNormalizer
 import dev.spojka.transit.core.model.PinnedRoute
+import dev.spojka.transit.core.model.PinnedShortcut
+import dev.spojka.transit.core.model.SearchHistoryEntry
 import dev.spojka.transit.core.model.TextNormalizer
 import dev.spojka.transit.core.routing.Itinerary
 import dev.spojka.transit.core.routing.ItineraryLeg
@@ -445,8 +447,47 @@ object ResultTransferExtractor {
     }
 }
 
+enum class QuickSuggestionKind {
+    SHORTCUT_HOME,
+    SHORTCUT_WORK,
+    FREQUENT_HISTORY,
+    FAVORITE,
+    NEARBY,
+}
+
+data class QuickSuggestionItem(
+    val label: String,
+    val place: RoutePlace,
+    val kind: QuickSuggestionKind,
+)
+
 /**
- * Deduplicates favorite and nearby stops into clean, unique quick-pick chips for "Rýchly výber".
+ * Formats user-to-stop straight-line distance cleanly for autocomplete rows (`240 m`, `1,4 km`).
+ */
+object StopDistanceFormatter {
+    fun formatDistance(
+        userLat: Double,
+        userLon: Double,
+        stopLat: Double,
+        stopLon: Double,
+    ): String? {
+        if (!userLat.isFinite() || !userLon.isFinite() || !stopLat.isFinite() || !stopLon.isFinite()) return null
+        if (stopLat <= 1.0 || stopLon <= 1.0) return null
+        val meters = GeoMath.haversineMeters(userLat, userLon, stopLat, stopLon)
+        if (!meters.isFinite() || meters < 0.0 || meters > 250_000.0) return null
+        return if (meters < 1_000.0) {
+            val rounded = (((meters / 10.0).roundToInt()) * 10).coerceAtLeast(10)
+            "$rounded m"
+        } else {
+            val km = meters / 1_000.0
+            String.format(Locale.getDefault(), "%.1f km", km)
+        }
+    }
+}
+
+/**
+ * Deduplicates favorite, nearby, time-of-day shortcuts, and frequent recent destinations into
+ * clean, unique 1-tap quick-pick chips.
  * Prevents duplicate station chips when a stop has multiple platform IDs (e.g., `U1664Z1`..`U1664Z4`)
  * or appears in both Favorites and Nearby stops.
  */
@@ -464,33 +505,156 @@ object QuickSuggestionsBuilder {
         favoriteCards: List<FavoriteStopCardUiModel>,
         nearbyStops: List<NearbyStopCardUiModel>,
         maxItems: Int = 6,
-    ): List<Pair<String, RoutePlace>> {
-        val result = mutableListOf<Pair<String, RoutePlace>>()
+    ): List<Pair<String, RoutePlace>> =
+        buildContextual(
+            isDestinationField = false,
+            hourOfDay = 12,
+            activeRegionId = null,
+            homeShortcut = null,
+            workShortcut = null,
+            homeLabel = "Domov",
+            workLabel = "Práca",
+            searchHistory = emptyList(),
+            favoriteCards = favoriteCards,
+            nearbyStops = nearbyStops,
+            excludePlace = null,
+            maxItems = maxItems,
+        ).map { it.label to it.place }
+
+    /**
+     * Builds context-aware 1-tap suggestion chips:
+     * - For the **Kam (Destination)** field: prioritizes *Práca* in the morning (`05:00–11:59`) and
+     *   *Domov* in the afternoon/evening (`12:00–04:59`), followed by the top 3 most frequently
+     *   searched destinations from [searchHistory], then favorites and nearby stops.
+     * - For the **Odkiaľ (Origin)** field: prioritizes favorite and nearby stops.
+     */
+    fun buildContextual(
+        isDestinationField: Boolean,
+        hourOfDay: Int,
+        activeRegionId: String?,
+        homeShortcut: PinnedShortcut?,
+        workShortcut: PinnedShortcut?,
+        homeLabel: String = "Domov",
+        workLabel: String = "Práca",
+        searchHistory: List<SearchHistoryEntry> = emptyList(),
+        favoriteCards: List<FavoriteStopCardUiModel>,
+        nearbyStops: List<NearbyStopCardUiModel>,
+        excludePlace: RoutePlace? = null,
+        maxItems: Int = 6,
+    ): List<QuickSuggestionItem> {
+        val result = mutableListOf<QuickSuggestionItem>()
         val seenStopIds = mutableSetOf<String>()
         val seenStationKeys = mutableSetOf<String>()
 
+        when (excludePlace) {
+            is RoutePlace.StopPlace -> {
+                seenStopIds.add(excludePlace.stopId)
+                stationDedupeKey(excludePlace.stopName).takeIf { it.isNotEmpty() }?.let(seenStationKeys::add)
+            }
+            is RoutePlace.StationGroupPlace -> {
+                seenStopIds.addAll(excludePlace.stopIds)
+                stationDedupeKey(excludePlace.stationName, excludePlace.parentStationId)
+                    .takeIf { it.isNotEmpty() }
+                    ?.let(seenStationKeys::add)
+            }
+            else -> Unit
+        }
+
         fun tryAdd(
-            label: String,
+            chipLabel: String,
+            dedupeStopName: String,
             stopIds: List<String>,
             parentStation: String?,
             place: RoutePlace,
-        ) {
-            if (result.size >= maxItems) return
-            val trimmedLabel = label.trim()
-            if (trimmedLabel.isEmpty()) return
-            val stationKey = stationDedupeKey(trimmedLabel, parentStation)
-            if (stopIds.any { it in seenStopIds }) return
-            if (stationKey.isNotEmpty() && stationKey in seenStationKeys) return
+            kind: QuickSuggestionKind,
+        ): Boolean {
+            if (result.size >= maxItems) return false
+            val trimmedChip = chipLabel.trim()
+            if (trimmedChip.isEmpty()) return false
+            val stationKey = stationDedupeKey(dedupeStopName, parentStation)
+            if (stopIds.isNotEmpty() && stopIds.any { it in seenStopIds }) return false
+            if (stationKey.isNotEmpty() && stationKey in seenStationKeys) return false
 
             seenStopIds.addAll(stopIds)
             if (stationKey.isNotEmpty()) seenStationKeys.add(stationKey)
-            result.add(trimmedLabel to place)
+            result.add(QuickSuggestionItem(label = trimmedChip, place = place, kind = kind))
+            return true
+        }
+
+        fun tryAddShortcut(shortcut: PinnedShortcut?, title: String, kind: QuickSuggestionKind) {
+            if (shortcut == null) return
+            if (activeRegionId != null && shortcut.regionId != activeRegionId) return
+            val place: RoutePlace = if (shortcut.stopId.startsWith("coord_")) {
+                RoutePlace.CoordinatePlace(shortcut.lat, shortcut.lon, label = shortcut.stopName)
+            } else {
+                RoutePlace.StopPlace(shortcut.stopId, shortcut.stopName, shortcut.lat, shortcut.lon)
+            }
+            tryAdd(
+                chipLabel = title,
+                dedupeStopName = shortcut.stopName,
+                stopIds = if (shortcut.stopId.startsWith("coord_")) emptyList() else listOf(shortcut.stopId),
+                parentStation = null,
+                place = place,
+                kind = kind,
+            )
+        }
+
+        if (isDestinationField) {
+            val isMorning = hourOfDay in 5..11
+            if (isMorning) {
+                tryAddShortcut(workShortcut, workLabel, QuickSuggestionKind.SHORTCUT_WORK)
+                tryAddShortcut(homeShortcut, homeLabel, QuickSuggestionKind.SHORTCUT_HOME)
+            } else {
+                tryAddShortcut(homeShortcut, homeLabel, QuickSuggestionKind.SHORTCUT_HOME)
+                tryAddShortcut(workShortcut, workLabel, QuickSuggestionKind.SHORTCUT_WORK)
+            }
+
+            // Top 3 most frequent & recent destinations from search history
+            data class HistoryBucket(
+                val stopId: String,
+                val stopName: String,
+                var count: Int,
+                var latestTs: Long,
+            )
+            val buckets = LinkedHashMap<String, HistoryBucket>()
+            for (entry in searchHistory) {
+                val sid = entry.stopId?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+                val rawName = entry.stopName?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: entry.query.substringAfter("→", "").trim().takeIf { it.isNotEmpty() }
+                    ?: continue
+                val key = stationDedupeKey(rawName).ifEmpty { "id:$sid" }
+                val existing = buckets[key]
+                if (existing == null) {
+                    buckets[key] = HistoryBucket(sid, rawName, 1, entry.searchedAtEpochMs)
+                } else {
+                    existing.count += 1
+                    if (entry.searchedAtEpochMs > existing.latestTs) {
+                        existing.latestTs = entry.searchedAtEpochMs
+                    }
+                }
+            }
+            var addedHistoryCount = 0
+            for (b in buckets.values.sortedWith(
+                compareByDescending<HistoryBucket> { it.count }.thenByDescending { it.latestTs }
+            )) {
+                if (addedHistoryCount >= 3) break
+                val added = tryAdd(
+                    chipLabel = b.stopName,
+                    dedupeStopName = b.stopName,
+                    stopIds = listOf(b.stopId),
+                    parentStation = null,
+                    place = RoutePlace.StopPlace(b.stopId, b.stopName, 0.0, 0.0),
+                    kind = QuickSuggestionKind.FREQUENT_HISTORY,
+                )
+                if (added) addedHistoryCount++
+            }
         }
 
         favoriteCards.forEach { fav ->
             val f = fav.favorite
             tryAdd(
-                label = f.stopName,
+                chipLabel = f.stopName,
+                dedupeStopName = f.stopName,
                 stopIds = listOf(f.stopId),
                 parentStation = null,
                 place = RoutePlace.StopPlace(
@@ -499,6 +663,7 @@ object QuickSuggestionsBuilder {
                     lat = f.lat,
                     lon = f.lon,
                 ),
+                kind = QuickSuggestionKind.FAVORITE,
             )
         }
 
@@ -522,10 +687,12 @@ object QuickSuggestionsBuilder {
                 )
             }
             tryAdd(
-                label = s.stopName,
+                chipLabel = s.stopName,
+                dedupeStopName = s.stopName,
                 stopIds = allStopIds,
                 parentStation = s.parentStation,
                 place = place,
+                kind = QuickSuggestionKind.NEARBY,
             )
         }
 

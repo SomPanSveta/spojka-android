@@ -1,5 +1,6 @@
 package dev.spojka.transit.core.database.region
 
+import dev.spojka.transit.core.model.RouteType
 import dev.spojka.transit.core.model.TextNormalizer
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -56,6 +57,7 @@ class RegionDaoExpandedTest {
                 assertEquals(1, hlGroups.size)
                 assertEquals("STATION_HL", hlGroups[0].primaryStop.stopId)
                 assertEquals(listOf("HL_P1", "HL_P2"), hlGroups[0].platforms.map { it.stopId })
+                assertEquals(listOf(RouteType.TRAM), hlGroups[0].routeTypes)
 
                 // Proximity same-name grouping without parent_station: Česká P1 & P2 (~50m apart) grouped together,
                 // while far-away Česká (~5km away) stays a separate group!

@@ -5,20 +5,25 @@ import dev.spojka.transit.core.database.meta.FavoriteStopEntity
 import dev.spojka.transit.core.database.meta.InstalledRegionDao
 import dev.spojka.transit.core.database.meta.UserPreferencesDao
 import dev.spojka.transit.core.database.region.RegionDatabaseManager
+import dev.spojka.transit.core.database.region.StopGroup
 import dev.spojka.transit.core.database.region.TripTimelineStop
 import dev.spojka.transit.core.model.BikeshareStation
 import dev.spojka.transit.core.model.BoundingBox
 import dev.spojka.transit.core.model.Departure
 import dev.spojka.transit.core.model.ElevatorOutage
+import dev.spojka.transit.core.model.RegionDataStatus
 import dev.spojka.transit.core.model.RouteType
 import dev.spojka.transit.core.model.ServiceAlert
 import dev.spojka.transit.core.model.Stop
 import dev.spojka.transit.core.model.VehiclePosition
 import dev.spojka.transit.data.gtfs.RegionRegistry
+import dev.spojka.transit.data.gtfs.RegionUpdateOutcome
+import dev.spojka.transit.data.gtfs.RegionUpdater
 import dev.spojka.transit.data.realtime.ElevatorOutageProvider
 import dev.spojka.transit.data.realtime.GbfsBikeshareProvider
 import dev.spojka.transit.data.realtime.RealtimeRegistry
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import java.time.LocalDate
 
@@ -115,6 +120,20 @@ interface MapDataRepository {
         stop: Stop,
         currentlyFavorite: Boolean,
     )
+
+    suspend fun searchStopsGrouped(
+        regionId: String,
+        query: String,
+        limit: Int = 8,
+    ): List<StopGroup> = emptyList()
+
+    fun hasLiveScheduleMismatch(regionId: String): Boolean = false
+
+    suspend fun checkRegionUpdateSizeBytes(regionId: String): Long? = null
+
+    suspend fun updateRegionNow(regionId: String): Boolean = false
+
+    fun observeRegionUpdateProgressPct(regionId: String): Flow<Int?> = emptyFlow()
 }
 
 class DefaultMapDataRepository(
@@ -127,6 +146,7 @@ class DefaultMapDataRepository(
     private val gbfsBikeshareProvider: GbfsBikeshareProvider,
     private val elevatorOutageProvider: ElevatorOutageProvider,
     private val routeGeometrySnapper: RouteGeometrySnapper? = null,
+    private val regionUpdater: RegionUpdater? = null,
 ) : MapDataRepository {
 
     override fun observeActiveRegionId(): Flow<String?> =
@@ -380,4 +400,39 @@ class DefaultMapDataRepository(
             )
         }
     }
+
+    override suspend fun searchStopsGrouped(
+        regionId: String,
+        query: String,
+        limit: Int,
+    ): List<StopGroup> = regionDatabaseManager.withRegionDao(regionId) { dao ->
+        dao.searchStopsGrouped(query, limit)
+    }.orEmpty()
+
+    override fun hasLiveScheduleMismatch(regionId: String): Boolean =
+        realtimeRegistry.hasLiveScheduleMismatch(regionId)
+
+    override suspend fun checkRegionUpdateSizeBytes(regionId: String): Long? =
+        regionUpdater?.checkAvailableUpdate(regionId)?.compressedSizeBytes
+
+    override suspend fun updateRegionNow(regionId: String): Boolean {
+        val updater = regionUpdater ?: return false
+        val outcome = updater.installOrUpdate(regionId, force = false)
+        return if (outcome is RegionUpdateOutcome.Updated) {
+            realtimeRegistry.clearCacheForRegion(regionId)
+            true
+        } else {
+            false
+        }
+    }
+
+    override fun observeRegionUpdateProgressPct(regionId: String): Flow<Int?> =
+        regionUpdater?.progress?.map { progressByRegion ->
+            val p = progressByRegion[regionId]
+            if (p != null && (p.status == RegionDataStatus.DOWNLOADING || p.status == RegionDataStatus.IMPORTING)) {
+                p.progressPercent
+            } else {
+                null
+            }
+        } ?: emptyFlow()
 }

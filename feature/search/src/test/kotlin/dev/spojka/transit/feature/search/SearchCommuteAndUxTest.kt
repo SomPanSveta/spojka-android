@@ -286,4 +286,81 @@ class SearchCommuteAndUxTest {
         val matched = ItineraryElevatorOutageMatcher.matchForItinerary(itinerary, outages)
         assertEquals(listOf("o1", "o2"), matched.map { it.id })
     }
+
+    @Test
+    fun `QuickSuggestionsBuilder buildContextual prioritizes Work in morning, Home in afternoon, and top 3 frequent history`() {
+        val home = dev.spojka.transit.core.model.PinnedShortcut(
+            id = 1L,
+            type = dev.spojka.transit.core.model.ShortcutType.HOME,
+            label = "Domov",
+            regionId = "cz_brno_jmk",
+            stopId = "S_HOME",
+            stopName = "Šmahova",
+            lat = 49.178,
+            lon = 16.685,
+        )
+        val work = dev.spojka.transit.core.model.PinnedShortcut(
+            id = 2L,
+            type = dev.spojka.transit.core.model.ShortcutType.WORK,
+            label = "Práca",
+            regionId = "cz_brno_jmk",
+            stopId = "S_WORK",
+            stopName = "Česká",
+            lat = 49.197,
+            lon = 16.605,
+        )
+        val history = listOf(
+            dev.spojka.transit.core.model.SearchHistoryEntry(1, "cz_brno_jmk", "A → Hlavní nádraží", "S_HL", "Hlavní nádraží", 100L),
+            dev.spojka.transit.core.model.SearchHistoryEntry(2, "cz_brno_jmk", "A → Hlavní nádraží", "S_HL", "Hlavní nádraží", 400L),
+            dev.spojka.transit.core.model.SearchHistoryEntry(3, "cz_brno_jmk", "A → Mendlovo náměstí", "S_MENDL", "Mendlovo náměstí", 300L),
+            dev.spojka.transit.core.model.SearchHistoryEntry(4, "cz_brno_jmk", "A → Semilasso", "S_SEMI", "Semilasso", 200L),
+            dev.spojka.transit.core.model.SearchHistoryEntry(5, "cz_brno_jmk", "A → Česká", "S_WORK", "Česká", 500L), // deduplicated against Work
+        )
+
+        val morning = QuickSuggestionsBuilder.buildContextual(
+            isDestinationField = true,
+            hourOfDay = 8,
+            activeRegionId = "cz_brno_jmk",
+            homeShortcut = home,
+            workShortcut = work,
+            homeLabel = "Domov",
+            workLabel = "Práca",
+            searchHistory = history,
+            favoriteCards = emptyList(),
+            nearbyStops = emptyList(),
+            excludePlace = dev.spojka.transit.core.routing.RoutePlace.StopPlace("S_HOME", "Šmahova", 49.178, 16.685),
+            maxItems = 6,
+        )
+        // Origin (Šmahova / Domov) is excluded, Work comes first in morning, then frequent history ordered by count/recency
+        assertEquals(listOf("Práca", "Hlavní nádraží", "Mendlovo náměstí", "Semilasso"), morning.map { it.label })
+
+        val afternoon = QuickSuggestionsBuilder.buildContextual(
+            isDestinationField = true,
+            hourOfDay = 17,
+            activeRegionId = "cz_brno_jmk",
+            homeShortcut = home,
+            workShortcut = work,
+            homeLabel = "Domov",
+            workLabel = "Práca",
+            searchHistory = history,
+            favoriteCards = emptyList(),
+            nearbyStops = emptyList(),
+            excludePlace = null,
+            maxItems = 6,
+        )
+        assertEquals("Domov", afternoon[0].label)
+        assertEquals("Práca", afternoon[1].label)
+    }
+
+    @Test
+    fun `StopDistanceFormatter formats meters and kilometers cleanly`() {
+        val near = StopDistanceFormatter.formatDistance(49.1950, 16.6070, 49.1972, 16.6070)
+        assertTrue("Expected meters format, got $near", near != null && near.endsWith(" m"))
+
+        val far = StopDistanceFormatter.formatDistance(49.1950, 16.6070, 49.2200, 16.6070)
+        assertTrue("Expected km format, got $far", far != null && far.endsWith(" km"))
+
+        val invalid = StopDistanceFormatter.formatDistance(49.1950, 16.6070, 0.0, 0.0)
+        assertEquals(null, invalid)
+    }
 }

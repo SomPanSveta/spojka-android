@@ -47,9 +47,12 @@ import androidx.compose.ui.unit.dp
 import dev.spojka.transit.core.database.meta.CommuteWatchEntity
 import dev.spojka.transit.core.model.PinnedRoute
 import dev.spojka.transit.core.model.Route
+import dev.spojka.transit.core.model.RouteType
 import dev.spojka.transit.core.routing.RoutePlace
 import dev.spojka.transit.core.ui.components.DelayBadge
 import dev.spojka.transit.core.ui.components.LineBadge
+import dev.spojka.transit.core.ui.components.PulsingLiveDot
+import dev.spojka.transit.core.ui.theme.TransportModeStyles
 
 @Composable
 internal fun PinnedRouteCard(
@@ -147,6 +150,7 @@ internal fun PinnedRouteCard(
 @Composable
 internal fun InlinePlaceSuggestionsPanel(
     searchState: PlaceSearchUiState,
+    currentLocation: LocationSnapshot? = null,
     onSelectPlace: (RoutePlace) -> Unit,
     onToggleStopGroup: (String) -> Unit,
     onSelectRoute: (Route) -> Unit,
@@ -178,6 +182,14 @@ internal fun InlinePlaceSuggestionsPanel(
                 )
                 searchState.stopGroups.take(6).forEach { group ->
                     val isExpanded = group.primaryStop.stopId in searchState.expandedStopGroupKeys
+                    val distanceText = currentLocation?.let { loc ->
+                        StopDistanceFormatter.formatDistance(
+                            userLat = loc.lat,
+                            userLon = loc.lon,
+                            stopLat = group.primaryStop.lat,
+                            stopLon = group.primaryStop.lon,
+                        )
+                    }
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier
@@ -212,7 +224,10 @@ internal fun InlinePlaceSuggestionsPanel(
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp),
                             )
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
                                 Text(
                                     text = group.primaryStop.stopName,
                                     style = MaterialTheme.typography.bodyMedium,
@@ -220,13 +235,30 @@ internal fun InlinePlaceSuggestionsPanel(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                if (group.platforms.size > 1) {
-                                    Text(
-                                        text = stringResource(R.string.picker_platforms_expand, group.platforms.size),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                if (group.routeTypes.isNotEmpty() || group.platforms.size > 1) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        if (group.routeTypes.isNotEmpty()) {
+                                            StopModeBadgesRow(routeTypes = group.routeTypes)
+                                        }
+                                        if (group.platforms.size > 1) {
+                                            Text(
+                                                text = stringResource(R.string.picker_platforms_expand, group.platforms.size),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
                                 }
+                            }
+                            if (distanceText != null) {
+                                Text(
+                                    text = distanceText,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                             if (group.platforms.size > 1) {
                                 IconButton(
@@ -388,19 +420,49 @@ internal fun InlinePlaceSuggestionsPanel(
     }
 }
 
+@Composable
+internal fun StopModeBadgesRow(
+    routeTypes: List<RouteType>,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        routeTypes.take(5).forEach { type ->
+            val style = TransportModeStyles.resolve(routeType = type, routeShortName = "")
+            Surface(
+                shape = RoundedCornerShape(4.dp),
+                color = style.badgeColor,
+                contentColor = style.onBadgeColor,
+            ) {
+                Icon(
+                    imageVector = style.icon,
+                    contentDescription = stringResource(style.labelRes),
+                    modifier = Modifier
+                        .padding(2.dp)
+                        .size(12.dp),
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ShortcutCard(
     title: String,
     subtitle: String,
     icon: ImageVector,
+    preview: ShortcutLivePreviewUiModel? = null,
     onClick: () -> Unit,
     onEdit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Card(
         modifier = modifier
-            .defaultMinSize(minHeight = 56.dp)
+            .defaultMinSize(minHeight = 58.dp)
             .combinedClickable(
                 role = Role.Button,
                 onClick = onClick,
@@ -412,22 +474,73 @@ internal fun ShortcutCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 12.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+                .padding(start = 12.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(text = title, style = MaterialTheme.typography.titleSmall, maxLines = 1)
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (preview != null) {
+                    val modeStyle = TransportModeStyles.resolve(
+                        routeType = preview.firstRouteType,
+                        routeShortName = preview.firstRouteShortName,
+                        routeColorHex = preview.firstRouteColor,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        if (preview.isRealtime) {
+                            PulsingLiveDot(
+                                color = MaterialTheme.colorScheme.primary,
+                                size = 6.dp,
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(5.dp),
+                            color = modeStyle.badgeColor,
+                            contentColor = modeStyle.onBadgeColor,
+                        ) {
+                            Text(
+                                text = preview.firstRouteShortName,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                            )
+                        }
+                        val depLabel = if (preview.departInMinutes < 1) {
+                            stringResource(R.string.shortcut_preview_now, preview.totalDurationMinutes)
+                        } else {
+                            stringResource(
+                                R.string.shortcut_preview_in_min,
+                                preview.departInMinutes,
+                                preview.totalDurationMinutes,
+                            )
+                        }
+                        Text(
+                            text = depLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
-            IconButton(onClick = onEdit, modifier = Modifier.size(48.dp)) {
+            IconButton(onClick = onEdit, modifier = Modifier.size(44.dp)) {
                 Icon(
                     Icons.Rounded.Edit,
                     contentDescription = stringResource(R.string.shortcut_edit_cd),

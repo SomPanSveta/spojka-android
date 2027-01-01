@@ -46,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -338,12 +339,14 @@ private fun OnboardingRegionCard(
         },
         colors = CardDefaults.cardColors(
             containerColor = if (isDetectedByGps) {
+                // Opaque tint (no alpha) so the card shadow can never show through the container.
                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+                    .compositeOver(MaterialTheme.colorScheme.surface)
             } else {
                 MaterialTheme.colorScheme.surfaceContainerLow
             },
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (isDetectedByGps) 2.dp else 0.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
         Column(
             modifier = Modifier

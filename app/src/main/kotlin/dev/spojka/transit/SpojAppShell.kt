@@ -298,6 +298,17 @@ fun SpojAppShell(
 
     val showOnboarding = onboardingEntered && !onboardingDismissed
 
+    // Avoid flashing the Home screen ("no timetable" card) for a few frames on cold start while
+    // the installed regions are still loading from Room — show a neutral background until known.
+    if (!regionsState.hasLoadedInstalledRegions && !onboardingDismissed) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background),
+        )
+        return
+    }
+
     if (showOnboarding) {
         val lifecycleOwner = LocalLifecycleOwner.current
         val activeCancelSignal = remember { mutableStateOf<CancellationSignal?>(null) }
@@ -453,7 +464,7 @@ fun SpojAppShell(
                     }
                 },
                 isDetectingLocation = isDetectingOnboardingLocation,
-                showLanguageSwitch = !LocaleHelper.isSystemLocaleSkOrCs(),
+                showLanguageSwitch = !LocaleHelper.isSystemLocaleSkOrCs(shellContext),
                 onLanguageSelected = { newLang ->
                     // Persist to Room first; MainActivity's LaunchedEffect applies LocaleManager
                     // once Room emits the saved language, avoiding any write-vs-recreate race.

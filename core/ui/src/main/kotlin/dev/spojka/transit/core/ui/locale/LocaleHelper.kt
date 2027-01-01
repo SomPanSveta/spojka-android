@@ -80,12 +80,20 @@ object LocaleHelper {
     }
 
     /**
-     * Returns true when the OS system language (ignoring per-app locale overrides) is Slovak or Czech.
+     * Returns true when the OS system language (NOT the per-app override) is Slovak or Czech.
+     *
+     * Note: on Android 13+ `Resources.getSystem()` reflects the per-app locale once the user picks one,
+     * which would wrongly hide the language switch right after selecting CZ/SK — so the real system
+     * locales are read from `LocaleManager.systemLocales` there.
      */
-    fun isSystemLocaleSkOrCs(): Boolean {
-        val sysLang = runCatching {
-            android.content.res.Resources.getSystem().configuration.locales[0]?.language
-        }.getOrNull() ?: Locale.getDefault().language
+    fun isSystemLocaleSkOrCs(context: Context): Boolean {
+        val sysLang = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching {
+                context.getSystemService(LocaleManager::class.java)?.systemLocales?.takeIf { !it.isEmpty }?.get(0)?.language
+            }.getOrNull()
+        } else {
+            runCatching { android.content.res.Resources.getSystem().configuration.locales[0]?.language }.getOrNull()
+        } ?: Locale.getDefault().language
         return sysLang.equals("sk", ignoreCase = true) || sysLang.equals("cs", ignoreCase = true)
     }
 }

@@ -5,6 +5,14 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.27.7] - 2027-01-01
+
+### Fixed
+- **Found by running the app on an Android 37 emulator (fresh install, GPS fix in Brno):**
+  - **SK | CZ switch vanished right after choosing CZ/SK:** `isSystemLocaleSkOrCs()` read `Resources.getSystem()`, which on Android 13+ reflects the per-app locale, so the switch was hidden as soon as the user picked Czech/Slovak and could not be reverted. It now reads `LocaleManager.systemLocales` (real OS language).
+  - **Grey frame around the GPS-detected region card (and the active card in the region manager):** the translucent container let the card shadow show through. Containers are now opaque (`compositeOver(surface)`) with no elevation.
+  - **Home screen flashing before the first-launch picker:** a neutral background is shown until installed regions are loaded from Room.
+
 ## [0.27.6] - 2027-01-01
 
 ### Changed

@@ -35,15 +35,11 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data
-                    android:host="departures"
-                    android:scheme="spojka" />
-                <data
-                    android:host="route"
-                    android:scheme="spojka" />
-                <data
-                    android:host="update"
-                    android:scheme="spojka" />
+                <!-- One scheme + several hosts (cross product) — avoids repeating android:scheme per <data>. -->
+                <data android:scheme="spojka" />
+                <data android:host="departures" />
+                <data android:host="route" />
+                <data android:host="update" />
             </intent-filter>
         </activity>
 

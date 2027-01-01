@@ -1,7 +1,7 @@
 package dev.spojka.transit.update
 
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -191,7 +191,7 @@ fun AppUpdateDialog(
                             } else {
                                 runCatching {
                                     context.startActivity(
-                                        Intent(Intent.ACTION_VIEW, Uri.parse(release.htmlUrl)).apply {
+                                        Intent(Intent.ACTION_VIEW, release.htmlUrl.toUri()).apply {
                                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                         }
                                     )

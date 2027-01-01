@@ -7,11 +7,11 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -73,7 +73,7 @@ class AppUpdateCheckWorker(
 
         ensureNotificationChannel(applicationContext)
 
-        val openIntent = Intent(Intent.ACTION_VIEW, Uri.parse("spojka://update"), applicationContext, MainActivity::class.java).apply {
+        val openIntent = Intent(Intent.ACTION_VIEW, "spojka://update".toUri(), applicationContext, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
         val pendingIntent = PendingIntent.getActivity(
@@ -117,17 +117,15 @@ class AppUpdateCheckWorker(
         }
 
         private fun ensureNotificationChannel(context: Context) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-                    ?: return
-                if (nm.getNotificationChannel(CHANNEL_ID) == null) {
-                    val channel = NotificationChannel(
-                        CHANNEL_ID,
-                        context.getString(R.string.app_update_notif_channel),
-                        NotificationManager.IMPORTANCE_DEFAULT,
-                    )
-                    nm.createNotificationChannel(channel)
-                }
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                ?: return
+            if (nm.getNotificationChannel(CHANNEL_ID) == null) {
+                val channel = NotificationChannel(
+                    CHANNEL_ID,
+                    context.getString(R.string.app_update_notif_channel),
+                    NotificationManager.IMPORTANCE_DEFAULT,
+                )
+                nm.createNotificationChannel(channel)
             }
         }
     }

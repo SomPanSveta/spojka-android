@@ -5,6 +5,14 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.27.8] - 2027-01-01
+
+### Changed
+- **Android lint warnings cleaned up (46 → 33; the rest are dependency-version hints and the AGP/target-API notices):**
+  - `UseKtx`: `SharedPreferences.edit { … }` in `AppUpdatePreferences` / `EntitlementPreferences` and `String.toUri()` in `AppUpdateCheckWorker` / `AppUpdateDialog` (9 → 0).
+  - `IntentFilterUniqueDataAttributes`: `spojka://` deep-link filter now declares one `scheme` plus the `departures` / `route` / `update` hosts (same matching behavior, 3 → 0).
+  - `ObsoleteSdkInt`: removed the `SDK_INT >= O` notification-channel guard (minSdk is 26) (2 → 1). The remaining hit is the `mipmap-anydpi-v26` folder name, which must stay: AAPT2 does not resolve adaptive-icon resources from an unqualified `mipmap-anydpi`.
+
 ## [0.27.7] - 2027-01-01
 
 ### Fixed

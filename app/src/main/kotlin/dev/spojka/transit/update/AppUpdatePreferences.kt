@@ -1,6 +1,7 @@
 package dev.spojka.transit.update
 
 import android.content.Context
+import androidx.core.content.edit
 import dev.spojka.transit.core.network.AppUpdateChecker
 
 /**
@@ -26,19 +27,19 @@ class SharedPreferencesAppUpdatePreferences(
     override fun getLastCheckEpochMs(): Long = prefs.getLong(KEY_LAST_CHECK_MS, 0L)
 
     override fun setLastCheckEpochMs(epochMs: Long) {
-        prefs.edit().putLong(KEY_LAST_CHECK_MS, epochMs).apply()
+        prefs.edit { putLong(KEY_LAST_CHECK_MS, epochMs) }
     }
 
     override fun getSkippedVersion(): String? = prefs.getString(KEY_SKIPPED_VERSION, null)
 
     override fun setSkippedVersion(version: String?) {
-        prefs.edit().putString(KEY_SKIPPED_VERSION, version).apply()
+        prefs.edit { putString(KEY_SKIPPED_VERSION, version) }
     }
 
     override fun getLastNotifiedVersion(): String? = prefs.getString(KEY_LAST_NOTIFIED_VERSION, null)
 
     override fun setLastNotifiedVersion(version: String?) {
-        prefs.edit().putString(KEY_LAST_NOTIFIED_VERSION, version).apply()
+        prefs.edit { putString(KEY_LAST_NOTIFIED_VERSION, version) }
     }
 
     companion object {

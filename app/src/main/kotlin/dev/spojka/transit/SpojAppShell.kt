@@ -109,6 +109,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.spojka.transit.core.database.meta.AppSettings
 import dev.spojka.transit.core.model.ShortcutType
 import dev.spojka.transit.core.routing.RoutePlace
+import dev.spojka.transit.core.ui.components.QuickRegionChipOption
 import dev.spojka.transit.core.ui.components.ServiceAlertBanner
 import dev.spojka.transit.core.ui.components.SkeletonList
 import dev.spojka.transit.core.ui.locale.AppLanguage
@@ -226,6 +227,21 @@ fun SpojAppShell(
     val entitlementSnapshot by spojkaPlusController.snapshot.collectAsStateWithLifecycle()
     val languageTag = LocaleHelper.effectiveLanguageTag(AppLanguage.fromStored(settings.appLanguage))
     val shellContext = LocalContext.current
+    val installedRegionOptions = remember(regionsState.enabledRegions, languageTag) {
+        regionsState.enabledRegions
+            .filter { it.isInstalled }
+            .map { card ->
+                QuickRegionChipOption(
+                    regionId = card.definition.id,
+                    displayName = card.definition.name.forLocale(languageTag),
+                )
+            }
+    }
+    val regionDisplayName: (String) -> String = remember(regionRegistry, languageTag) {
+        { id -> regionRegistry.getById(id)?.definition?.name?.forLocale(languageTag) ?: id }
+    }
+    val activeRegionDisplayName = homeState.activeRegion?.regionId?.let(regionDisplayName)
+        ?: regionsState.enabledRegions.firstOrNull { it.isActive }?.definition?.name?.forLocale(languageTag)
 
     LaunchedEffect(selectedTab) {
         if (selectedTab == SpojRootTab.MAP) {
@@ -518,39 +534,8 @@ fun SpojAppShell(
         WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = useLightStatusBarIcons
     }
 
-    var showExitConfirmDialog by rememberSaveable { mutableStateOf(false) }
-
-    BackHandler(enabled = !showExitConfirmDialog) {
-        if (selectedTab != SpojRootTab.SEARCH) {
-            selectedTab = SpojRootTab.SEARCH
-        } else {
-            showExitConfirmDialog = true
-        }
-    }
-
-    if (showExitConfirmDialog) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { showExitConfirmDialog = false },
-            title = { Text(stringResource(R.string.exit_dialog_title)) },
-            text = { Text(stringResource(R.string.exit_dialog_message)) },
-            confirmButton = {
-                androidx.compose.material3.Button(
-                    onClick = {
-                        showExitConfirmDialog = false
-                        (context as? Activity)?.finish()
-                    },
-                ) {
-                    Text(stringResource(R.string.exit_dialog_confirm))
-                }
-            },
-            dismissButton = {
-                androidx.compose.material3.TextButton(
-                    onClick = { showExitConfirmDialog = false },
-                ) {
-                    Text(stringResource(R.string.exit_dialog_cancel))
-                }
-            },
-        )
+    BackHandler(enabled = selectedTab != SpojRootTab.SEARCH) {
+        selectedTab = SpojRootTab.SEARCH
     }
 
     Scaffold(
@@ -666,6 +651,9 @@ fun SpojAppShell(
                             placeSearchViewModel = placeSearchViewModel,
                             resultsViewModel = connectionResultsViewModel,
                             searchBarAtBottom = regionsState.settings.searchBarAtBottom,
+                            activeRegionDisplayName = activeRegionDisplayName,
+                            installedRegionOptions = installedRegionOptions,
+                            onSwitchRegion = regionsViewModel::setActiveRegion,
                             onOpenRegions = {
                                 moreSubTab = MoreSubTab.REGIONS
                                 selectedTab = SpojRootTab.MORE
@@ -712,6 +700,13 @@ fun SpojAppShell(
                             departuresViewModel = departuresViewModel,
                             tripTimelineViewModel = tripTimelineViewModel,
                             lineTimetableViewModel = lineTimetableViewModel,
+                            activeRegionDisplayName = activeRegionDisplayName,
+                            installedRegionOptions = installedRegionOptions,
+                            onSwitchRegion = regionsViewModel::setActiveRegion,
+                            onOpenRegions = {
+                                moreSubTab = MoreSubTab.REGIONS
+                                selectedTab = SpojRootTab.MORE
+                            },
                             onTrackVehicleOnMap = { regionId, tripId, _ ->
                                 mapNavArgs = MapNavArgs(
                                     regionId = regionId,
@@ -735,6 +730,7 @@ fun SpojAppShell(
                             entitlementSnapshot = entitlementSnapshot,
                             showSpojkaPlusUi = spojkaPlusUiState.isUiEnabled,
                             onOpenSpojkaPlus = spojkaPlusController::openSheet,
+                            regionDisplayName = regionDisplayName,
                             modifier = contentModifier,
                         )
 
@@ -784,6 +780,7 @@ private fun MoreHubScreen(
     entitlementSnapshot: EntitlementSnapshot,
     showSpojkaPlusUi: Boolean,
     onOpenSpojkaPlus: () -> Unit,
+    regionDisplayName: (String) -> String = { it },
     modifier: Modifier = Modifier,
 ) {
     val overviewState by moreOverviewViewModel.uiState.collectAsStateWithLifecycle()
@@ -916,7 +913,7 @@ private fun MoreHubScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(text = fav.stopName, style = MaterialTheme.typography.titleSmall)
                                     Text(
-                                        text = fav.regionId,
+                                        text = regionDisplayName(fav.regionId),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -945,6 +942,7 @@ private fun MoreHubScreen(
             MoreSubTab.SCHEMAS -> OfflineSchemasScreen(
                 activeRegionId = overviewState.activeRegionId ?: regionsState.settings.activeRegionId,
                 languageTag = languageTag,
+                showBackButton = false,
                 onBack = { onSelectSubTab(MoreSubTab.OVERVIEW) },
             )
 
@@ -985,6 +983,7 @@ private fun MoreHubScreen(
                 apkDownloadState = regionsState.apkDownloadState,
                 onDownloadApk = regionsViewModel::downloadAppUpdate,
                 onResetApkDownload = regionsViewModel::resetApkDownload,
+                showAppUpdateSection = BuildConfig.ENABLE_SELF_UPDATE,
             )
         }
     }

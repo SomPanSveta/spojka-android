@@ -42,6 +42,13 @@ data class LegShiftNotice(
     val direction: LegShiftDirection,
 )
 
+enum class ResultsEmptyReason {
+    NO_ROUTE,
+    SAME_STOP,
+    REGION_NOT_INSTALLED,
+    GENERIC_ERROR,
+}
+
 @Immutable
 data class ConnectionResultsUiState(
     val query: RouteQuery? = null,
@@ -54,6 +61,7 @@ data class ConnectionResultsUiState(
     val relevantAlerts: List<ServiceAlert> = emptyList(),
     val computeTimeMs: Long? = null,
     val errorMessage: String? = null,
+    val emptyReason: ResultsEmptyReason? = null,
     val selectedItinerary: Itinerary? = null,
     val legCarouselOptions: Map<Int, List<ItineraryLeg.TransitLeg>> = emptyMap(),
     val shiftingLegIndex: Int? = null,
@@ -195,6 +203,7 @@ class ConnectionResultsViewModel(
                             isLoading = false,
                             itineraries = sorted,
                             computeTimeMs = result.computeTimeMs,
+                            emptyReason = null,
                             hasMoreEarlier = true,
                             hasMoreLater = sorted.isNotEmpty(),
                         )
@@ -204,12 +213,18 @@ class ConnectionResultsViewModel(
                 }
 
                 is RoutingResult.NoRouteFound -> {
+                    val reason = if (result.reason.contains("same stop", ignoreCase = true)) {
+                        ResultsEmptyReason.SAME_STOP
+                    } else {
+                        ResultsEmptyReason.NO_ROUTE
+                    }
                     _uiState.update {
                         it.copy(
                             isLoading = false,
                             itineraries = emptyList(),
                             // Keep null so ConnectionResultsScreen displays the localized SK/CS empty message
                             errorMessage = null,
+                            emptyReason = reason,
                             hasMoreEarlier = true,
                             hasMoreLater = false,
                         )
@@ -221,7 +236,8 @@ class ConnectionResultsViewModel(
                         it.copy(
                             isLoading = false,
                             itineraries = emptyList(),
-                            errorMessage = "Region not installed: ${result.regionId}",
+                            errorMessage = null,
+                            emptyReason = ResultsEmptyReason.REGION_NOT_INSTALLED,
                             hasMoreEarlier = false,
                             hasMoreLater = false,
                         )
@@ -229,11 +245,15 @@ class ConnectionResultsViewModel(
                 }
 
                 is RoutingResult.Error -> {
+                    val userFacingMessage = result.message.takeUnless {
+                        it.isBlank() || it.equals("Routing failed unexpectedly", ignoreCase = true)
+                    }
                     _uiState.update {
                         it.copy(
                             isLoading = false,
                             itineraries = emptyList(),
-                            errorMessage = result.message,
+                            errorMessage = userFacingMessage,
+                            emptyReason = ResultsEmptyReason.GENERIC_ERROR,
                             hasMoreEarlier = false,
                             hasMoreLater = false,
                         )

@@ -132,15 +132,6 @@ class MainActivity : ComponentActivity() {
                 add(Manifest.permission.ACCESS_COARSE_LOCATION)
                 add(Manifest.permission.ACCESS_FINE_LOCATION)
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                val hasNotif = ContextCompat.checkSelfPermission(
-                    this@MainActivity,
-                    Manifest.permission.POST_NOTIFICATIONS,
-                ) == PackageManager.PERMISSION_GRANTED
-                if (!hasNotif) {
-                    add(Manifest.permission.POST_NOTIFICATIONS)
-                }
-            }
         }
         if (needed.isNotEmpty()) {
             permissionsLauncher.launch(needed.toTypedArray())

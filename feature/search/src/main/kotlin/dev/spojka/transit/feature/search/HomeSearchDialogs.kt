@@ -1,5 +1,10 @@
 package dev.spojka.transit.feature.search
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -38,9 +43,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import dev.spojka.transit.core.database.meta.CommuteWatchEntity
 import dev.spojka.transit.core.model.PinnedRoute
 import dev.spojka.transit.core.model.RouteType
@@ -73,6 +80,17 @@ internal fun CommuteWatchDialog(
     }
     var delayThreshold by remember(existingWatch) {
         mutableStateOf(existingWatch?.delayThresholdMinutes ?: 4)
+    }
+    val context = LocalContext.current
+    var pendingSave by remember { mutableStateOf<List<Int>?>(null) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) {
+        val args = pendingSave
+        pendingSave = null
+        if (args != null && args.size == 4) {
+            onSave(args[0] != 0, args[1], args[2], args[3])
+        }
     }
 
     AlertDialog(
@@ -163,7 +181,18 @@ internal fun CommuteWatchDialog(
             Button(
                 onClick = {
                     val minutesOfDay = timePickerState.hour * 60 + timePickerState.minute
-                    onSave(enabled, minutesOfDay, daysMask, delayThreshold)
+                    if (enabled &&
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.POST_NOTIFICATIONS,
+                        ) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        pendingSave = listOf(1, minutesOfDay, daysMask, delayThreshold)
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        onSave(enabled, minutesOfDay, daysMask, delayThreshold)
+                    }
                 },
             ) {
                 Text(stringResource(R.string.commute_watch_save))

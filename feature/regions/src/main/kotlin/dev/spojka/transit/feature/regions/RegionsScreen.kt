@@ -695,6 +695,7 @@ fun SettingsScreen(
     onDownloadApk: ((String) -> Unit)? = null,
     onInstallApk: ((File) -> Unit)? = null,
     onResetApkDownload: () -> Unit = {},
+    showAppUpdateSection: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -860,11 +861,12 @@ fun SettingsScreen(
             }
         }
 
-        item { HorizontalDivider() }
+        if (showAppUpdateSection) {
+            item { HorizontalDivider() }
 
-        // In-App GitHub Update Checker section
-        item {
-            SectionHeader(stringResource(RegionsR.string.settings_section_app_update))
+            // In-App GitHub Update Checker section
+            item {
+                SectionHeader(stringResource(RegionsR.string.settings_section_app_update))
             Spacer(Modifier.height(8.dp))
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -1054,6 +1056,7 @@ fun SettingsScreen(
                         Text(stringResource(RegionsR.string.settings_app_update_check))
                     }
                 }
+            }
             }
         }
     }

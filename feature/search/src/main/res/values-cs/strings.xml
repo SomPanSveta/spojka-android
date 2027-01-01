@@ -46,7 +46,9 @@
     <string name="home_expiry_banner_expired">Jízdní řád regionu vypršel — doporučujeme aktualizaci.</string>
     <string name="home_open_regions">Správce regionů</string>
     <string name="home_no_region_title">Vyberte si region</string>
-    <string name="home_no_region_body">Stáhněte si offline jízdní řády pro Brno nebo Trenčín.</string>
+    <string name="home_no_region_body">Stáhněte si město, kraj nebo vlaky pro ČR a SR a vyhledávejte spojení i zcela offline.</string>
+    <string name="home_nearby_grant_gps_cta">Povolit polohu</string>
+    <string name="home_nearby_waiting_gps">V blízkosti nebyly nalezeny žádné zastávky nebo se zjišťuje poloha.</string>
 
     <!-- Fuzzy Place Search Picker -->
     <string name="picker_title_origin">Vybrat začátek cesty</string>
@@ -65,6 +67,9 @@
     <string name="results_title">Nalezená spojení</string>
     <string name="results_empty_title">Spojení nenalezeno</string>
     <string name="results_empty_body">Zkuste změnit čas odjezdu nebo povolit více přestupů.</string>
+    <string name="results_empty_same_stop">Výchozí a cílová zastávka jsou stejné.</string>
+    <string name="results_error_region_not_installed">Jízdní řád tohoto regionu není stažen.</string>
+    <string name="results_error_generic">Vyhledávání spojení selhalo. Zkuste to znovu.</string>
     <string name="results_duration_min">%1$d min</string>
     <string name="results_direct">Přímý spoj</string>
     <string name="results_transfers_one">1 přestup</string>

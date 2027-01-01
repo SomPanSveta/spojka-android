@@ -16,6 +16,7 @@
     <string name="dep_refresh_cd">Obnoviť odchody</string>
     <string name="dep_empty_no_region_title">Žiadny aktívny región</string>
     <string name="dep_empty_no_region_body">Stiahnite si dátový balíček regiónu v sekcii Regióny pre zobrazenie odchodov.</string>
+    <string name="dep_open_regions">Vybrať cestovný poriadok</string>
     <string name="dep_empty_no_departures_title">Žiadne najbližšie odchody</string>
     <string name="dep_empty_no_departures_body">Pre zvolenú zastávku alebo filter neboli nájdené žiadne spoje.</string>
 

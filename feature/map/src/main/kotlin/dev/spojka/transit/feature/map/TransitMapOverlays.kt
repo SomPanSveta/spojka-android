@@ -336,48 +336,50 @@ internal fun MapFilterChipStrip(
                     ),
                 )
             }
-        }
 
-        item(key = "stops_layer_toggle") {
-            FilterChip(
-                selected = showStopsLayer,
-                onClick = onToggleStopsLayer,
-                label = {
-                    Text(
-                        text = stringResource(R.string.map_filter_stops),
-                        fontWeight = if (showStopsLayer) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1,
-                        softWrap = false,
+            if (category == MapFilterCategory.ALL) {
+                item(key = "stops_layer_toggle") {
+                    FilterChip(
+                        selected = showStopsLayer,
+                        onClick = onToggleStopsLayer,
+                        label = {
+                            Text(
+                                text = stringResource(R.string.map_filter_stops),
+                                fontWeight = if (showStopsLayer) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Place,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                            labelColor = MaterialTheme.colorScheme.onSurface,
+                            iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = showStopsLayer,
+                            borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
+                            borderWidth = 1.dp,
+                            selectedBorderColor = MaterialTheme.colorScheme.primary,
+                            selectedBorderWidth = 1.dp,
+                        ),
+                        elevation = FilterChipDefaults.filterChipElevation(
+                            elevation = 3.dp,
+                            pressedElevation = 4.dp,
+                        ),
                     )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.Place,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                },
-                colors = FilterChipDefaults.filterChipColors(
-                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-                    labelColor = MaterialTheme.colorScheme.onSurface,
-                    iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    selectedContainerColor = MaterialTheme.colorScheme.primary,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
-                ),
-                border = FilterChipDefaults.filterChipBorder(
-                    enabled = true,
-                    selected = showStopsLayer,
-                    borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
-                    borderWidth = 1.dp,
-                    selectedBorderColor = MaterialTheme.colorScheme.primary,
-                    selectedBorderWidth = 1.dp,
-                ),
-                elevation = FilterChipDefaults.filterChipElevation(
-                    elevation = 3.dp,
-                    pressedElevation = 4.dp,
-                ),
-            )
+                }
+            }
         }
 
         if (hasBikeshareInRegion) {

@@ -5,6 +5,23 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.28.0] - 2027-01-01
+
+### Added
+- **Active region quick-switcher chip (`ActiveRegionSwitcherBar`):** added a compact pill selector on both `HomeSearchScreen` and `DeparturesScreen` showing the active timetable pack and opening a bottom sheet to switch installed regions or jump to the Region Manager.
+- **Nearby stops GPS permission CTA:** when location permission is denied, `HomeSearchScreen` now shows a clean card with a *"Povoliť polohu"* button; when granted with no stops found yet, it shows an accurate waiting message.
+
+### Changed
+- **Deferred notification permission (`POST_NOTIFICATIONS`):** kept location permission at startup in `MainActivity`, while deferring `POST_NOTIFICATIONS` until the user starts live trip tracking (*"Idem týmto spojom"* in `ConnectionDetailScreen`) or saves an enabled Commute Watch (`CommuteWatchDialog`).
+- **Auto-expanded stop search & empty CTA in `DeparturesScreen`:** opens the stop search input automatically when no stop is selected yet, and adds a *"Vybrať cestovný poriadok"* button to the empty no-region state.
+- **Map *"Zastávky"* chip visibility:** moved the *Zastávky* layer toggle right after *Všetky* in `MapFilterChipStrip` so it is immediately visible without horizontal scrolling.
+- **Polished *"Viac"* hub:** displays human-readable localized region names instead of raw IDs under Favorites, hides the redundant back arrow in embedded `OfflineSchemasScreen`, and gates the GitHub app-update section behind `BuildConfig.ENABLE_SELF_UPDATE`.
+- **Removed modal exit confirmation dialog:** pressing Back on the home tab now delegates cleanly to Android's native Back / exit behavior.
+
+### Fixed
+- **Deduplicated empty-region state & refreshed outdated copy:** removed the duplicate `EmptyStateCard` below `NoInstalledRegionCard` on `HomeSearchScreen` and replaced the outdated *"Brno alebo Trenčín"* text in SK/CS strings.
+- **Localized routing & schema errors:** added `ResultsEmptyReason` on `ConnectionResultsUiState` (`NO_ROUTE`, `SAME_STOP`, `REGION_NOT_INSTALLED`, `GENERIC_ERROR`) with SK/CS messages (covered by `SearchViewModelsTest`), and replaced the hardcoded `"Download failed"` fallback in `OfflineSchemasScreen`.
+
 ## [0.27.10] - 2027-01-01
 
 ### Changed

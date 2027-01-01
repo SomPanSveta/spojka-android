@@ -62,5 +62,6 @@
     <string name="schemas_deleted_message">Offline kopie byla smazána. Klepnutím ji můžete znovu stáhnout.</string>
     <string name="schemas_downloading">Stahuji oficiální schéma %1$s (%2$s)…</string>
     <string name="schemas_download_error_title">Schéma se nepodařilo načíst</string>
+    <string name="schemas_download_error_fallback">Zkontrolujte připojení k internetu a zkuste to znovu.</string>
     <string name="schemas_download_button">Stáhnout offline (%1$s)</string>
 </resources>

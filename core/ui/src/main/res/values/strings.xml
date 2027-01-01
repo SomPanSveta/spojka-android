@@ -103,4 +103,9 @@
 
     <!-- Empty & Error -->
     <string name="empty_no_results">Nenašli sa žiadne výsledky</string>
+
+    <!-- Active Region Quick Switcher -->
+    <string name="quick_region_switch_title">Aktívny cestovný poriadok</string>
+    <string name="quick_region_manage_all">Pridať alebo spravovať poriadky</string>
+    <string name="quick_region_switch_cd">Prepnúť aktívny región</string>
 </resources>

@@ -85,9 +85,11 @@ import androidx.lifecycle.repeatOnLifecycle
 import dev.spojka.transit.core.database.region.StopGroup
 import dev.spojka.transit.core.model.ElevatorOutage
 import dev.spojka.transit.core.model.OccupancyStatus
+import dev.spojka.transit.core.ui.components.ActiveRegionSwitcherBar
 import dev.spojka.transit.core.ui.components.DelayBadge
 import dev.spojka.transit.core.ui.components.EmptyStateCard
 import dev.spojka.transit.core.ui.components.LineBadge
+import dev.spojka.transit.core.ui.components.QuickRegionChipOption
 import dev.spojka.transit.core.ui.components.ServiceAlertBanner
 import dev.spojka.transit.core.ui.components.SkeletonList
 import dev.spojka.transit.core.ui.components.VehicleAttributeRow
@@ -109,6 +111,10 @@ fun DeparturesScreen(
     onTrackVehicleOnMap: (regionId: String, tripId: String, vehicleId: String?) -> Unit = { _, _, _ -> },
     initialRegionId: String? = null,
     initialStopId: String? = null,
+    activeRegionDisplayName: String? = null,
+    installedRegionOptions: List<QuickRegionChipOption> = emptyList(),
+    onSwitchRegion: (String) -> Unit = {},
+    onOpenRegions: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     LaunchedEffect(initialRegionId, initialStopId) {
@@ -173,6 +179,10 @@ fun DeparturesScreen(
                 onSelectPlatformFilter = departuresViewModel::selectPlatformFilter,
                 onResetFilters = departuresViewModel::resetFilters,
                 onClickDeparture = departuresViewModel::openTripTimeline,
+                activeRegionDisplayName = activeRegionDisplayName,
+                installedRegionOptions = installedRegionOptions,
+                onSwitchRegion = onSwitchRegion,
+                onOpenRegions = onOpenRegions,
             )
 
             DeparturesModeTab.LINES -> LineBrowserAndTimetableHost(
@@ -208,9 +218,14 @@ fun DeparturesBoardContent(
     onSelectPlatformFilter: (String?) -> Unit,
     onResetFilters: () -> Unit,
     onClickDeparture: (DepartureRowUiModel) -> Unit,
+    activeRegionDisplayName: String? = null,
+    installedRegionOptions: List<QuickRegionChipOption> = emptyList(),
+    onSwitchRegion: (String) -> Unit = {},
+    onOpenRegions: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var showStopSwitcher by rememberSaveable { mutableStateOf(false) }
+    val isStopSwitcherExpanded = showStopSwitcher || (state.selectedStopGroup == null && !state.isLoadingInitial)
     val floatingPillBottomClearance =
         108.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
@@ -230,6 +245,8 @@ fun DeparturesBoardContent(
                 icon = Icons.Rounded.DirectionsTransit,
                 title = stringResource(R.string.dep_empty_no_region_title),
                 subtitle = stringResource(R.string.dep_empty_no_region_body),
+                actionLabel = onOpenRegions?.let { stringResource(R.string.dep_open_regions) },
+                onAction = onOpenRegions,
             )
         }
         return
@@ -247,6 +264,15 @@ fun DeparturesBoardContent(
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (!activeRegionDisplayName.isNullOrBlank() && onOpenRegions != null) {
+                    ActiveRegionSwitcherBar(
+                        activeRegionId = state.activeRegionId,
+                        activeRegionName = activeRegionDisplayName,
+                        installedRegions = installedRegionOptions,
+                        onSelectRegion = onSwitchRegion,
+                        onOpenRegionsManager = onOpenRegions,
+                    )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -283,9 +309,9 @@ fun DeparturesBoardContent(
                         }
                     }
 
-                    IconButton(onClick = { showStopSwitcher = !showStopSwitcher }) {
+                    IconButton(onClick = { showStopSwitcher = !isStopSwitcherExpanded }) {
                         Icon(
-                            imageVector = if (showStopSwitcher) Icons.Rounded.Close else Icons.Rounded.Search,
+                            imageVector = if (isStopSwitcherExpanded) Icons.Rounded.Close else Icons.Rounded.Search,
                             contentDescription = stringResource(R.string.dep_stop_search_placeholder),
                         )
                     }
@@ -318,7 +344,7 @@ fun DeparturesBoardContent(
                 }
 
                 // Inline stop switcher search bar + favorite quick pills
-                if (showStopSwitcher) {
+                if (isStopSwitcherExpanded) {
                     OutlinedTextField(
                         value = state.searchQuery,
                         onValueChange = onSearchQueryChange,

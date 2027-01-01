@@ -335,10 +335,16 @@ fun ConnectionResultsScreen(
 
                 if (state.itineraries.isEmpty()) {
                     item(key = "results_empty") {
+                        val subtitle = when (state.emptyReason) {
+                            ResultsEmptyReason.SAME_STOP -> stringResource(R.string.results_empty_same_stop)
+                            ResultsEmptyReason.REGION_NOT_INSTALLED -> stringResource(R.string.results_error_region_not_installed)
+                            ResultsEmptyReason.GENERIC_ERROR -> state.errorMessage ?: stringResource(R.string.results_error_generic)
+                            ResultsEmptyReason.NO_ROUTE, null -> state.errorMessage ?: stringResource(R.string.results_empty_body)
+                        }
                         EmptyStateCard(
                             icon = Icons.Rounded.DirectionsTransit,
                             title = stringResource(R.string.results_empty_title),
-                            subtitle = state.errorMessage ?: stringResource(R.string.results_empty_body),
+                            subtitle = subtitle,
                         )
                     }
                 } else {

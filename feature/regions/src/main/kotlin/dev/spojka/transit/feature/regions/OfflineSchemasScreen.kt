@@ -110,6 +110,7 @@ fun OfflineSchemasScreen(
     activeRegionId: String? = null,
     languageTag: String = Locale.getDefault().language,
     onBack: () -> Unit = {},
+    showBackButton: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -183,7 +184,8 @@ fun OfflineSchemasScreen(
             },
             onFailure = { err ->
                 uiState = PdfSchemaUiState.Error(
-                    err.message?.takeIf { it.isNotBlank() } ?: "Download failed",
+                    err.message?.takeIf { it.isNotBlank() }
+                        ?: context.getString(R.string.schemas_download_error_fallback),
                 )
             },
         )
@@ -207,14 +209,21 @@ fun OfflineSchemasScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                        .padding(
+                            start = if (showBackButton) 8.dp else 16.dp,
+                            end = 8.dp,
+                            top = 6.dp,
+                            bottom = 6.dp,
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.schemas_back),
-                        )
+                    if (showBackButton) {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(R.string.schemas_back),
+                            )
+                        }
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(

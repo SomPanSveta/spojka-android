@@ -1,6 +1,10 @@
 package dev.spojka.transit.feature.search
 
+import android.Manifest
+import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,6 +13,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
@@ -21,16 +26,18 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -44,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -51,6 +59,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.spojka.transit.core.model.CarrierAppLink
 import dev.spojka.transit.core.model.PinnedRoute
@@ -59,7 +68,8 @@ import dev.spojka.transit.core.model.ShortcutType
 import dev.spojka.transit.core.model.SmsTicketOption
 import dev.spojka.transit.core.routing.Itinerary
 import dev.spojka.transit.core.routing.RoutePlace
-import dev.spojka.transit.core.ui.components.EmptyStateCard
+import dev.spojka.transit.core.ui.components.ActiveRegionSwitcherBar
+import dev.spojka.transit.core.ui.components.QuickRegionChipOption
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -83,6 +93,9 @@ fun HomeSearchScreen(
     smsTicketsForRegion: (regionId: String) -> List<SmsTicketOption> = { homeViewModel.getSmsTickets(it) },
     carrierAppsForRegion: (regionId: String) -> List<CarrierAppLink> = { homeViewModel.getCarrierApps(it) },
     searchBarAtBottom: Boolean = false,
+    activeRegionDisplayName: String? = null,
+    installedRegionOptions: List<QuickRegionChipOption> = emptyList(),
+    onSwitchRegion: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val homeState by homeViewModel.uiState.collectAsStateWithLifecycle()
@@ -163,6 +176,10 @@ fun HomeSearchScreen(
                 state = homeState,
                 placeSearchViewModel = placeSearchViewModel,
                 searchBarAtBottom = searchBarAtBottom,
+                activeRegionDisplayName = activeRegionDisplayName,
+                installedRegionOptions = installedRegionOptions,
+                onSwitchRegion = onSwitchRegion,
+                onRequestLocationRefresh = homeViewModel::refreshNearbyAndFavorites,
                 onSelectInlineOrigin = { homeViewModel.selectOriginAndSearchIfReady(it) },
                 onSelectInlineDestination = { homeViewModel.selectDestinationAndSearch(it) },
                 onClearOrigin = homeViewModel::clearOrigin,
@@ -260,6 +277,10 @@ private fun HomeQuickStartContent(
     state: HomeSearchUiState,
     placeSearchViewModel: PlaceSearchViewModel,
     searchBarAtBottom: Boolean = false,
+    activeRegionDisplayName: String? = null,
+    installedRegionOptions: List<QuickRegionChipOption> = emptyList(),
+    onSwitchRegion: (String) -> Unit = {},
+    onRequestLocationRefresh: () -> Unit = {},
     onSelectInlineOrigin: (RoutePlace) -> Unit,
     onSelectInlineDestination: (RoutePlace) -> Unit,
     onClearOrigin: () -> Unit,
@@ -287,11 +308,31 @@ private fun HomeQuickStartContent(
     modifier: Modifier = Modifier,
 ) {
     val activeRegionId = state.activeRegion?.regionId
+    val context = LocalContext.current
     val myLocationLabel = stringResource(R.string.search_my_location)
     val searchState by placeSearchViewModel.uiState.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
     val originFocusRequester = remember { FocusRequester() }
     val destinationFocusRequester = remember { FocusRequester() }
+
+    var hasLocationPermission by remember(context) {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { results ->
+        val granted = results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            results[Manifest.permission.ACCESS_COARSE_LOCATION] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        hasLocationPermission = granted
+        if (granted) {
+            onRequestLocationRefresh()
+        }
+    }
 
     var activeInlineField by remember { mutableStateOf<PlacePickerTarget?>(null) }
     var originText by remember { mutableStateOf(state.origin?.displayLabel(myLocationLabel).orEmpty()) }
@@ -435,6 +476,7 @@ private fun HomeQuickStartContent(
                 item(key = "no_installed_region_card") {
                     NoInstalledRegionCard(onOpenRegions = onOpenRegions)
                 }
+                return@LazyColumn
             }
 
             // 1. Expiry warning banner (3-day or expired)
@@ -448,18 +490,17 @@ private fun HomeQuickStartContent(
                 }
             }
 
-            // Empty region prompt
-            if (activeRegionId == null) {
-                item(key = "no_region_prompt") {
-                    EmptyStateCard(
-                        icon = Icons.Rounded.Public,
-                        title = stringResource(R.string.home_no_region_title),
-                        subtitle = stringResource(R.string.home_no_region_body),
-                        actionLabel = stringResource(R.string.home_open_regions),
-                        onAction = onOpenRegions,
+            // 1b. Active region quick-switcher chip (visible when user has downloaded regions)
+            if (!activeRegionDisplayName.isNullOrBlank()) {
+                item(key = "active_region_switcher") {
+                    ActiveRegionSwitcherBar(
+                        activeRegionId = activeRegionId,
+                        activeRegionName = activeRegionDisplayName,
+                        installedRegions = installedRegionOptions,
+                        onSelectRegion = onSwitchRegion,
+                        onOpenRegionsManager = onOpenRegions,
                     )
                 }
-                return@LazyColumn
             }
 
             // 2. Unified Top Hero Search Card
@@ -623,11 +664,50 @@ private fun HomeQuickStartContent(
             }
             if (state.nearbyStops.isEmpty()) {
                 item(key = "nearby_empty") {
-                    Text(
-                        text = stringResource(R.string.home_nearby_no_gps),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    if (!hasLocationPermission) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            color = spojCardSurfaceColor(),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.home_nearby_no_gps),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                FilledTonalButton(
+                                    onClick = {
+                                        locationPermissionLauncher.launch(
+                                            arrayOf(
+                                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                                Manifest.permission.ACCESS_COARSE_LOCATION,
+                                            )
+                                        )
+                                    },
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MyLocation,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(stringResource(R.string.home_nearby_grant_gps_cta))
+                                }
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = stringResource(R.string.home_nearby_waiting_gps),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             } else {
                 items(state.nearbyStops, key = { "nearby_${it.stop.stopId}" }) { nearby ->

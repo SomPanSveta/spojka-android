@@ -1248,4 +1248,41 @@ class SearchViewModelsTest {
         assertTrue(vm.uiState.value.stopGroups.isEmpty())
         assertFalse(vm.uiState.value.isAddressesOffline)
     }
+
+    @Test
+    fun `ConnectionResultsViewModel maps routing failures to localized emptyReason without leaking raw English`() = runTest {
+        val repo = FakeSearchRepository()
+        val vm = ConnectionResultsViewModel(repo, fixedClock)
+        val q = RouteQuery(
+            regionId = "cz_brno_jmk",
+            origin = RoutePlace.StopPlace("S1", "Česká", 49.19, 16.60),
+            destination = RoutePlace.StopPlace("S2", "Hlavní nádraží", 49.19, 16.61),
+            serviceDate = LocalDate.of(2026, 6, 10),
+            departureTimeSec = 36_000,
+        )
+
+        repo.routeHandler = { RoutingResult.NoRouteFound("Origin and destination are the same stop", RoutingSource.LOCAL_RAPTOR) }
+        vm.search(q)
+        advanceUntilIdle()
+        assertEquals(ResultsEmptyReason.SAME_STOP, vm.uiState.value.emptyReason)
+        assertNull(vm.uiState.value.errorMessage)
+
+        repo.routeHandler = { RoutingResult.RegionNotInstalled("cz_brno_jmk") }
+        vm.search(q)
+        advanceUntilIdle()
+        assertEquals(ResultsEmptyReason.REGION_NOT_INSTALLED, vm.uiState.value.emptyReason)
+        assertNull(vm.uiState.value.errorMessage)
+
+        repo.routeHandler = { RoutingResult.Error("Routing failed unexpectedly") }
+        vm.search(q)
+        advanceUntilIdle()
+        assertEquals(ResultsEmptyReason.GENERIC_ERROR, vm.uiState.value.emptyReason)
+        assertNull(vm.uiState.value.errorMessage)
+
+        repo.routeHandler = { RoutingResult.NoRouteFound("No transit connection found matching your criteria", RoutingSource.LOCAL_RAPTOR) }
+        vm.search(q)
+        advanceUntilIdle()
+        assertEquals(ResultsEmptyReason.NO_ROUTE, vm.uiState.value.emptyReason)
+        assertNull(vm.uiState.value.errorMessage)
+    }
 }

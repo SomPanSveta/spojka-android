@@ -103,4 +103,9 @@
 
     <!-- Empty & Error -->
     <string name="empty_no_results">Nebyly nalezeny žádné výsledky</string>
+
+    <!-- Active Region Quick Switcher -->
+    <string name="quick_region_switch_title">Aktivní jízdní řád</string>
+    <string name="quick_region_manage_all">Přidat nebo spravovat jízdní řády</string>
+    <string name="quick_region_switch_cd">Přepnout aktivní region</string>
 </resources>

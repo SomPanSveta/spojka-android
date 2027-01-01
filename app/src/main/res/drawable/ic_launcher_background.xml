@@ -6,7 +6,7 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Deep midnight-indigo to teal-slate diagonal base -->
+    <!-- Nordic Cobalt diagonal brand gradient -->
     <path android:pathData="M0,0h108v108h-108z">
         <aapt:attr name="android:fillColor">
             <gradient
@@ -16,56 +16,56 @@
                 android:startY="0"
                 android:type="linear">
                 <item
-                    android:color="#0B132B"
+                    android:color="#1E3A8A"
                     android:offset="0.0" />
                 <item
-                    android:color="#112240"
+                    android:color="#1D4ED8"
                     android:offset="0.52" />
                 <item
-                    android:color="#0D3B4C"
+                    android:color="#0369A1"
                     android:offset="1.0" />
             </gradient>
         </aapt:attr>
     </path>
 
-    <!-- Subtle radial ambient glow behind the route curve -->
+    <!-- Subtle sky-blue ambient glow behind the route curve -->
     <path android:pathData="M0,0h108v108h-108z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:centerX="76"
-                android:centerY="30"
+                android:centerY="28"
                 android:gradientRadius="68"
                 android:type="radial">
                 <item
-                    android:color="#3814B8A6"
+                    android:color="#4038BDF8"
                     android:offset="0.0" />
                 <item
-                    android:color="#1438BDF8"
+                    android:color="#1860A5FA"
                     android:offset="0.5" />
                 <item
-                    android:color="#000B132B"
+                    android:color="#001E3A8A"
                     android:offset="1.0" />
             </gradient>
         </aapt:attr>
     </path>
 
-    <!-- Ultra-subtle diagonal transit map lines for modern depth -->
+    <!-- Ultra-subtle diagonal transit map grid lines for depth -->
     <path
         android:fillColor="#00000000"
         android:pathData="M-8,82 L44,30 L116,30"
-        android:strokeAlpha="0.07"
+        android:strokeAlpha="0.09"
         android:strokeColor="#FFFFFF"
         android:strokeWidth="1.5" />
     <path
         android:fillColor="#00000000"
         android:pathData="M-8,98 L66,24 L116,24"
-        android:strokeAlpha="0.05"
-        android:strokeColor="#38BDF8"
+        android:strokeAlpha="0.08"
+        android:strokeColor="#BAE6FD"
         android:strokeWidth="1.5" />
     <path
         android:fillColor="#00000000"
         android:pathData="M18,116 L66,68 L116,68"
-        android:strokeAlpha="0.06"
-        android:strokeColor="#2DD4BF"
+        android:strokeAlpha="0.08"
+        android:strokeColor="#7DD3FC"
         android:strokeWidth="1.5" />
 </vector>

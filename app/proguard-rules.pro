@@ -60,3 +60,7 @@
 -keep class dev.spojka.transit.feature.search.CommuteWatchWorker { *; }
 -keep class dev.spojka.transit.feature.search.TripCompanionService { *; }
 -keep class dev.spojka.transit.feature.search.DepartureReminderReceiver { *; }
+-keep class dev.spojka.transit.update.AppUpdateCheckWorker { *; }
+-keep class dev.spojka.transit.data.gtfs.RegionAutoUpdateWorker { *; }
+-keep class dev.spojka.transit.feature.widget.QuickCommuteTileService { *; }
+-keep class dev.spojka.transit.billing.** { *; }

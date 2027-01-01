@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Spoj" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0B1120</item>
+        <item name="android:windowSplashScreenBackground">#0B1120</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">#1E3A8A</item>
+    </style>
+</resources>

@@ -5,6 +5,15 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.0] - 2027-01-01
+
+### Added
+- **Play Store Readiness & Nordic Cobalt Brand Identity (`ic_launcher`, `themes.xml`, `build.gradle.kts`, `proguard-rules.pro`):**
+  - Updated the Adaptive Launcher Icon (`ic_launcher_background` + `ic_launcher_foreground`) to the **Nordic Cobalt** palette (`#1E3A8A` → `#1D4ED8` → `#0369A1` with crisp white/sky-blue transit ribbon).
+  - Added native Android 12+ Light & Dark Splash Screens (`values-v31/themes.xml`, `values-night-v31/themes.xml`) and matching window backgrounds (`#F3F6FB` / `#0B1120`) for zero cold-start flash.
+  - Configured Google Play App Bundle (`.aab`) support (`bundle { abi / density / language }` + automatic `splits.abi` guard so both `assembleRelease` slim APKs and `bundleRelease` `.aab` build cleanly).
+  - Hardened R8/ProGuard keep rules for `AppUpdateCheckWorker`, `RegionAutoUpdateWorker`, `QuickCommuteTileService`, and `dev.spojka.transit.billing.**`.
+
 ## [0.21.3] - 2027-01-01
 
 ### Improved

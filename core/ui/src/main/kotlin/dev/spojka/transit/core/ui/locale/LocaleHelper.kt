@@ -28,15 +28,21 @@ object LocaleHelper {
 
     fun applyLanguage(context: Context, language: AppLanguage) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val manager = context.getSystemService(LocaleManager::class.java)
-            manager?.applicationLocales = if (language.languageTag == null) {
+            val manager = context.getSystemService(LocaleManager::class.java) ?: return
+            val desired = if (language.languageTag == null) {
                 LocaleList.getEmptyLocaleList()
             } else {
                 LocaleList.forLanguageTags(language.languageTag)
             }
+            if (manager.applicationLocales.toLanguageTags() == desired.toLanguageTags()) {
+                return
+            }
+            manager.applicationLocales = desired
         } else {
             val target = language.languageTag?.let { Locale.forLanguageTag(it) } ?: Locale.getDefault()
-            Locale.setDefault(target)
+            if (Locale.getDefault().language != target.language) {
+                Locale.setDefault(target)
+            }
         }
     }
 

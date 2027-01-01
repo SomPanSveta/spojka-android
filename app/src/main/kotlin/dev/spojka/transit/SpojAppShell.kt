@@ -364,8 +364,9 @@ fun SpojAppShell(
                 },
                 isDetectingLocation = isDetectingOnboardingLocation,
                 onLanguageSelected = { newLang ->
+                    // Persist to Room first; MainActivity's LaunchedEffect applies LocaleManager
+                    // once Room emits the saved language, avoiding any write-vs-recreate race.
                     regionsViewModel.updateAppLanguage(newLang)
-                    LocaleHelper.applyLanguage(shellContext, newLang)
                 },
                 modifier = Modifier.padding(innerPadding),
             )

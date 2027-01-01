@@ -5,6 +5,13 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.27.2] - 2027-01-01
+
+### Fixed
+- **Fix Infinite Activity Recreation Flashing Loop When Switching Language (`MainActivity`, `LocaleHelper`):**
+  - Prevented `MainActivity`'s `LaunchedEffect` from calling `LocaleHelper.applyLanguage()` with the transient default `AppSettings(appLanguage = "system")` before Room emits the persisted language (`"cs"` / `"sk"`), which caused an endless `system ↔ cs` `recreate()` flashing loop on Android 13+.
+  - Added an idempotency guard in `LocaleHelper.applyLanguage()` so `LocaleManager.applicationLocales` is only written when the desired language tags actually differ from the currently active ones.
+
 ## [0.27.1] - 2027-01-01
 
 ### Changed

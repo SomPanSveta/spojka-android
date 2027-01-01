@@ -42,11 +42,16 @@ class MainActivity : ComponentActivity() {
 
         val settingsFlow = userPreferencesDao.observe().map { it?.toAppSettings() ?: AppSettings() }
         setContent {
-            val settings by settingsFlow.collectAsStateWithLifecycle(initialValue = AppSettings())
+            val loadedSettings by settingsFlow.collectAsStateWithLifecycle(initialValue = null)
+            val settings = loadedSettings ?: AppSettings()
             val pendingDeepLink by deepLinkFlow.collectAsStateWithLifecycle()
 
-            LaunchedEffect(settings.appLanguage) {
-                LocaleHelper.applyLanguage(this@MainActivity, AppLanguage.fromStored(settings.appLanguage))
+            // Only sync LocaleManager AFTER Room has emitted the persisted language —
+            // otherwise the initial placeholder AppSettings(appLanguage="system") would
+            // overwrite a saved "cs"/"sk" locale and cause an infinite recreate() loop on Android 13+.
+            LaunchedEffect(loadedSettings?.appLanguage) {
+                val persistedLang = loadedSettings?.appLanguage ?: return@LaunchedEffect
+                LocaleHelper.applyLanguage(this@MainActivity, AppLanguage.fromStored(persistedLang))
             }
 
             SpojTheme(

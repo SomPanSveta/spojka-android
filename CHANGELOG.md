@@ -5,6 +5,13 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.27.3] - 2027-01-01
+
+### Added
+- **Automatic First-Launch GPS Region Detection (`SpojAppShell`):**
+  - Automatically reads the user's location on first launch and immediately upon `ON_RESUME` after granting location permission in Android's startup dialog, pinning the matching city/region timetable pack to the very top of `OnboardingRegionPicker` with the *„Váš región (GPS)“* badge.
+  - Added a cold-GPS fallback (`LocationManager.getCurrentLocation` on API 30+ / `requestSingleUpdate` on API 26–29, preferring fast indoor `NETWORK_PROVIDER` before `GPS_PROVIDER`) whenever `getLastKnownLocation()` is empty.
+
 ## [0.27.2] - 2027-01-01
 
 ### Fixed

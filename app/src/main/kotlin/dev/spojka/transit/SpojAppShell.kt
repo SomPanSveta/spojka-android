@@ -5,11 +5,20 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Build
+import android.os.CancellationSignal
+import android.os.Looper
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.DisposableEffect
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -290,6 +299,9 @@ fun SpojAppShell(
     val showOnboarding = onboardingEntered && !onboardingDismissed
 
     if (showOnboarding) {
+        val lifecycleOwner = LocalLifecycleOwner.current
+        val activeCancelSignal = remember { mutableStateOf<CancellationSignal?>(null) }
+
         @SuppressLint("MissingPermission")
         fun tryReadBestOnboardingLocation() {
             val fine = ContextCompat.checkSelfPermission(
@@ -305,15 +317,84 @@ fun SpojAppShell(
                 return
             }
             val lm = shellContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+            if (lm == null) {
+                isDetectingOnboardingLocation = false
+                return
+            }
             val best = listOfNotNull(
-                runCatching { lm?.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull(),
-                runCatching { lm?.getLastKnownLocation(LocationManager.NETWORK_PROVIDER) }.getOrNull(),
-                runCatching { lm?.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER) }.getOrNull(),
+                runCatching { lm.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull(),
+                runCatching { lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER) }.getOrNull(),
+                runCatching { lm.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER) }.getOrNull(),
             ).minByOrNull { it.accuracy }
             if (best != null) {
                 homeSearchViewModel.onUserLocationUpdated(best.latitude, best.longitude)
+                isDetectingOnboardingLocation = false
+                return
             }
-            isDetectingOnboardingLocation = false
+            // Cold GPS fallback: request a fresh single location fix (network first for fast indoor lock)
+            val provider = when {
+                runCatching { lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }.getOrDefault(false) ->
+                    LocationManager.NETWORK_PROVIDER
+                runCatching { lm.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false) ->
+                    LocationManager.GPS_PROVIDER
+                else -> null
+            }
+            if (provider == null) {
+                isDetectingOnboardingLocation = false
+                return
+            }
+            isDetectingOnboardingLocation = true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                activeCancelSignal.value?.cancel()
+                val signal = CancellationSignal()
+                activeCancelSignal.value = signal
+                runCatching {
+                    lm.getCurrentLocation(provider, signal, shellContext.mainExecutor) { loc ->
+                        if (loc != null) {
+                            homeSearchViewModel.onUserLocationUpdated(loc.latitude, loc.longitude)
+                        }
+                        isDetectingOnboardingLocation = false
+                    }
+                }.onFailure {
+                    isDetectingOnboardingLocation = false
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                runCatching {
+                    lm.requestSingleUpdate(
+                        provider,
+                        object : LocationListener {
+                            override fun onLocationChanged(loc: Location) {
+                                homeSearchViewModel.onUserLocationUpdated(loc.latitude, loc.longitude)
+                                isDetectingOnboardingLocation = false
+                            }
+                        },
+                        Looper.getMainLooper(),
+                    )
+                }.onFailure {
+                    isDetectingOnboardingLocation = false
+                }
+            }
+        }
+
+        // Automatically detect location on first launch and the moment the user grants permission
+        // in MainActivity's startup permission dialog (ON_RESUME).
+        LaunchedEffect(Unit) {
+            if (homeState.currentLocation == null) {
+                tryReadBestOnboardingLocation()
+            }
+        }
+        DisposableEffect(lifecycleOwner) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME && homeState.currentLocation == null) {
+                    tryReadBestOnboardingLocation()
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose {
+                lifecycleOwner.lifecycle.removeObserver(observer)
+                activeCancelSignal.value?.cancel()
+            }
         }
 
         val locationPermissionLauncher = rememberLauncherForActivityResult(

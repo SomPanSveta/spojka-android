@@ -73,4 +73,6 @@
     <string name="map_update_banner_title_size">Nové CP (%1$d MB)</string>
     <string name="map_update_banner_action">Aktualizovať</string>
     <string name="map_update_banner_progress">Aktualizujem CP… %1$d %%</string>
+    <string name="map_stop_action_home">Domov</string>
+    <string name="map_fab_go_home">Spojenie domov odtiaľto</string>
 </resources>

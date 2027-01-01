@@ -433,6 +433,26 @@ fun SpojAppShell(
                         )
                         selectedTab = SpojRootTab.SEARCH
                     },
+                    onNavigateHomeFromStop = if (homeState.homeShortcut != null) {
+                        { _, stop ->
+                            homeSearchViewModel.launchSearchToHomeFrom(
+                                RoutePlace.StopPlace(stop.stopId, stop.stopName, stop.lat, stop.lon)
+                            )
+                            selectedTab = SpojRootTab.SEARCH
+                        }
+                    } else {
+                        null
+                    },
+                    onNavigateHomeFromCurrentLocation = if (homeState.homeShortcut != null) {
+                        {
+                            homeSearchViewModel.triggerPinnedShortcut(
+                                dev.spojka.transit.core.model.ShortcutType.HOME
+                            )
+                            selectedTab = SpojRootTab.SEARCH
+                        }
+                    } else {
+                        null
+                    },
                     onOpenDepartures = { regionId, stop ->
                         departuresViewModel.selectTab(DeparturesModeTab.BOARD)
                         departuresViewModel.openStop(regionId, stop.stopId)

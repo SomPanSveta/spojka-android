@@ -5,6 +5,13 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.0] - 2027-01-01
+
+### Added
+- **1-Tap „Domov odtiaľto“ Directly From the Map (`TransitMapScreen`, `MapBottomSheets`, `HomeSearchViewModel`, `SpojAppShell`):**
+  - Added a quick **Domov** (`Icons.Rounded.Home`) action button directly inside `StopDetailBottomSheet` alongside *Odtiaľto / Sem* whenever a Home shortcut is configured — 1 tap immediately searches connections from the tapped stop to Home.
+  - Added a floating quick **Domov** mini-FAB on the map right-hand action stack to immediately launch a connection search home from the user's current GPS position.
+
 ## [0.22.0] - 2027-01-01
 
 ### Added

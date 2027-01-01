@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Directions
 import androidx.compose.material.icons.rounded.Elevator
 import androidx.compose.material.icons.rounded.FilterAlt
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LocalParking
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.PedalBike
@@ -107,6 +108,7 @@ fun StopDetailBottomSheet(
     onToggleFavorite: (Stop) -> Unit,
     onNavigateFromStop: (Stop) -> Unit,
     onNavigateToStop: (Stop) -> Unit,
+    onNavigateHomeFromStop: ((Stop) -> Unit)? = null,
     onOpenDepartures: (Stop) -> Unit,
     onDismiss: () -> Unit,
     isExpanded: Boolean = false,
@@ -310,7 +312,7 @@ fun StopDetailBottomSheet(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
-            // Compact action buttons: "Odtiaľto" / "Navigovať sem"
+            // Compact action buttons: "Odtiaľto" / "Sem" / 1-tap "Domov"
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -331,6 +333,25 @@ fun StopDetailBottomSheet(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                }
+                if (onNavigateHomeFromStop != null) {
+                    FilledTonalButton(
+                        onClick = { onNavigateHomeFromStop(detail.stop) },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Home,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = stringResource(R.string.map_stop_action_home),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 Button(
                     onClick = { onNavigateToStop(detail.stop) },

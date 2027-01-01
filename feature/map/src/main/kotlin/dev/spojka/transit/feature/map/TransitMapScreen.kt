@@ -63,6 +63,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DirectionsBus
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ElectricCar
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LayersClear
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.PedalBike
@@ -179,6 +180,8 @@ fun TransitMapScreen(
     isTabActive: Boolean = true,
     onNavigateFromStop: (regionId: String, stop: Stop) -> Unit = { _, _ -> },
     onNavigateToStop: (regionId: String, stop: Stop) -> Unit = { _, _ -> },
+    onNavigateHomeFromStop: ((regionId: String, stop: Stop) -> Unit)? = null,
+    onNavigateHomeFromCurrentLocation: (() -> Unit)? = null,
     onOpenDepartures: (regionId: String, stop: Stop) -> Unit = { _, _ -> },
     onRequestUserLocation: (() -> GeoPoint?)? = null,
     modifier: Modifier = Modifier,
@@ -587,6 +590,24 @@ fun TransitMapScreen(
                     }
                 }
 
+                if (onNavigateHomeFromCurrentLocation != null) {
+                    SmallFloatingActionButton(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onNavigateHomeFromCurrentLocation()
+                        },
+                        shape = CircleShape,
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Home,
+                            contentDescription = stringResource(R.string.map_fab_go_home),
+                        )
+                    }
+                }
+
                 SmallFloatingActionButton(
                     onClick = { showRegionSwitcher = true },
                     shape = CircleShape,
@@ -709,6 +730,9 @@ fun TransitMapScreen(
                             },
                             onNavigateFromStop = { stop -> onNavigateFromStop(uiState.activeRegionId, stop) },
                             onNavigateToStop = { stop -> onNavigateToStop(uiState.activeRegionId, stop) },
+                            onNavigateHomeFromStop = onNavigateHomeFromStop?.let { cb ->
+                                { stop -> cb(uiState.activeRegionId, stop) }
+                            },
                             onOpenDepartures = { stop -> onOpenDepartures(uiState.activeRegionId, stop) },
                             onDismiss = {
                                 isBottomSheetExpanded = false

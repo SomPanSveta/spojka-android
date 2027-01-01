@@ -73,4 +73,6 @@
     <string name="map_update_banner_title_size">Nové JŘ (%1$d MB)</string>
     <string name="map_update_banner_action">Aktualizovat</string>
     <string name="map_update_banner_progress">Aktualizuji JŘ… %1$d %%</string>
+    <string name="map_stop_action_home">Domů</string>
+    <string name="map_fab_go_home">Spojení domů odtud</string>
 </resources>

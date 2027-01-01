@@ -551,6 +551,37 @@ class HomeSearchViewModel(
         return if (origin != null) launchSearch() else null
     }
 
+    /**
+     * 1-tap "Domov odtiaľto" action (e.g. from a stop tapped on the Map): sets [origin] and
+     * immediately runs a route search to the user's saved Home shortcut.
+     */
+    fun launchSearchToHomeFrom(origin: RoutePlace): RouteQuery? {
+        val shortcut = _uiState.value.homeShortcut ?: return null
+        val dest: RoutePlace = if (shortcut.stopId.startsWith("coord_")) {
+            RoutePlace.CoordinatePlace(
+                lat = shortcut.lat,
+                lon = shortcut.lon,
+                label = shortcut.stopName,
+            )
+        } else {
+            RoutePlace.StopPlace(
+                stopId = shortcut.stopId,
+                stopName = shortcut.stopName,
+                lat = shortcut.lat,
+                lon = shortcut.lon,
+            )
+        }
+        userClearedOrigin = false
+        _uiState.update {
+            it.copy(
+                origin = origin,
+                destination = dest,
+                useMyLocationAsOrigin = false,
+            )
+        }
+        return launchSearch()
+    }
+
     fun launchPinnedRoute(route: PinnedRoute): RouteQuery? {
         val origin = PinnedRouteMapper.toOriginPlace(route)
         val destination = PinnedRouteMapper.toDestinationPlace(route)

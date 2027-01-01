@@ -1,7 +1,15 @@
 package dev.spojka.transit
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.LocationManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -184,6 +192,8 @@ fun SpojAppShell(
     var mapNavArgs by remember { mutableStateOf(MapNavArgs(recenterOnUserNonce = 1L)) }
     var mapOpenNonce by rememberSaveable { mutableLongStateOf(1L) }
     var onboardingDismissed by rememberSaveable { mutableStateOf(false) }
+    var onboardingEntered by rememberSaveable { mutableStateOf(false) }
+    var isDetectingOnboardingLocation by remember { mutableStateOf(false) }
 
     val regionRegistry: RegionRegistry = koinInject()
     val autoUpdateController: AppAutoUpdateController = koinInject()
@@ -268,11 +278,56 @@ fun SpojAppShell(
         }
     }
 
-    val showOnboarding = regionsState.hasLoadedInstalledRegions &&
-        regionsState.enabledRegions.none { it.isInstalled } &&
-        !onboardingDismissed
+    LaunchedEffect(regionsState.hasLoadedInstalledRegions, regionsState.enabledRegions) {
+        if (regionsState.hasLoadedInstalledRegions &&
+            regionsState.enabledRegions.none { it.isInstalled } &&
+            !onboardingDismissed
+        ) {
+            onboardingEntered = true
+        }
+    }
+
+    val showOnboarding = onboardingEntered && !onboardingDismissed
 
     if (showOnboarding) {
+        @SuppressLint("MissingPermission")
+        fun tryReadBestOnboardingLocation() {
+            val fine = ContextCompat.checkSelfPermission(
+                shellContext,
+                Manifest.permission.ACCESS_FINE_LOCATION,
+            ) == PackageManager.PERMISSION_GRANTED
+            val coarse = ContextCompat.checkSelfPermission(
+                shellContext,
+                Manifest.permission.ACCESS_COARSE_LOCATION,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!fine && !coarse) {
+                isDetectingOnboardingLocation = false
+                return
+            }
+            val lm = shellContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+            val best = listOfNotNull(
+                runCatching { lm?.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull(),
+                runCatching { lm?.getLastKnownLocation(LocationManager.NETWORK_PROVIDER) }.getOrNull(),
+                runCatching { lm?.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER) }.getOrNull(),
+            ).minByOrNull { it.accuracy }
+            if (best != null) {
+                homeSearchViewModel.onUserLocationUpdated(best.latitude, best.longitude)
+            }
+            isDetectingOnboardingLocation = false
+        }
+
+        val locationPermissionLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.RequestMultiplePermissions(),
+        ) { grants ->
+            val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+                grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+            if (granted) {
+                tryReadBestOnboardingLocation()
+            } else {
+                isDetectingOnboardingLocation = false
+            }
+        }
+
         val detectedRegionId = homeState.currentLocation?.let { loc ->
             regionRegistry.findByCoordinates(loc.lat, loc.lon, onlyEnabled = true).firstOrNull()?.id
         }
@@ -286,6 +341,32 @@ fun SpojAppShell(
                 },
                 onSkip = { onboardingDismissed = true },
                 languageTag = languageTag,
+                onDetectLocation = {
+                    isDetectingOnboardingLocation = true
+                    val hasPerm = ContextCompat.checkSelfPermission(
+                        shellContext,
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                    ) == PackageManager.PERMISSION_GRANTED ||
+                        ContextCompat.checkSelfPermission(
+                            shellContext,
+                            Manifest.permission.ACCESS_COARSE_LOCATION,
+                        ) == PackageManager.PERMISSION_GRANTED
+                    if (hasPerm) {
+                        tryReadBestOnboardingLocation()
+                    } else {
+                        locationPermissionLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION,
+                            )
+                        )
+                    }
+                },
+                isDetectingLocation = isDetectingOnboardingLocation,
+                onLanguageSelected = { newLang ->
+                    regionsViewModel.updateAppLanguage(newLang)
+                    LocaleHelper.applyLanguage(shellContext, newLang)
+                },
                 modifier = Modifier.padding(innerPadding),
             )
             regionsState.pendingCellularDownload?.let { pending ->

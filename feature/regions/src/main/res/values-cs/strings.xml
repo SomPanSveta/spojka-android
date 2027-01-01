@@ -1,12 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="onboarding_welcome_title">Vítejte ve Spojce</string>
-    <string name="onboarding_welcome_subtitle">Vyberte si svůj region a stáhněte si offline jízdní řády se živými odjezdy.</string>
+    <string name="onboarding_welcome_subtitle">Offline jízdní řády ČR a SR · Živá zpoždění · Bez reklam</string>
     <string name="onboarding_detected_gps_badge">Váš region (GPS)</string>
+    <string name="onboarding_detect_gps_cta">Najít podle mé polohy</string>
+    <string name="onboarding_detecting_gps">Zjišťuji polohu…</string>
     <string name="onboarding_installed_badge">Nainstalováno</string>
     <string name="onboarding_skip">Přeskočit zatím</string>
     <string name="onboarding_continue">Pokračovat do aplikace</string>
-    <string name="regions_search_placeholder">Hledat město, kraj nebo dopravce…</string>
+    <string name="onboarding_continue_count">Pokračovat do aplikace (%1$d)</string>
+    <string name="regions_search_placeholder">Např. Brno, Ostrava, Plzeň, Trenčín, Poprad, vlaky…</string>
     <string name="regions_search_clear">Vymazat hledání</string>
     <string name="regions_filter_all">Všechny (%1$d)</string>
     <string name="regions_filter_cz">Česko (%1$d)</string>

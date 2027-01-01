@@ -1,12 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="onboarding_welcome_title">Vitajte v Spojke</string>
-    <string name="onboarding_welcome_subtitle">Vyberte si svoj región a stiahnite si offline cestovné poriadky so živými odchodmi.</string>
+    <string name="onboarding_welcome_subtitle">Offline cestovné poriadky ČR a SR · Živé meškania · Bez reklám</string>
     <string name="onboarding_detected_gps_badge">Váš región (GPS)</string>
+    <string name="onboarding_detect_gps_cta">Nájsť podľa mojej polohy</string>
+    <string name="onboarding_detecting_gps">Zisťujem polohu…</string>
     <string name="onboarding_installed_badge">Nainštalované</string>
     <string name="onboarding_skip">Preskočiť zatiaľ</string>
     <string name="onboarding_continue">Pokračovať do aplikácie</string>
-    <string name="regions_search_placeholder">Hľadať mesto, kraj alebo dopravcu…</string>
+    <string name="onboarding_continue_count">Pokračovať do aplikácie (%1$d)</string>
+    <string name="regions_search_placeholder">Napr. Brno, Ostrava, Plzeň, Trenčín, Poprad, vlaky…</string>
     <string name="regions_search_clear">Vymazať hľadanie</string>
     <string name="regions_filter_all">Všetky (%1$d)</string>
     <string name="regions_filter_cz">Česko (%1$d)</string>

@@ -5,6 +5,16 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.27.0] - 2027-01-01
+
+### Added
+- **First-Launch Onboarding & Empty-State Polish (`OnboardingRegionPicker`, `SpojAppShell`, `HomeSearchScreen`):**
+  - **1-Tap GPS Auto-Detect on First Launch:** Added a *„Nájsť podľa mojej polohy“ / „Najít podle mé polohy“* button directly in `OnboardingRegionPicker` wired to runtime location permission + `LocationManager` in `SpojAppShell`, immediately pinning the user's detected local region at the top.
+  - **Multi-Region Download Before Entering App:** Latched onboarding state in `SpojAppShell` so downloading the first timetable pack no longer auto-dismisses onboarding; users can download multiple regions (e.g. city + national rail) and tap **„Pokračovať do aplikácie (N)“** when ready.
+  - **Quick `SK | CZ` Language Switch:** Added a compact language pill in the top-right corner of the welcome screen for instant Slovak/Czech selection on English-locale devices.
+  - **Clearer Value Proposition & Jargon-Free Cards:** Replaced verbose technical chip rows on onboarding cards with a concise 1-line value proposition (*Offline · Živé meškania · Bez reklám*), example city placeholder (*Brno, Ostrava, Plzeň, Trenčín, Poprad, vlaky…*), and a clean live-GPS + size metadata line.
+  - **Skipped-Onboarding Empty-State Card (`HomeSearchScreen`):** Added a clear *„Nemáte stiahnutý žiadny cestovný poriadok“* callout card with a 1-tap *„Vybrať cestovný poriadok“* button whenever the user enters the Home screen with 0 regions installed.
+
 ## [0.26.0] - 2027-01-01
 
 ### Added

@@ -1,10 +1,11 @@
 package dev.spojka.transit.feature.regions
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,6 +29,8 @@ import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -42,19 +45,25 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.spojka.transit.core.model.RegionCapability
 import dev.spojka.transit.core.model.RegionDataStatus
 import dev.spojka.transit.core.ui.R as CoreUiR
+import dev.spojka.transit.core.ui.locale.AppLanguage
 import dev.spojka.transit.data.gtfs.RegionUpdateProgress
 
 /**
- * Reusable Material 3 first-launch Welcome & Region Picker screen.
- * Highlights the GPS-detected city (if any) at the top with 1-tap offline download cards
- * showing real `.db.gz` sizes, validity dates, and live download/import progress.
+ * First-launch Welcome & Region Picker screen:
+ *  - Quick SK / CZ language switch in the top-right corner
+ *  - 1-line value proposition (offline, live delays, zero ads)
+ *  - 1-tap GPS auto-detect CTA to pin the user's local region at the top
+ *  - Instant diacritics-insensitive search + country/GPS filter chips
+ *  - Calm, jargon-free region cards supporting multi-region download before entering the app
  */
 @Composable
 fun OnboardingRegionPicker(
@@ -65,6 +74,9 @@ fun OnboardingRegionPicker(
     onSkip: () -> Unit,
     modifier: Modifier = Modifier,
     languageTag: String = "sk",
+    onDetectLocation: (() -> Unit)? = null,
+    isDetectingLocation: Boolean = false,
+    onLanguageSelected: ((AppLanguage) -> Unit)? = null,
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedFilter by rememberSaveable { mutableStateOf(RegionQuickFilter.ALL) }
@@ -77,7 +89,7 @@ fun OnboardingRegionPicker(
             detectedRegionId = detectedRegionId,
         )
     }
-    val hasInstalledAny = remember(enabledRegions) { enabledRegions.any { it.isInstalled } }
+    val installedCount = remember(enabledRegions) { enabledRegions.count { it.isInstalled } }
 
     Column(
         modifier = modifier
@@ -88,9 +100,23 @@ fun OnboardingRegionPicker(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            contentPadding = PaddingValues(top = 24.dp, bottom = 16.dp),
+            contentPadding = PaddingValues(top = 12.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (onLanguageSelected != null) {
+                item(key = "onboarding_language_bar") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        OnboardingLanguageSwitch(
+                            languageTag = languageTag,
+                            onLanguageSelected = onLanguageSelected,
+                        )
+                    }
+                }
+            }
+
             item(key = "onboarding_hero") {
                 Column(
                     modifier = Modifier
@@ -125,6 +151,33 @@ fun OnboardingRegionPicker(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                     )
+
+                    if (detectedRegionId == null && onDetectLocation != null) {
+                        Spacer(Modifier.height(2.dp))
+                        FilledTonalButton(
+                            onClick = onDetectLocation,
+                            enabled = !isDetectingLocation,
+                            shape = RoundedCornerShape(50),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        ) {
+                            if (isDetectingLocation) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(text = stringResource(R.string.onboarding_detecting_gps))
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.MyLocation,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(text = stringResource(R.string.onboarding_detect_gps_cta))
+                            }
+                        }
+                    }
                 }
             }
 
@@ -172,14 +225,18 @@ fun OnboardingRegionPicker(
             }
         }
 
-        if (hasInstalledAny) {
+        if (installedCount > 0) {
             Button(
                 onClick = onSkip,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 12.dp),
             ) {
-                Text(text = stringResource(R.string.onboarding_continue))
+                Text(
+                    text = stringResource(R.string.onboarding_continue_count, installedCount),
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
         } else {
             TextButton(
@@ -194,7 +251,62 @@ fun OnboardingRegionPicker(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OnboardingLanguageSwitch(
+    languageTag: String,
+    onLanguageSelected: (AppLanguage) -> Unit,
+) {
+    val isCs = languageTag.lowercase().startsWith("cs")
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Row(
+            modifier = Modifier.padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LanguagePillOption(
+                label = "SK",
+                selected = !isCs,
+                onClick = { onLanguageSelected(AppLanguage.SK) },
+            )
+            LanguagePillOption(
+                label = "CZ",
+                selected = isCs,
+                onClick = { onLanguageSelected(AppLanguage.CS) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun LanguagePillOption(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(
+                if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.surfaceContainerHigh,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = if (selected) MaterialTheme.colorScheme.onPrimary
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
 @Composable
 private fun OnboardingRegionCard(
     card: RegionCardUiModel,
@@ -206,6 +318,7 @@ private fun OnboardingRegionCard(
     val isBusy = progress?.status == RegionDataStatus.DOWNLOADING ||
         progress?.status == RegionDataStatus.IMPORTING ||
         card.isBusy
+    val hasLiveGps = RegionCapability.LIVE_GPS in card.definition.capabilities
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -219,10 +332,10 @@ private fun OnboardingRegionCard(
             containerColor = if (isDetectedByGps) {
                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
             } else {
-                MaterialTheme.colorScheme.surface
+                MaterialTheme.colorScheme.surfaceContainerLow
             },
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (isDetectedByGps) 2.dp else 1.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (isDetectedByGps) 2.dp else 0.dp),
     ) {
         Column(
             modifier = Modifier
@@ -280,54 +393,44 @@ private fun OnboardingRegionCard(
 
             Text(
                 text = card.definition.description.forLocale(languageTag),
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
 
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (RegionCapability.OFFLINE_SCHEDULE in card.definition.capabilities) {
-                    OnboardingCapabilityChip(stringResource(CoreUiR.string.regions_cap_offline))
+            if (hasLiveGps || card.downloadSizeBytes > 0L) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (hasLiveGps) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary),
+                            )
+                            Text(
+                                text = stringResource(CoreUiR.string.regions_cap_live_gps),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                    if (card.downloadSizeBytes > 0L) {
+                        Text(
+                            text = RegionFormatters.formatBytes(card.downloadSizeBytes),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
-                if (RegionCapability.LIVE_GPS in card.definition.capabilities) {
-                    OnboardingCapabilityChip(stringResource(CoreUiR.string.regions_cap_live_gps))
-                }
-                if (RegionCapability.SCHEDULE_INTERPOLATION in card.definition.capabilities) {
-                    OnboardingCapabilityChip(stringResource(CoreUiR.string.regions_cap_estimated))
-                }
-            }
-
-            val validFrom = card.installedInfo?.validFrom ?: card.manifestEntry?.validFrom ?: 0
-            val validTo = card.installedInfo?.validTo ?: card.manifestEntry?.validTo ?: 0
-            if (validFrom > 0 && validTo > 0) {
-                Text(
-                    text = stringResource(
-                        CoreUiR.string.regions_validity,
-                        RegionFormatters.formatGtfsDate(validFrom),
-                        RegionFormatters.formatGtfsDate(validTo),
-                    ),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            if (card.downloadSizeBytes > 0L) {
-                val sizeLabel = if (card.diskSizeBytes > 0L) {
-                    stringResource(
-                        CoreUiR.string.regions_size_info,
-                        RegionFormatters.formatBytes(card.downloadSizeBytes),
-                        RegionFormatters.formatBytes(card.diskSizeBytes),
-                    )
-                } else {
-                    RegionFormatters.formatBytes(card.downloadSizeBytes)
-                }
-                Text(
-                    text = sizeLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
 
             if (isBusy) {
@@ -344,8 +447,6 @@ private fun OnboardingRegionCard(
                     )
                 }
             }
-
-            Spacer(Modifier.height(2.dp))
 
             if (card.isInstalled) {
                 Row(
@@ -369,6 +470,7 @@ private fun OnboardingRegionCard(
                 Button(
                     onClick = onDownload,
                     enabled = !isBusy,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Icon(
@@ -385,20 +487,5 @@ private fun OnboardingRegionCard(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun OnboardingCapabilityChip(label: String) {
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-    ) {
-        Text(
-            text = label,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }

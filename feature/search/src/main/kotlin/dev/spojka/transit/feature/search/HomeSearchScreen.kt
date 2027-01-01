@@ -226,6 +226,7 @@ fun HomeSearchScreen(
                 onRepeatHistory = homeViewModel::repeatHistoryEntry,
                 onDeleteHistoryEntry = homeViewModel::deleteHistoryEntry,
                 onClearHistory = homeViewModel::clearSearchHistory,
+                onSelectCrossRegionPlace = homeViewModel::selectCrossRegionPlace,
                 modifier = modifier,
             )
         }
@@ -268,6 +269,10 @@ fun HomeSearchScreen(
                 onRemoveShortcut = {
                     placeSearchViewModel.reset()
                     homeViewModel.clearPinnedShortcut(shortcutType)
+                },
+                onCrossRegionPlaceSelected = { selectedRegionId, place ->
+                    placeSearchViewModel.reset()
+                    homeViewModel.selectCrossRegionPlace(target, selectedRegionId, place)
                 },
             )
         }
@@ -332,6 +337,7 @@ private fun HomeQuickStartContent(
     onRepeatHistory: (dev.spojka.transit.core.model.SearchHistoryEntry) -> Unit,
     onDeleteHistoryEntry: (dev.spojka.transit.core.model.SearchHistoryEntry) -> Unit = {},
     onClearHistory: () -> Unit = {},
+    onSelectCrossRegionPlace: (PlacePickerTarget, String, RoutePlace) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val activeRegionId = state.activeRegion?.regionId
@@ -452,8 +458,23 @@ private fun HomeQuickStartContent(
             searchState.stopGroups.isNotEmpty() ||
             searchState.addresses.isNotEmpty() ||
             searchState.matchingRoutes.isNotEmpty() ||
+            searchState.crossRegionMatches.isNotEmpty() ||
             searchState.query.trim().length >= 2
         )
+
+    fun handleCrossRegionPlacePicked(selectedRegionId: String, place: RoutePlace) {
+        val target = activeInlineField ?: return
+        val label = place.displayLabel(myLocationLabel)
+        when (target) {
+            PlacePickerTarget.ORIGIN -> originText = label
+            PlacePickerTarget.DESTINATION -> destinationText = label
+            else -> Unit
+        }
+        onSelectCrossRegionPlace(target, selectedRegionId, place)
+        placeSearchViewModel.reset()
+        activeInlineField = null
+        focusManager.clearFocus()
+    }
 
     val useBottomDock = searchBarAtBottom && activeRegionId != null
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -571,6 +592,7 @@ private fun HomeQuickStartContent(
                             onToggleWheelchair = onToggleWheelchair,
                             onOpenParameters = onOpenParameters,
                             onSearchClick = onSearchClick,
+                            onCrossRegionPlacePicked = ::handleCrossRegionPlacePicked,
                         )
                     }
                 }
@@ -860,6 +882,7 @@ private fun HomeQuickStartContent(
                     onToggleWheelchair = onToggleWheelchair,
                     onOpenParameters = onOpenParameters,
                     onSearchClick = onSearchClick,
+                    onCrossRegionPlacePicked = ::handleCrossRegionPlacePicked,
                 )
             }
         }

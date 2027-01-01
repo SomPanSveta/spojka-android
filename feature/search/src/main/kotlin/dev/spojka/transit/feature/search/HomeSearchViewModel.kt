@@ -380,6 +380,78 @@ class HomeSearchViewModel(
         }
     }
 
+    fun selectCrossRegionPlace(target: PlacePickerTarget, targetRegionId: String, place: RoutePlace) {
+        viewModelScope.launch {
+            val targetDef = repository.getAllRegionDefinitions().firstOrNull { it.id == targetRegionId }
+            val targetBbox = targetDef?.bbox ?: repository.getRegionBoundingBox(targetRegionId)
+
+            if (target == PlacePickerTarget.SHORTCUT_HOME || target == PlacePickerTarget.SHORTCUT_WORK) {
+                if (_uiState.value.activeRegion?.regionId != targetRegionId) {
+                    repository.setActiveRegion(targetRegionId)
+                }
+                _uiState.update { it.copy(activePickerTarget = null) }
+                val type = if (target == PlacePickerTarget.SHORTCUT_WORK) ShortcutType.WORK else ShortcutType.HOME
+                val label = if (target == PlacePickerTarget.SHORTCUT_WORK) "Práca" else "Domov"
+                saveShortcut(type, label, targetRegionId, place)
+                return@launch
+            }
+
+            suspend fun adaptOtherEndpoint(other: RoutePlace?): RoutePlace? {
+                if (other == null) return null
+                val (lat, lon) = when (other) {
+                    is RoutePlace.StopPlace -> other.lat to other.lon
+                    is RoutePlace.StationGroupPlace -> other.lat to other.lon
+                    is RoutePlace.CoordinatePlace -> other.lat to other.lon
+                }
+                if (targetBbox != null && (!GeoCoordinates.isValid(lat, lon) || !targetBbox.contains(lat, lon))) {
+                    return null
+                }
+                val snapRadius = if (targetDef != null && GpsRegionMatcher.isNationalPack(targetDef)) {
+                    8_000.0
+                } else {
+                    1_500.0
+                }
+                val snapped = runCatching {
+                    repository.loadNearbyStops(targetRegionId, lat, lon, radiusMeters = snapRadius, limit = 1)
+                }.getOrDefault(emptyList()).firstOrNull()?.stop
+                return when {
+                    snapped != null -> RoutePlace.StopPlace(snapped.stopId, snapped.stopName, snapped.lat, snapped.lon)
+                    other is RoutePlace.CoordinatePlace -> other
+                    else -> RoutePlace.CoordinatePlace(lat, lon, label = other.displayLabel())
+                }
+            }
+
+            val current = _uiState.value
+            val existingOther = if (target == PlacePickerTarget.ORIGIN) {
+                current.destination
+            } else {
+                current.origin ?: current.currentLocation?.takeIf { current.useMyLocationAsOrigin }?.let {
+                    RoutePlace.CoordinatePlace(it.lat, it.lon, label = null)
+                }
+            }
+            val adaptedOther = adaptOtherEndpoint(existingOther)
+            val newOrigin = if (target == PlacePickerTarget.ORIGIN) place else adaptedOther
+            val newDestination = if (target == PlacePickerTarget.DESTINATION) place else adaptedOther
+
+            if (current.activeRegion?.regionId != targetRegionId) {
+                repository.setActiveRegion(targetRegionId)
+            }
+            userClearedOrigin = (newOrigin == null)
+            _uiState.update {
+                it.copy(
+                    origin = newOrigin,
+                    destination = newDestination,
+                    useMyLocationAsOrigin = newOrigin is RoutePlace.CoordinatePlace && newOrigin.label == null,
+                    activePickerTarget = null,
+                    activeRouteQuery = null,
+                )
+            }
+            if (newOrigin != null && newDestination != null) {
+                launchSearchForRegion(targetRegionId)
+            }
+        }
+    }
+
     fun onPlaceSelected(place: RoutePlace) {
         val target = _uiState.value.activePickerTarget ?: return
         val regionId = _uiState.value.activeRegion?.regionId
@@ -665,8 +737,12 @@ class HomeSearchViewModel(
     }
 
     fun launchSearch(): RouteQuery? {
+        val regionId = _uiState.value.activeRegion?.regionId ?: return null
+        return launchSearchForRegion(regionId)
+    }
+
+    private fun launchSearchForRegion(regionId: String): RouteQuery? {
         val state = _uiState.value
-        val regionId = state.activeRegion?.regionId ?: return null
         val origin = state.origin
             ?: state.currentLocation?.takeIf { state.useMyLocationAsOrigin }?.let {
                 RoutePlace.CoordinatePlace(it.lat, it.lon, label = null)

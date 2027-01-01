@@ -5,6 +5,14 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.31.0] - 2027-01-01
+
+### Added
+- **Cross-region stop search (`PlaceSearchViewModel` / `HomeSearchViewModel`):** when the active region has no clear stop match (zero matches or short prefix-only collisions), `PlaceSearchViewModel` searches other installed timetable packs (prioritizing packs overlapping the active region center, such as nationwide rail/bus) and surfaces results under *„Nájdené v iných poriadkoch“* in both `InlinePlaceSuggestionsPanel` and `PlaceSearchSheet`.
+- **Smart region switch & endpoint adaptation (`HomeSearchViewModel.selectCrossRegionPlace`):** tapping a cross-region stop switches the active region, snaps an in-bbox opposite endpoint to the nearest stop in the target pack (e.g., snapping a Brno MHD origin to `Brno hl.n.` when switching to *ČR – vlaky*), clears an out-of-bbox opposite endpoint, and immediately launches the search when both endpoints are ready. Also supports cross-region shortcut assignment (*Domov* / *Práca*).
+- **Repository helper:** added defaulted `SearchRepository.getInstalledRegionIds()` backed by `observeInstalledRegionIds()`.
+- **Unit tests:** added cross-region ranking/fallback test and smart region-switch endpoint-adaptation tests in `SearchViewModelsTest.kt`.
+
 ## [0.30.0] - 2027-01-01
 
 ### Added

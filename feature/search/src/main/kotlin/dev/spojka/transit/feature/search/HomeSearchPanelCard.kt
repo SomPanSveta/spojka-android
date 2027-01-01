@@ -117,6 +117,7 @@ internal fun HomeSearchPanelCard(
     onToggleWheelchair: () -> Unit,
     onOpenParameters: () -> Unit,
     onSearchClick: () -> Unit,
+    onCrossRegionPlacePicked: (regionId: String, place: RoutePlace) -> Unit = { _, _ -> },
 ) {
     val focusManager = LocalFocusManager.current
     val haptics = LocalHapticFeedback.current
@@ -154,6 +155,7 @@ internal fun HomeSearchPanelCard(
                     onResetPlaceSearch()
                     focusManager.clearFocus()
                 },
+                onCrossRegionPlacePicked = onCrossRegionPlacePicked,
             )
         }
 
@@ -516,6 +518,7 @@ internal fun HomeSearchPanelCard(
                     onResetPlaceSearch()
                     focusManager.clearFocus()
                 },
+                onCrossRegionPlacePicked = onCrossRegionPlacePicked,
             )
         }
 
@@ -707,6 +710,7 @@ private fun HomeInlineSuggestionsBlock(
     onToggleStopGroupExpanded: (String) -> Unit,
     onSelectRoute: (Route) -> Unit,
     onDismiss: () -> Unit,
+    onCrossRegionPlacePicked: (regionId: String, place: RoutePlace) -> Unit = { _, _ -> },
 ) {
     if (!showQuickIdleSuggestions && !hasInlineSuggestions) return
     val containerModifier = if (boundedScroll) {
@@ -785,6 +789,7 @@ private fun HomeInlineSuggestionsBlock(
                 onToggleStopGroup = onToggleStopGroupExpanded,
                 onSelectRoute = onSelectRoute,
                 onDismiss = onDismiss,
+                onSelectCrossRegionPlace = onCrossRegionPlacePicked,
             )
         }
     }

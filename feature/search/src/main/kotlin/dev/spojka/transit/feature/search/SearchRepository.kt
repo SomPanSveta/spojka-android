@@ -53,6 +53,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import java.time.LocalDate
 
@@ -94,6 +95,8 @@ class AndroidLastLocationProvider(
 interface SearchRepository {
     fun observeActiveRegion(): Flow<InstalledRegionInfo?>
     fun observeInstalledRegionIds(): Flow<Set<String>> = emptyFlow()
+    suspend fun getInstalledRegionIds(): Set<String> =
+        observeInstalledRegionIds().firstOrNull().orEmpty()
     fun observeSettings(): Flow<AppSettings>
     fun observeFavorites(regionId: String): Flow<List<FavoriteStop>>
     fun observePinnedShortcuts(): Flow<List<PinnedShortcut>>

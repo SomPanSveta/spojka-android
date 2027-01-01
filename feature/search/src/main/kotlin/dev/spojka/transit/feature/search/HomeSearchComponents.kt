@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsNone
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -198,6 +199,7 @@ internal fun InlinePlaceSuggestionsPanel(
     onToggleStopGroup: (String) -> Unit,
     onSelectRoute: (Route) -> Unit,
     onDismiss: () -> Unit,
+    onSelectCrossRegionPlace: (regionId: String, place: RoutePlace) -> Unit = { _, _ -> },
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -434,10 +436,92 @@ internal fun InlinePlaceSuggestionsPanel(
                 }
             }
 
+            if (searchState.crossRegionMatches.isNotEmpty()) {
+                if (searchState.stopGroups.isNotEmpty() ||
+                    searchState.addresses.isNotEmpty() ||
+                    searchState.matchingRoutes.isNotEmpty()
+                ) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                }
+                Text(
+                    text = stringResource(R.string.picker_section_other_regions),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+                searchState.crossRegionMatches.take(6).forEach { match ->
+                    val group = match.stopGroup
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 52.dp)
+                            .clickable(role = Role.Button) {
+                                val place = if (group.platforms.size > 1) {
+                                    RoutePlace.StationGroupPlace(
+                                        stationName = group.primaryStop.stopName,
+                                        stopIds = group.allStopIds,
+                                        parentStationId = group.primaryStop.stopId,
+                                        lat = group.primaryStop.lat,
+                                        lon = group.primaryStop.lon,
+                                    )
+                                } else {
+                                    RoutePlace.StopPlace(
+                                        stopId = group.primaryStop.stopId,
+                                        stopName = group.primaryStop.stopName,
+                                        lat = group.primaryStop.lat,
+                                        lon = group.primaryStop.lon,
+                                    )
+                                }
+                                onSelectCrossRegionPlace(match.regionId, place)
+                            }
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Public,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = group.primaryStop.stopName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.picker_switch_region_hint, match.regionName),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                if (group.routeTypes.isNotEmpty()) {
+                                    StopModeBadgesRow(routeTypes = group.routeTypes)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             if (!searchState.isSearching &&
                 searchState.stopGroups.isEmpty() &&
                 searchState.addresses.isEmpty() &&
                 searchState.matchingRoutes.isEmpty() &&
+                searchState.crossRegionMatches.isEmpty() &&
                 searchState.query.trim().length >= 2
             ) {
                 Row(

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -70,6 +71,7 @@ fun PlaceSearchSheet(
     onDismiss: () -> Unit,
     canRemoveShortcut: Boolean = false,
     onRemoveShortcut: (() -> Unit)? = null,
+    onCrossRegionPlaceSelected: ((regionId: String, place: RoutePlace) -> Unit)? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -394,6 +396,75 @@ fun PlaceSearchSheet(
                     }
                 }
 
+                if (state.crossRegionMatches.isNotEmpty() && onCrossRegionPlaceSelected != null) {
+                    item(key = "section_other_regions") {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = stringResource(R.string.picker_section_other_regions),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    itemsIndexed(
+                        state.crossRegionMatches,
+                        key = { idx, it -> "cr_${idx}_${it.regionId}_${it.stopGroup.primaryStop.stopId}" },
+                    ) { _, match ->
+                        val group = match.stopGroup
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    val place = if (group.platforms.size > 1) {
+                                        RoutePlace.StationGroupPlace(
+                                            stationName = group.primaryStop.stopName,
+                                            stopIds = group.allStopIds,
+                                            parentStationId = group.primaryStop.stopId,
+                                            lat = group.primaryStop.lat,
+                                            lon = group.primaryStop.lon,
+                                        )
+                                    } else {
+                                        RoutePlace.StopPlace(
+                                            stopId = group.primaryStop.stopId,
+                                            stopName = group.primaryStop.stopName,
+                                            lat = group.primaryStop.lat,
+                                            lon = group.primaryStop.lon,
+                                        )
+                                    }
+                                    onCrossRegionPlaceSelected(match.regionId, place)
+                                }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Public,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = group.primaryStop.stopName,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = stringResource(R.string.picker_switch_region_hint, match.regionName),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    }
+                }
+
                 if (state.query.trim().length < 2 && state.matchingRoutes.isEmpty()) {
                     item(key = "picker_hint") {
                         Text(
@@ -407,7 +478,8 @@ fun PlaceSearchSheet(
                     state.query.trim().length >= 2 &&
                     state.stopGroups.isEmpty() &&
                     state.addresses.isEmpty() &&
-                    state.matchingRoutes.isEmpty()
+                    state.matchingRoutes.isEmpty() &&
+                    state.crossRegionMatches.isEmpty()
                 ) {
                     item(key = "picker_no_results") {
                         Text(

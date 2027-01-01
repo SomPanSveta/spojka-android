@@ -249,4 +249,8 @@
     <string name="home_empty_region_title">Nemáte stiahnutý žiadny cestovný poriadok</string>
     <string name="home_empty_region_subtitle">Stiahnite si mesto, kraj alebo vlaky pre ČR a SR a vyhľadávajte spojenia aj úplne offline.</string>
     <string name="home_empty_region_cta">Vybrať cestovný poriadok</string>
+
+    <!-- Cross-region stop search -->
+    <string name="picker_section_other_regions">Nájdené v iných poriadkoch</string>
+    <string name="picker_switch_region_hint">%1$s · Prepnúť a použiť</string>
 </resources>

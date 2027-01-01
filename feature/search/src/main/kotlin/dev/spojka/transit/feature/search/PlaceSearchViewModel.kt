@@ -13,8 +13,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.Locale
+
+@Immutable
+data class CrossRegionStopMatch(
+    val regionId: String,
+    val regionName: String,
+    val stopGroup: StopGroup,
+)
 
 @Immutable
 data class PlaceSearchUiState(
@@ -25,6 +34,7 @@ data class PlaceSearchUiState(
     val addresses: List<GeocodedAddress> = emptyList(),
     val isAddressesOffline: Boolean = false,
     val matchingRoutes: List<Route> = emptyList(),
+    val crossRegionMatches: List<CrossRegionStopMatch> = emptyList(),
 )
 
 /**
@@ -55,6 +65,7 @@ class PlaceSearchViewModel(
                     stopGroups = emptyList(),
                     addresses = emptyList(),
                     matchingRoutes = emptyList(),
+                    crossRegionMatches = emptyList(),
                     isAddressesOffline = false,
                 )
             }
@@ -86,6 +97,59 @@ class PlaceSearchViewModel(
                     stopGroups = stops,
                     matchingRoutes = matchingRoutes,
                 )
+            }
+
+            // 2b. Cross-region fallback across other installed regions when active region has no clear match
+            val shouldSearchOtherRegions = trimmed.length >= 2 && (
+                stops.isEmpty() ||
+                    (trimmed.length >= 3 && stops.size <= 3 &&
+                        stops.none { TextNormalizer.toAsciiLowercase(it.primaryStop.stopName) == normQuery })
+                )
+            if (!shouldSearchOtherRegions) {
+                _uiState.update { it.copy(crossRegionMatches = emptyList()) }
+            } else {
+                val otherIds = repository.getInstalledRegionIds().filter { it != regionId }
+                if (otherIds.isEmpty()) {
+                    _uiState.update { it.copy(crossRegionMatches = emptyList()) }
+                } else {
+                    val defsById = repository.getAllRegionDefinitions().associateBy { it.id }
+                    val storedLang = repository.observeSettings().firstOrNull()?.appLanguage
+                    val lang = when (storedLang) {
+                        "CS" -> "cs"
+                        "SK" -> "sk"
+                        else -> if (Locale.getDefault().language.equals("cs", ignoreCase = true)) "cs" else "sk"
+                    }
+                    val activeDef = defsById[regionId]
+                    val rankedOtherIds = otherIds.sortedWith(
+                        compareByDescending<String> { id ->
+                            val def = defsById[id]
+                            activeDef != null && def != null &&
+                                def.bbox.contains(activeDef.defaultCenterLat, activeDef.defaultCenterLon)
+                        }.thenBy { id ->
+                            defsById[id]?.name?.forLocale(lang) ?: id
+                        }
+                    )
+                    val collected = ArrayList<CrossRegionStopMatch>(8)
+                    for (otherId in rankedOtherIds) {
+                        if (collected.size >= 8) break
+                        val matches = runCatching {
+                            repository.searchStopsGrouped(otherId, trimmed, limit = 3)
+                        }.getOrDefault(emptyList())
+                        if (matches.isEmpty()) continue
+                        val regionLabel = defsById[otherId]?.name?.forLocale(lang) ?: otherId
+                        for (group in matches.take(3)) {
+                            if (collected.size >= 8) break
+                            collected.add(
+                                CrossRegionStopMatch(
+                                    regionId = otherId,
+                                    regionName = regionLabel,
+                                    stopGroup = group,
+                                )
+                            )
+                        }
+                    }
+                    _uiState.update { it.copy(crossRegionMatches = collected) }
+                }
             }
 
             // 3. Online OSM address geocoder (offline-safe & bbox-scoped)

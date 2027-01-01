@@ -4,14 +4,19 @@ import dev.spojka.transit.core.database.meta.AppSettings
 import dev.spojka.transit.core.database.meta.CommuteWatchEntity
 import dev.spojka.transit.core.database.region.StopGroup
 import dev.spojka.transit.core.model.BoundingBox
+import dev.spojka.transit.core.model.CountryCode
 import dev.spojka.transit.core.model.Departure
 import dev.spojka.transit.core.model.ElevatorOutage
 import dev.spojka.transit.core.model.FavoriteStop
+import dev.spojka.transit.core.model.GtfsSourceConfig
 import dev.spojka.transit.core.model.InstalledRegionInfo
+import dev.spojka.transit.core.model.LocalizedName
 import dev.spojka.transit.core.model.NearbyStop
 import dev.spojka.transit.core.model.PinnedRoute
 import dev.spojka.transit.core.model.PinnedShortcut
+import dev.spojka.transit.core.model.RegionCapability
 import dev.spojka.transit.core.model.RegionDataStatus
+import dev.spojka.transit.core.model.RegionDefinition
 import dev.spojka.transit.core.model.Route
 import dev.spojka.transit.core.model.RouteType
 import dev.spojka.transit.core.model.SearchHistoryEntry
@@ -108,7 +113,34 @@ class SearchViewModelsTest {
             listOf(GeocodedAddress("Náměstí Svobody 1, Brno", lat = 49.1951, lon = 16.6068, source = GeocoderSource.PHOTON))
         )
 
+        val installedRegionIdsFlow = MutableStateFlow(setOf("cz_brno_jmk"))
+        var regionDefinitionsOverride: List<RegionDefinition> = emptyList()
+        var stopsByRegionHandler: ((regionId: String, query: String) -> List<StopGroup>)? = null
+        var nearbyStopsByRegionHandler: ((regionId: String, lat: Double, lon: Double, radiusMeters: Double) -> List<NearbyStop>)? = null
+        val switchedRegions = mutableListOf<String>()
+
         override fun observeActiveRegion(): Flow<InstalledRegionInfo?> = activeRegionFlow
+        override fun observeInstalledRegionIds(): Flow<Set<String>> = installedRegionIdsFlow
+        override fun getAllRegionDefinitions(): List<RegionDefinition> = regionDefinitionsOverride
+        override suspend fun setActiveRegion(regionId: String) {
+            switchedRegions.add(regionId)
+            val prev = activeRegionFlow.value
+            activeRegionFlow.value = (prev ?: InstalledRegionInfo(
+                regionId = regionId,
+                version = "v1",
+                dbPath = "/tmp/region_$regionId.db",
+                schemaVersion = 1,
+                validFrom = 20261201,
+                validTo = 20270501,
+                installedAtEpochMs = 1_000L,
+                sourceEtag = null,
+                sourceLastModified = null,
+                sourceContentLength = null,
+                dbSha256 = null,
+                sizeBytes = 10_000L,
+                isActive = true,
+            )).copy(regionId = regionId, dbPath = "/tmp/region_$regionId.db", isActive = true)
+        }
         override fun observeSettings(): Flow<AppSettings> = settingsFlow
         override fun observeFavorites(regionId: String): Flow<List<FavoriteStop>> = favoritesFlow
         override fun observePinnedShortcuts(): Flow<List<PinnedShortcut>> = shortcutsFlow
@@ -180,6 +212,7 @@ class SearchViewModelsTest {
         }
 
         override suspend fun searchStopsGrouped(regionId: String, query: String, limit: Int): List<StopGroup> {
+            stopsByRegionHandler?.let { return it(regionId, query) }
             val p = Stop("HL", "Hlavní nádraží", "hlavni nadrazi", 49.190, 16.612, locationType = 1)
             val p1 = Stop("HL_1", "Hlavní nádraží", "hlavni nadrazi", 49.190, 16.612, parentStation = "HL", platformCode = "1")
             val p2 = Stop("HL_2", "Hlavní nádraží", "hlavni nadrazi", 49.190, 16.613, parentStation = "HL", platformCode = "2")
@@ -203,7 +236,7 @@ class SearchViewModelsTest {
             lon: Double,
             radiusMeters: Double,
             limit: Int,
-        ): List<NearbyStop> = nearbyStopsResult
+        ): List<NearbyStop> = nearbyStopsByRegionHandler?.invoke(regionId, lat, lon, radiusMeters) ?: nearbyStopsResult
 
         override suspend fun loadDeparturesForStop(
             regionId: String,
@@ -1405,5 +1438,165 @@ class SearchViewModelsTest {
         advanceUntilIdle()
         assertEquals(2, vm.uiState.value.query?.preferences?.maxTransfers)
         assertEquals(6, seenQueries.size)
+    }
+
+    @Test
+    fun `PlaceSearchViewModel searches other installed regions when active region has no exact stop match`() = runTest {
+        val repo = FakeSearchRepository()
+        val brnoDef = RegionDefinition(
+            id = "cz_brno_jmk",
+            country = CountryCode.CZ,
+            name = LocalizedName("Brno (IDS JMK)", "Brno (IDS JMK)"),
+            description = LocalizedName("Brno", "Brno"),
+            timezone = "Europe/Prague",
+            bbox = BoundingBox(48.61, 15.54, 49.65, 17.65),
+            enabled = true,
+            capabilities = setOf(RegionCapability.OFFLINE_SCHEDULE),
+            gtfsSource = GtfsSourceConfig("https://example.com/brno.zip", "cz_brno_jmk"),
+            realtimeSource = null,
+            smokeTestStop = "Česká",
+        )
+        val railDef = RegionDefinition(
+            id = "cz_national_rail",
+            country = CountryCode.CZ,
+            name = LocalizedName("ČR – vlaky", "ČR – vlaky"),
+            description = LocalizedName("Vlaky ČR", "Vlaky ČR"),
+            timezone = "Europe/Prague",
+            bbox = BoundingBox(48.55, 12.09, 51.06, 18.87),
+            enabled = true,
+            capabilities = setOf(RegionCapability.OFFLINE_SCHEDULE),
+            gtfsSource = GtfsSourceConfig("https://example.com/rail.zip", "cz_national_rail"),
+            realtimeSource = null,
+            smokeTestStop = "Praha hl.n.",
+        )
+        val prahaDef = RegionDefinition(
+            id = "cz_praha_pid",
+            country = CountryCode.CZ,
+            name = LocalizedName("Praha (PID)", "Praha (PID)"),
+            description = LocalizedName("Praha", "Praha"),
+            timezone = "Europe/Prague",
+            bbox = BoundingBox(49.60, 13.70, 50.50, 15.30),
+            enabled = true,
+            capabilities = setOf(RegionCapability.OFFLINE_SCHEDULE),
+            gtfsSource = GtfsSourceConfig("https://example.com/pid.zip", "cz_praha_pid"),
+            realtimeSource = null,
+            smokeTestStop = "Florenc",
+        )
+        repo.installedRegionIdsFlow.value = setOf("cz_brno_jmk", "cz_praha_pid", "cz_national_rail")
+        repo.regionDefinitionsOverride = listOf(brnoDef, prahaDef, railDef)
+        repo.stopsByRegionHandler = { regionId, q ->
+            when {
+                regionId == "cz_brno_jmk" && q.contains("Česká", ignoreCase = true) -> {
+                    val s = Stop("BR_C", "Česká", "ceska", 49.197, 16.605)
+                    listOf(StopGroup(s, listOf(s)))
+                }
+                regionId == "cz_national_rail" && q.contains("Praha", ignoreCase = true) -> {
+                    val s = Stop("SR_PH", "Praha hl.n.", "praha hl n", 50.083, 14.435)
+                    listOf(StopGroup(s, listOf(s)))
+                }
+                regionId == "cz_praha_pid" && q.contains("Praha", ignoreCase = true) -> {
+                    val s = Stop("PID_PH", "Praha, Florenc", "praha florenc", 50.089, 14.439)
+                    listOf(StopGroup(s, listOf(s)))
+                }
+                else -> emptyList()
+            }
+        }
+
+        val vm = PlaceSearchViewModel(repo, debounceMs = 0L)
+        vm.onQueryChanged("cz_brno_jmk", "Praha")
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.stopGroups.isEmpty())
+        assertEquals(
+            listOf("cz_national_rail", "cz_praha_pid"),
+            vm.uiState.value.crossRegionMatches.map { it.regionId },
+        )
+
+        // Exact local match skips cross-region fallback
+        vm.onQueryChanged("cz_brno_jmk", "Česká")
+        advanceUntilIdle()
+        assertEquals(1, vm.uiState.value.stopGroups.size)
+        assertTrue(vm.uiState.value.crossRegionMatches.isEmpty())
+    }
+
+    @Test
+    fun `HomeSearchViewModel selectCrossRegionPlace switches region, adapts in-bbox origin, clears out-of-bbox origin, and searches immediately`() = runTest {
+        val repo = FakeSearchRepository()
+        val brnoDef = RegionDefinition(
+            id = "cz_brno_jmk",
+            country = CountryCode.CZ,
+            name = LocalizedName("Brno (IDS JMK)", "Brno (IDS JMK)"),
+            description = LocalizedName("Brno", "Brno"),
+            timezone = "Europe/Prague",
+            bbox = BoundingBox(48.61, 15.54, 49.65, 17.65),
+            enabled = true,
+            capabilities = setOf(RegionCapability.OFFLINE_SCHEDULE),
+            gtfsSource = GtfsSourceConfig("https://example.com/brno.zip", "cz_brno_jmk"),
+            realtimeSource = null,
+            smokeTestStop = "Česká",
+        )
+        val railDef = RegionDefinition(
+            id = "cz_national_rail",
+            country = CountryCode.CZ,
+            name = LocalizedName("ČR – vlaky", "ČR – vlaky"),
+            description = LocalizedName("Vlaky ČR", "Vlaky ČR"),
+            timezone = "Europe/Prague",
+            bbox = BoundingBox(48.55, 12.09, 51.06, 18.87),
+            enabled = true,
+            capabilities = setOf(RegionCapability.OFFLINE_SCHEDULE),
+            gtfsSource = GtfsSourceConfig("https://example.com/rail.zip", "cz_national_rail"),
+            realtimeSource = null,
+            smokeTestStop = "Praha hl.n.",
+        )
+        val prahaDef = RegionDefinition(
+            id = "cz_praha_pid",
+            country = CountryCode.CZ,
+            name = LocalizedName("Praha (PID)", "Praha (PID)"),
+            description = LocalizedName("Praha", "Praha"),
+            timezone = "Europe/Prague",
+            bbox = BoundingBox(49.60, 13.70, 50.50, 15.30),
+            enabled = true,
+            capabilities = setOf(RegionCapability.OFFLINE_SCHEDULE),
+            gtfsSource = GtfsSourceConfig("https://example.com/pid.zip", "cz_praha_pid"),
+            realtimeSource = null,
+            smokeTestStop = "Florenc",
+        )
+        repo.installedRegionIdsFlow.value = setOf("cz_brno_jmk", "cz_national_rail", "cz_praha_pid")
+        repo.regionDefinitionsOverride = listOf(brnoDef, railDef, prahaDef)
+        repo.nearbyStopsByRegionHandler = { regionId, _, _, _ ->
+            if (regionId == "cz_national_rail") {
+                listOf(NearbyStop(Stop("SR_BRNO", "Brno hl.n.", "brno hl n", 49.1905, 16.6125), 50.0))
+            } else {
+                emptyList()
+            }
+        }
+        val locProvider = object : UserLocationProvider {
+            override suspend fun getLastKnownLocation(): LocationSnapshot? = null
+        }
+
+        // Case 1: In-bbox origin snaps to nearest stop in cz_national_rail and searches immediately
+        val vm1 = HomeSearchViewModel(repo, locProvider, fixedClock, pragueZone)
+        advanceUntilIdle()
+        vm1.prefillOrigin(RoutePlace.StopPlace("BR_HL", "Hlavní nádraží", 49.190, 16.612))
+        val railDest = RoutePlace.StopPlace("SR_PH", "Praha hl.n.", 50.083, 14.435)
+        vm1.selectCrossRegionPlace(PlacePickerTarget.DESTINATION, "cz_national_rail", railDest)
+        advanceUntilIdle()
+
+        assertEquals("cz_national_rail", vm1.uiState.value.activeRegion?.regionId)
+        assertEquals("SR_BRNO", (vm1.uiState.value.origin as? RoutePlace.StopPlace)?.stopId)
+        assertEquals("SR_PH", (vm1.uiState.value.destination as? RoutePlace.StopPlace)?.stopId)
+        assertEquals("cz_national_rail", vm1.uiState.value.activeRouteQuery?.regionId)
+
+        // Case 2: Out-of-bbox origin is cleared when switching to cz_praha_pid
+        repo.setActiveRegion("cz_brno_jmk")
+        advanceUntilIdle()
+        vm1.prefillOrigin(RoutePlace.StopPlace("BR_HL", "Hlavní nádraží", 49.190, 16.612))
+        val pidDest = RoutePlace.StopPlace("PID_FL", "Florenc", 50.089, 14.439)
+        vm1.selectCrossRegionPlace(PlacePickerTarget.DESTINATION, "cz_praha_pid", pidDest)
+        advanceUntilIdle()
+
+        assertEquals("cz_praha_pid", vm1.uiState.value.activeRegion?.regionId)
+        assertNull(vm1.uiState.value.origin)
+        assertEquals("PID_FL", (vm1.uiState.value.destination as? RoutePlace.StopPlace)?.stopId)
+        assertNull(vm1.uiState.value.activeRouteQuery)
     }
 }

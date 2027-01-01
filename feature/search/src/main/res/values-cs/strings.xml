@@ -249,4 +249,8 @@
     <string name="home_empty_region_title">Nemáte stažený žádný jízdní řád</string>
     <string name="home_empty_region_subtitle">Stáhněte si město, kraj nebo vlaky pro ČR a SR a vyhledávejte spojení i zcela offline.</string>
     <string name="home_empty_region_cta">Vybrat jízdní řád</string>
+
+    <!-- Cross-region stop search -->
+    <string name="picker_section_other_regions">Nalezeno v jiných jízdních řádech</string>
+    <string name="picker_switch_region_hint">%1$s · Přepnout a použít</string>
 </resources>

@@ -5,6 +5,12 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.1] - 2027-01-01
+
+### Changed
+- **Update Prepared Freemium Pricing Catalog (`SpojkaPlusModels`, `BillingGateway`, `SpojkaPlusController`):**
+  - Updated hidden pre-launch Spojka+ catalog to localized EUR/CZK tiers: Annual `1,99 € / 49 Kč`, Lifetime `6,99 € / 169 Kč`, and Supporter Coffee `2,99 € / 69 Kč` (UI remains hidden behind `uiEnabled = false`).
+
 ## [0.23.0] - 2027-01-01
 
 ### Added

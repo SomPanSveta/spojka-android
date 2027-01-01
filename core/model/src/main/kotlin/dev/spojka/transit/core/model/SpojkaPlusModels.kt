@@ -23,22 +23,29 @@ enum class SpojkaPlusProduct(
     val playProductId: String,
     val isSubscription: Boolean,
     val fallbackDisplayPriceEur: String,
+    val fallbackDisplayPriceCzk: String,
 ) {
     ANNUAL_SUBSCRIPTION(
         playProductId = "spojka_plus_yearly",
         isSubscription = true,
-        fallbackDisplayPriceEur = "2,49 €",
+        fallbackDisplayPriceEur = "1,99 €",
+        fallbackDisplayPriceCzk = "49 Kč",
     ),
     LIFETIME_UNLOCK(
         playProductId = "spojka_plus_lifetime",
         isSubscription = false,
-        fallbackDisplayPriceEur = "7,99 €",
+        fallbackDisplayPriceEur = "6,99 €",
+        fallbackDisplayPriceCzk = "169 Kč",
     ),
     SUPPORTER_COFFEE(
         playProductId = "spojka_supporter_coffee",
         isSubscription = false,
         fallbackDisplayPriceEur = "2,99 €",
-    ),
+        fallbackDisplayPriceCzk = "69 Kč",
+    );
+
+    fun fallbackDisplayPrice(languageTag: String): String =
+        if (languageTag.lowercase().startsWith("cs")) fallbackDisplayPriceCzk else fallbackDisplayPriceEur
 }
 
 /**

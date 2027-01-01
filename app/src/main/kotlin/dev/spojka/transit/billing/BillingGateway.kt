@@ -46,14 +46,16 @@ interface BillingGateway {
 class PreLaunchBillingGateway : BillingGateway {
     override val isStoreAvailable: Boolean = false
 
-    override suspend fun queryOffers(): List<StoreProductOffer> =
-        SpojkaPlusProduct.entries.map { product ->
+    override suspend fun queryOffers(): List<StoreProductOffer> {
+        val lang = java.util.Locale.getDefault().language
+        return SpojkaPlusProduct.entries.map { product ->
             StoreProductOffer(
                 product = product,
-                formattedPrice = product.fallbackDisplayPriceEur,
+                formattedPrice = product.fallbackDisplayPrice(lang),
                 isAvailable = false,
             )
         }
+    }
 
     override suspend fun restorePurchases(): EntitlementTier? = null
 

@@ -54,7 +54,7 @@ class SpojkaPlusController(
             offers = SpojkaPlusProduct.entries.map {
                 StoreProductOffer(
                     product = it,
-                    formattedPrice = it.fallbackDisplayPriceEur,
+                    formattedPrice = it.fallbackDisplayPrice(java.util.Locale.getDefault().language),
                     isAvailable = billingGateway.isStoreAvailable,
                 )
             },

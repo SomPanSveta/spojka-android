@@ -94,4 +94,14 @@ class EntitlementPolicyTest {
         val alreadySupporter = ready.copy(storedTier = EntitlementTier.EARLY_SUPPORTER)
         assertFalse(EntitlementPolicy.shouldShowGentleSupportPrompt(alreadySupporter, now))
     }
+
+    @Test
+    fun `freemium product catalog returns localized EUR and CZK prices`() {
+        assertEquals("1,99 €", SpojkaPlusProduct.ANNUAL_SUBSCRIPTION.fallbackDisplayPrice("sk"))
+        assertEquals("49 Kč", SpojkaPlusProduct.ANNUAL_SUBSCRIPTION.fallbackDisplayPrice("cs"))
+        assertEquals("6,99 €", SpojkaPlusProduct.LIFETIME_UNLOCK.fallbackDisplayPrice("sk"))
+        assertEquals("169 Kč", SpojkaPlusProduct.LIFETIME_UNLOCK.fallbackDisplayPrice("cs"))
+        assertEquals("2,99 €", SpojkaPlusProduct.SUPPORTER_COFFEE.fallbackDisplayPrice("sk"))
+        assertEquals("69 Kč", SpojkaPlusProduct.SUPPORTER_COFFEE.fallbackDisplayPrice("cs"))
+    }
 }

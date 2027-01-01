@@ -176,12 +176,13 @@ fun HomeSearchScreen(
         }
     }
 
+    val selectedItinerary = resultsState.selectedItinerary
     when {
-        activeQuery != null && resultsState.selectedItinerary != null -> {
+        activeQuery != null && selectedItinerary != null -> {
             ConnectionDetailScreen(
                 regionId = activeQuery.regionId,
                 serviceDate = activeQuery.serviceDate,
-                itinerary = resultsState.selectedItinerary!!,
+                itinerary = selectedItinerary,
                 onBack = resultsViewModel::clearSelectedItinerary,
                 onShowOnFullMap = { onShowItineraryOnMap(activeQuery.regionId, it) },
                 onTrackVehicleOnMap = { tripId ->

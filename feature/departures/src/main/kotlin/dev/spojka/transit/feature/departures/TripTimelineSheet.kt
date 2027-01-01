@@ -235,7 +235,7 @@ fun TripTimelineBottomSheet(
                                         )
                                     } else if (!row.stop.platformCode.isNullOrBlank()) {
                                         Text(
-                                            text = stringResource(R.string.dep_platform_label, row.stop.platformCode!!),
+                                            text = stringResource(R.string.dep_platform_label, row.stop.platformCode.orEmpty()),
                                             style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )

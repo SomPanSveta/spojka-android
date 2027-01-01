@@ -189,11 +189,9 @@ class LocalRaptorRoutingEngine(
             }
         }
 
-        if (existingDeferred != null) {
-            return existingDeferred!!.await()
-        }
+        existingDeferred?.let { return it.await() }
 
-        val deferred = ownedDeferred!!
+        val deferred = checkNotNull(ownedDeferred) { "RAPTOR graph load: neither an in-flight nor an owned deferred was set" }
         return try {
             val built = dataProvider.loadRaptorGraph(regionId, serviceDate, minWalkMeters)
                 ?: dataProvider.loadTimetableData(regionId, serviceDate)?.let { data ->
@@ -1014,7 +1012,7 @@ class LocalRaptorRoutingEngine(
                     query = query,
                     round = k,
                     destStopIdx = bestDestStopIdx,
-                    destAccess = destAccessAtStop[bestDestStopIdx]!!,
+                    destAccess = checkNotNull(destAccessAtStop[bestDestStopIdx]) { "best destination stop $bestDestStopIdx has no access leg" },
                     destViaTransfer = bestRoundViaTransfer,
                     originAccessAtStop = originAccessAtStop,
                     transitParent = transitParent,
@@ -1655,7 +1653,7 @@ class LocalRaptorRoutingEngine(
                     query = query,
                     round = k,
                     originStopIdx = bestOrigStopIdx,
-                    originAccess = originAccessAtStop[bestOrigStopIdx]!!,
+                    originAccess = checkNotNull(originAccessAtStop[bestOrigStopIdx]) { "best origin stop $bestOrigStopIdx has no access leg" },
                     originViaTransfer = bestRoundViaTransfer,
                     destAccessAtStop = destAccessAtStop,
                     transitParent = transitParent,

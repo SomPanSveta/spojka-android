@@ -1,6 +1,8 @@
 package dev.spojka.transit.feature.search
 
 import androidx.compose.runtime.Immutable
+import dev.spojka.transit.core.model.associateByTripId
+import dev.spojka.transit.core.model.liveGpsDelaysByTripId
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.spojka.transit.core.model.ElevatorOutage
@@ -745,12 +747,7 @@ class ConnectionResultsViewModel(
 
             val vehicles = vehiclesResult.getOrNull()
             val delaysByTripId = vehicles
-                ?.filter {
-                    it.source == VehiclePositionSource.LIVE_GPS &&
-                        !it.tripId.isNullOrBlank() &&
-                        it.delaySeconds != null
-                }
-                ?.associate { it.tripId!! to it.delaySeconds!! }
+                ?.liveGpsDelaysByTripId()
 
             val preUpdateState = _uiState.value
             if (preUpdateState.query != query || preUpdateState.isLoading) return@launch
@@ -827,7 +824,7 @@ class ConnectionResultsViewModel(
                     legCarouselOptions = updatedCarousels,
                     relevantAlerts = updatedAlerts,
                     liveVehicleStopsByTripId = if (canUpdateLiveStops) {
-                        resolvedLiveStops!!
+                        resolvedLiveStops ?: current.liveVehicleStopsByTripId
                     } else {
                         current.liveVehicleStopsByTripId
                     },
@@ -869,8 +866,8 @@ class ConnectionResultsViewModel(
         val activeLegs = itinerary.transitLegs.filter { it.tripId.isNotBlank() }
         if (activeLegs.isEmpty()) return emptyMap()
         val liveByTrip = vehicles
-            .filter { it.source == VehiclePositionSource.LIVE_GPS && !it.tripId.isNullOrBlank() }
-            .associateBy { it.tripId!! }
+            .filter { it.source == VehiclePositionSource.LIVE_GPS }
+            .associateByTripId()
 
         val resolved = linkedMapOf<String, LiveVehicleStopInfo>()
         for (leg in activeLegs) {
@@ -928,9 +925,7 @@ class ConnectionResultsViewModel(
         val vehicles = repository
             .loadRealtimeVehicles(query.regionId, affectedLines.ifEmpty { null })
             .getOrDefault(emptyList())
-        val delaysByTripId = vehicles
-            .filter { it.source == VehiclePositionSource.LIVE_GPS && !it.tripId.isNullOrBlank() && it.delaySeconds != null }
-            .associate { it.tripId!! to it.delaySeconds!! }
+        val delaysByTripId = vehicles.liveGpsDelaysByTripId()
         return if (delaysByTripId.isNotEmpty()) {
             RealtimeItineraryOverlay.applyDelays(
                 itineraries = batch,

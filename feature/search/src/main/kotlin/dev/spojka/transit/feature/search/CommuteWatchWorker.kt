@@ -1,6 +1,7 @@
 package dev.spojka.transit.feature.search
 
 import android.Manifest
+import dev.spojka.transit.core.model.liveGpsDelaysByTripId
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -84,9 +85,7 @@ class CommuteWatchWorker(
         val vehicles = repository
             .loadRealtimeVehicles(watch.regionId, affectedLines.ifEmpty { null })
             .getOrDefault(emptyList())
-        val delaysByTripId = vehicles
-            .filter { it.source == VehiclePositionSource.LIVE_GPS && !it.tripId.isNullOrBlank() && it.delaySeconds != null }
-            .associate { it.tripId!! to it.delaySeconds!! }
+        val delaysByTripId = vehicles.liveGpsDelaysByTripId()
 
         val overlaidItinerary = if (delaysByTripId.isNotEmpty()) {
             RealtimeItineraryOverlay.applyDelays(

@@ -204,7 +204,7 @@ fun DelayBadge(
             stringResource(R.string.delay_scheduled),
         )
     } else {
-        val delayMin = (delaySeconds!! / 60.0).roundToInt()
+        val delayMin = ((delaySeconds ?: 0) / 60.0).roundToInt()
         when {
             delayMin > 0 -> Triple(
                 Color(0xFFC62828),

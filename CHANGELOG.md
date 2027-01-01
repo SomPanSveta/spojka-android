@@ -5,6 +5,13 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.27.6] - 2027-01-01
+
+### Changed
+- **Removed all 35 non-null assertions (`!!`) from production sources (pure hardening, no behavior change):**
+  - Added `associateByTripId()` and `liveGpsDelaysByTripId()` null-safe helpers in `core:model` (`VehiclePositionExt.kt`, covered by `VehiclePositionExtTest`) replacing 11 repeated `filter { … }.associate { it.tripId!! … }` patterns in `DeparturesLogic`, `ConnectionResultsViewModel`, `HomeSearchViewModel`, `CommuteWatchWorker`, and `WidgetDataLoader`.
+  - Replaced UI/tile/widget assertions with local `val` smart-casts or `orEmpty()` (`DelayBadge`, `DeparturesScreen`, `LineTimetableScreens`, `TripTimelineSheet`, `HomeSearchScreen`, `QuickCommuteTileService`, `WidgetDataLoader`) and turned the RAPTOR invariants in `LocalRaptorRoutingEngine` into `checkNotNull(...) { message }` with descriptive errors.
+
 ## [0.27.5] - 2027-01-01
 
 ### Fixed

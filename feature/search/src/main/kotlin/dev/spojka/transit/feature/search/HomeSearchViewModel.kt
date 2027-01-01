@@ -1,6 +1,8 @@
 package dev.spojka.transit.feature.search
 
 import androidx.compose.runtime.Immutable
+import dev.spojka.transit.core.model.associateByTripId
+import dev.spojka.transit.core.model.liveGpsDelaysByTripId
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.spojka.transit.core.database.meta.CommuteWatchEntity
@@ -1041,7 +1043,7 @@ class HomeSearchViewModel(
         vehicles: List<dev.spojka.transit.core.model.VehiclePosition>,
         nowSec: Int,
     ): List<HomeDepartureSnippet> {
-        val byTrip = vehicles.filter { !it.tripId.isNullOrBlank() }.associateBy { it.tripId!! }
+        val byTrip = vehicles.associateByTripId()
         return departures.map { dep ->
             val v = byTrip[dep.tripId]
             val liveGps = v?.source == VehiclePositionSource.LIVE_GPS
@@ -1098,9 +1100,7 @@ class HomeSearchViewModel(
             val today = zonedNow.toLocalDate()
             val nowSec = zonedNow.toLocalTime().toSecondOfDay()
             val vehicles = repository.loadRealtimeVehicles(region.regionId).getOrDefault(emptyList())
-            val delaysByTripId = vehicles
-                .filter { it.source == VehiclePositionSource.LIVE_GPS && !it.tripId.isNullOrBlank() && it.delaySeconds != null }
-                .associate { it.tripId!! to it.delaySeconds!! }
+            val delaysByTripId = vehicles.liveGpsDelaysByTripId()
 
             suspend fun computePreview(shortcut: PinnedShortcut?): ShortcutLivePreviewUiModel? {
                 if (shortcut == null) return null

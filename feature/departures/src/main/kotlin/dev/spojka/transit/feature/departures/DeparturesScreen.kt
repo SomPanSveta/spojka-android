@@ -564,7 +564,7 @@ private fun DepartureRowCard(
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         ) {
                             Text(
-                                text = stringResource(R.string.dep_platform_label, dep.platformCode!!),
+                                text = stringResource(R.string.dep_platform_label, dep.platformCode.orEmpty()),
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,

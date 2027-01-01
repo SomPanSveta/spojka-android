@@ -60,10 +60,13 @@ fun LineBrowserAndTimetableHost(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
+    val selectedRoute = state.selectedRoute
+    val selectedStop = state.selectedStop
+
     when {
-        state.selectedRoute != null && state.selectedStop != null -> StopPoleTimetableScreen(
-            route = state.selectedRoute!!,
-            stop = state.selectedStop!!,
+        selectedRoute != null && selectedStop != null -> StopPoleTimetableScreen(
+            route = selectedRoute,
+            stop = selectedStop,
             headsign = state.timetableHeadsign,
             selectedDayKind = state.selectedDayKind,
             rows = state.timetableRows,
@@ -292,7 +295,7 @@ private fun RouteStopsScreen(
                         )
                         if (!stop.platformCode.isNullOrBlank()) {
                             Text(
-                                text = stringResource(R.string.dep_platform_label, stop.platformCode!!),
+                                text = stringResource(R.string.dep_platform_label, stop.platformCode.orEmpty()),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

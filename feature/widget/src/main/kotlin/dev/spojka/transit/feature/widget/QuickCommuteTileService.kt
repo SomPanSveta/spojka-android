@@ -79,26 +79,34 @@ object QuickCommuteTileResolver {
             )
         }
 
-        val hasValidUserGps = userLat != null && userLon != null &&
-            GeoCoordinates.isValid(userLat, userLon)
+        val gpsLat = userLat
+        val gpsLon = userLon
+        val hasValidUserGps = gpsLat != null && gpsLon != null &&
+            GeoCoordinates.isValid(gpsLat, gpsLon)
 
-        val distToHome = if (hasValidUserGps && GeoCoordinates.isValid(homeShortcut.lat, homeShortcut.lon)) {
-            GeoCoordinates.haversineMeters(userLat!!, userLon!!, homeShortcut.lat, homeShortcut.lon)
+        val distToHome = if (gpsLat != null && gpsLon != null && hasValidUserGps &&
+            GeoCoordinates.isValid(homeShortcut.lat, homeShortcut.lon)
+        ) {
+            GeoCoordinates.haversineMeters(gpsLat, gpsLon, homeShortcut.lat, homeShortcut.lon)
         } else {
             null
         }
 
-        val distToWork = if (hasValidUserGps && GeoCoordinates.isValid(workShortcut.lat, workShortcut.lon)) {
-            GeoCoordinates.haversineMeters(userLat!!, userLon!!, workShortcut.lat, workShortcut.lon)
+        val distToWork = if (gpsLat != null && gpsLon != null && hasValidUserGps &&
+            GeoCoordinates.isValid(workShortcut.lat, workShortcut.lon)
+        ) {
+            GeoCoordinates.haversineMeters(gpsLat, gpsLon, workShortcut.lat, workShortcut.lon)
         } else {
             null
         }
 
         val nearHome = distToHome != null && distToHome <= PROXIMITY_RADIUS_METERS
         val nearWork = distToWork != null && distToWork <= PROXIMITY_RADIUS_METERS
+        val homeIsCloser = distToHome != null && nearHome &&
+            (distToWork == null || !nearWork || distToHome <= distToWork)
 
         val target = when {
-            nearHome && (!nearWork || distToHome!! <= distToWork!!) -> QuickRouteTarget.WORK
+            homeIsCloser -> QuickRouteTarget.WORK
             nearWork -> QuickRouteTarget.HOME
             currentHourOfDay in MORNING_HOURS_RANGE -> QuickRouteTarget.WORK
             else -> QuickRouteTarget.HOME

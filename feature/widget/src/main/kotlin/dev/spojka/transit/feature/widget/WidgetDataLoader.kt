@@ -1,6 +1,7 @@
 package dev.spojka.transit.feature.widget
 
 import dev.spojka.transit.core.database.meta.InstalledRegionDao
+import dev.spojka.transit.core.model.associateByTripId
 import dev.spojka.transit.core.database.region.RegionDatabaseManager
 import dev.spojka.transit.core.model.Departure
 import dev.spojka.transit.core.model.GtfsDate
@@ -88,8 +89,9 @@ class RegionDatabaseWidgetScheduleSource(
                         dao.getChildStops(stop.stopId).forEach { expandedIds.add(it.stopId) }
                     }
                     !stop.parentStation.isNullOrBlank() -> {
-                        expandedIds.add(stop.parentStation!!)
-                        dao.getChildStops(stop.parentStation!!).forEach { expandedIds.add(it.stopId) }
+                        val parentId: String = stop.parentStation.orEmpty()
+                        expandedIds.add(parentId)
+                        dao.getChildStops(parentId).forEach { expandedIds.add(it.stopId) }
                     }
                     expandedIds.size == 1 -> {
                         // Resolve same-station sibling platforms (identical normalized name within 250m)
@@ -245,9 +247,7 @@ class WidgetDataLoader(
             emptyList()
         }
 
-        val liveByTripId = liveVehicles
-            .filter { !it.tripId.isNullOrBlank() }
-            .associateBy { it.tripId!! }
+        val liveByTripId = liveVehicles.associateByTripId()
 
         val enriched = rawDepartures.mapNotNull { departure ->
             val matchedVehicle = matchLiveVehicle(departure, liveByTripId, liveVehicles)

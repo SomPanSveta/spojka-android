@@ -1,6 +1,7 @@
 package dev.spojka.transit.feature.departures
 
 import androidx.compose.runtime.Immutable
+import dev.spojka.transit.core.model.associateByTripId
 import dev.spojka.transit.core.database.region.StopTimetableGrid
 import dev.spojka.transit.core.database.region.TripTimelineStop
 import dev.spojka.transit.core.model.Departure
@@ -97,9 +98,7 @@ object DeparturesLogic {
         vehicles: List<VehiclePosition>,
         nowSec: Int,
     ): List<DepartureRowUiModel> {
-        val vehiclesByTripId = vehicles
-            .filter { !it.tripId.isNullOrBlank() }
-            .associateBy { it.tripId!! }
+        val vehiclesByTripId = vehicles.associateByTripId()
 
         val liveGpsByLine = vehicles
             .filter { it.source == VehiclePositionSource.LIVE_GPS }
@@ -110,8 +109,9 @@ object DeparturesLogic {
                 ?: liveGpsByLine[dep.routeShortName]?.let { candidates ->
                     val depHeadsignNorm = TextNormalizer.toAsciiLowercase(dep.headsign)
                     candidates.firstOrNull { v ->
-                        v.headsign.isNullOrBlank() ||
-                            TextNormalizer.toAsciiLowercase(v.headsign!!) == depHeadsignNorm
+                        val vHeadsign = v.headsign
+                        vHeadsign.isNullOrBlank() ||
+                            TextNormalizer.toAsciiLowercase(vHeadsign) == depHeadsignNorm
                     }
                 }
 

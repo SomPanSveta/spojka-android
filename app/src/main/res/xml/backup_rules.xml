@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 6–11 (API 23–30) Auto Backup rules: same exclusions as data_extraction_rules.xml. -->
+<full-backup-content>
+    <exclude domain="file" path="regions/" />
+    <exclude domain="file" path="offline_schemas/" />
+</full-backup-content>

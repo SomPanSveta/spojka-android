@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ (API 31+): never back up downloaded timetable databases / PDF schemas.
+     They are re-downloadable, can be hundreds of MB and exceed the 25 MB Auto Backup quota,
+     which would make the WHOLE backup (favorites, Domov/Práca, settings) fail. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="regions/" />
+        <exclude domain="file" path="offline_schemas/" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="regions/" />
+        <exclude domain="file" path="offline_schemas/" />
+    </device-transfer>
+</data-extraction-rules>

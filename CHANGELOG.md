@@ -5,6 +5,15 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.27.5] - 2027-01-01
+
+### Fixed
+- **Code-review fixes (`SpojAppShell`, `AndroidManifest`, `SpojApplication`, `LocaleHelper`, `MainActivity`):**
+  - **`AbstractMethodError` risk on Android 8–10:** the first-launch `requestSingleUpdate` `LocationListener` only overrode `onLocationChanged`; `onStatusChanged` / `onProviderEnabled` / `onProviderDisabled` are abstract before API 30 and are now implemented (like every other listener in the app).
+  - **Auto Backup quota failure:** `allowBackup="true"` had no rules, so hundreds of MB of downloaded timetable databases (`filesDir/regions/`) and PDF schemas would be included in (and break) the 25 MB Google backup. Added `data_extraction_rules.xml` + `backup_rules.xml` excluding `regions/` and `offline_schemas/`.
+  - **Stale "installed" regions after backup restore / device transfer:** on startup, installed-region rows whose database file no longer exists are removed so the region shows as downloadable again instead of an unusable "installed" region.
+  - **SK/CZ language switch did nothing on Android 8–12:** `LocaleManager` only exists on Android 13+. The language is now persisted in SharedPreferences, applied via `MainActivity.attachBaseContext` and the Activity is recreated once (idempotent, no loop).
+
 ## [0.27.4] - 2027-01-01
 
 ### Changed

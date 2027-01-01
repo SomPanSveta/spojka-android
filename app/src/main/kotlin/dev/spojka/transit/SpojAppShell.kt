@@ -368,6 +368,15 @@ fun SpojAppShell(
                                 homeSearchViewModel.onUserLocationUpdated(loc.latitude, loc.longitude)
                                 isDetectingOnboardingLocation = false
                             }
+
+                            // Abstract on API 26–29 (only default methods since API 30) — must be overridden
+                            // or the platform throws AbstractMethodError when the provider state changes.
+                            @Deprecated("Deprecated in Java")
+                            override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) = Unit
+                            override fun onProviderEnabled(provider: String) = Unit
+                            override fun onProviderDisabled(provider: String) {
+                                isDetectingOnboardingLocation = false
+                            }
                         },
                         Looper.getMainLooper(),
                     )

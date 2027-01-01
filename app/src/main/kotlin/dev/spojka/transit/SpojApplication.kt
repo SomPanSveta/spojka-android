@@ -7,6 +7,7 @@ import android.net.NetworkCapabilities
 import dev.spojka.transit.billing.CurrentActivityHolder
 import dev.spojka.transit.billing.SpojkaPlusController
 import dev.spojka.transit.core.database.meta.CommuteWatchDao
+import dev.spojka.transit.core.database.meta.InstalledRegionDao
 import dev.spojka.transit.core.database.meta.UserPreferencesDao
 import dev.spojka.transit.core.database.region.RegionDatabaseManager
 import dev.spojka.transit.core.routing.RoutingEngine
@@ -36,6 +37,20 @@ class SpojApplication : Application() {
         startKoin {
             androidContext(this@SpojApplication)
             modules(spojModules)
+        }
+
+        // Reconcile installed-region metadata with files on disk: after an Auto Backup restore / device
+        // transfer the Room rows come back but the (excluded) multi-MB region DB files do not, which
+        // would otherwise leave regions marked "installed" with missing databases.
+        appScope.launch {
+            runCatching {
+                val dao = get<InstalledRegionDao>()
+                dao.getAll().forEach { region ->
+                    if (!java.io.File(region.dbPath).exists()) {
+                        dao.deleteById(region.regionId)
+                    }
+                }
+            }
         }
 
         // Invalidate cached offline RAPTOR graphs & realtime trip caches whenever any region database is atomically swapped

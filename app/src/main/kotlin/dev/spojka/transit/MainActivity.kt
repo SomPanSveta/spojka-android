@@ -1,6 +1,7 @@
 package dev.spojka.transit
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -33,6 +34,16 @@ class MainActivity : ComponentActivity() {
     private val permissionsLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { /* Permissions are optional — FOSS LocationManager & notifications degrade gracefully when denied. */ }
+
+    override fun attachBaseContext(newBase: Context) {
+        // Android 13+ localizes via LocaleManager; on Android 8–12 wrap the context with the saved language.
+        val wrapped = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            LocaleHelper.wrapContext(newBase, LocaleHelper.storedLanguage(newBase))
+        } else {
+            newBase
+        }
+        super.attachBaseContext(wrapped)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

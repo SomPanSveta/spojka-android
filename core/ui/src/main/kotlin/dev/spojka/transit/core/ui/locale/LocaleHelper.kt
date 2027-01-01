@@ -26,6 +26,17 @@ enum class AppLanguage(val languageTag: String?) {
  */
 object LocaleHelper {
 
+    private const val PREFS_NAME = "spojka_locale"
+    private const val KEY_LANGUAGE_TAG = "app_language_tag"
+
+    /** Language persisted synchronously so `attachBaseContext` can localize the UI on Android 8–12. */
+    fun storedLanguage(context: Context): AppLanguage {
+        val tag = context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_LANGUAGE_TAG, null)
+        return AppLanguage.fromStored(tag?.takeIf { it.isNotBlank() })
+    }
+
     fun applyLanguage(context: Context, language: AppLanguage) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val manager = context.getSystemService(LocaleManager::class.java) ?: return
@@ -39,10 +50,14 @@ object LocaleHelper {
             }
             manager.applicationLocales = desired
         } else {
-            val target = language.languageTag?.let { Locale.forLanguageTag(it) } ?: Locale.getDefault()
-            if (Locale.getDefault().language != target.language) {
-                Locale.setDefault(target)
-            }
+            // Android 8–12 has no per-app LocaleManager: persist the choice, wrap the Activity context in
+            // `attachBaseContext` and recreate once (idempotent — no loop when nothing changed).
+            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val desiredTag = language.languageTag.orEmpty()
+            if (prefs.getString(KEY_LANGUAGE_TAG, "").orEmpty() == desiredTag) return
+            prefs.edit().putString(KEY_LANGUAGE_TAG, desiredTag).apply()
+            language.languageTag?.let { Locale.setDefault(Locale.forLanguageTag(it)) }
+            (context as? android.app.Activity)?.recreate()
         }
     }
 

@@ -5,6 +5,14 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.27.1] - 2027-01-01
+
+### Changed
+- **Slovak MHD Coverage Metadata & Search Aliases (`RegionRegistry`, `RegionSearchMatcher`):**
+  - Updated localized `name` and `description` (`cs`/`sk`/`en`) in `RegionRegistry.kt` to reflect the 5 newly integrated Slovak urban transit networks: `sk_nitra_nsk` (MHD Nitra / Transdev Slovensko), `sk_banska_bystrica_bbsk` (MHD Banská Bystrica / DPMBB + SAD Zvolen), `sk_trnava_ttsk` (MHD Trnava / ARRIVA Trnava), `sk_zilina_zsk` (MHD Martin / Vrútky / DPMM), and `sk_presov_psk` (MHD Poprad / SAD Poprad alongside MHD Prešov / DPMP).
+  - Updated `ALIASES_BY_REGION_ID` in `RegionSearchFilter.kt` so searches for `"mhd nitra"`, `"transdev"`, `"mhd banska bystrica"`, `"dpmbb"`, `"mhd trnava"`, `"mhd martin"`, `"vrutky"`, `"dpmm"`, and `"mhd poprad"` surface their respective regions.
+  - Added unit tests in `RegionRegistryAndExpiryTest.kt` and `RegionSearchFilterTest.kt` (all 29 `:data:gtfs` + `:feature:regions` unit tests passing).
+
 ## [0.27.0] - 2027-01-01
 
 ### Added

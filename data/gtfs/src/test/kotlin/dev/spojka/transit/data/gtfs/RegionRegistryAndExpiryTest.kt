@@ -197,6 +197,62 @@ class RegionRegistryAndExpiryTest {
     }
 
     @Test
+    fun `Slovak regions reflect newly integrated MHD networks in localized names and descriptions`() {
+        val registry = RegionRegistry()
+
+        val nitra = registry.getById(RegionRegistry.REGION_SK_NITRA_NSK)!!
+        assertTrue(nitra.definition.name.sk.contains("MHD Nitra"))
+        assertTrue(nitra.definition.name.cs.contains("MHD Nitra"))
+        assertTrue(nitra.definition.name.en.contains("MHD Nitra"))
+        assertTrue(nitra.definition.description.sk.contains("Transdev Slovensko"))
+        assertTrue(nitra.definition.description.cs.contains("Transdev Slovensko"))
+        assertTrue(nitra.definition.description.en.contains("Transdev Slovensko"))
+        assertEquals(RegionRegistry.REGION_SK_NITRA_NSK, nitra.definition.gtfsSource.prebuiltRegionKey)
+        assertEquals("Nitra", nitra.definition.smokeTestStop)
+
+        val banskaBystrica = registry.getById(RegionRegistry.REGION_SK_BANSKA_BYSTRICA_BBSK)!!
+        assertTrue(banskaBystrica.definition.name.sk.contains("Banská Bystrica"))
+        assertTrue(banskaBystrica.definition.description.sk.contains("MHD Banská Bystrica"))
+        assertTrue(banskaBystrica.definition.description.sk.contains("DPMBB"))
+        assertTrue(banskaBystrica.definition.description.sk.contains("SAD Zvolen"))
+        assertTrue(banskaBystrica.definition.description.cs.contains("DPMBB"))
+        assertTrue(banskaBystrica.definition.description.en.contains("DPMBB"))
+        assertEquals(RegionRegistry.REGION_SK_BANSKA_BYSTRICA_BBSK, banskaBystrica.definition.gtfsSource.prebuiltRegionKey)
+        assertEquals("Banska Bystrica", banskaBystrica.definition.smokeTestStop)
+
+        val trnava = registry.getById(RegionRegistry.REGION_SK_TRNAVA_TTSK)!!
+        assertTrue(trnava.definition.name.sk.contains("MHD Trnava"))
+        assertTrue(trnava.definition.name.cs.contains("MHD Trnava"))
+        assertTrue(trnava.definition.name.en.contains("MHD Trnava"))
+        assertTrue(trnava.definition.description.sk.contains("MHD Trnava (ARRIVA Trnava)"))
+        assertTrue(trnava.definition.description.cs.contains("MHD Trnava (ARRIVA Trnava)"))
+        assertTrue(trnava.definition.description.en.contains("MHD Trnava"))
+        assertEquals(RegionRegistry.REGION_SK_TRNAVA_TTSK, trnava.definition.gtfsSource.prebuiltRegionKey)
+        assertEquals("Trnava", trnava.definition.smokeTestStop)
+
+        val zilina = registry.getById(RegionRegistry.REGION_SK_ZILINA_ZSK)!!
+        assertTrue(zilina.definition.name.sk.contains("Martin / Vrútky"))
+        assertTrue(zilina.definition.name.cs.contains("Martin / Vrútky"))
+        assertTrue(zilina.definition.name.en.contains("Martin / Vrútky"))
+        assertTrue(zilina.definition.description.sk.contains("MHD Martin a Vrútky (DPMM)"))
+        assertTrue(zilina.definition.description.cs.contains("MHD Martin a Vrútky (DPMM)"))
+        assertTrue(zilina.definition.description.en.contains("MHD Martin & Vrútky"))
+        assertTrue(zilina.definition.description.en.contains("DPMM"))
+        assertEquals(RegionRegistry.REGION_SK_ZILINA_ZSK, zilina.definition.gtfsSource.prebuiltRegionKey)
+        assertEquals("Zilina", zilina.definition.smokeTestStop)
+
+        val presov = registry.getById(RegionRegistry.REGION_SK_PRESOV_PSK)!!
+        assertTrue(presov.definition.name.sk.contains("MHD Prešov"))
+        assertTrue(presov.definition.name.sk.contains("MHD Poprad"))
+        assertTrue(presov.definition.description.sk.contains("MHD Prešov (DPMP)"))
+        assertTrue(presov.definition.description.sk.contains("MHD Poprad (SAD Poprad)"))
+        assertTrue(presov.definition.description.cs.contains("MHD Poprad (SAD Poprad)"))
+        assertTrue(presov.definition.description.en.contains("MHD Poprad (SAD Poprad)"))
+        assertEquals(RegionRegistry.REGION_SK_PRESOV_PSK, presov.definition.gtfsSource.prebuiltRegionKey)
+        assertEquals("Trojica", presov.definition.smokeTestStop)
+    }
+
+    @Test
     fun `RegionExpiryHelper flags ready, 3-day expiring-soon warning, and expired states`() {
         val today = LocalDate.of(2026, 12, 30)
 

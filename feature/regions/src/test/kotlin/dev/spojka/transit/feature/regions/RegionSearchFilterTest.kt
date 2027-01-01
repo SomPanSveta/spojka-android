@@ -53,6 +53,36 @@ class RegionSearchFilterTest {
     }
 
     @Test
+    fun `search matches newly integrated Slovak MHD networks and operators`() {
+        val nitra = RegionSearchMatcher.filterAndSort(allCards, "mhd nitra", RegionQuickFilter.ALL)
+        assertEquals(RegionRegistry.REGION_SK_NITRA_NSK, nitra.first().definition.id)
+
+        val transdev = RegionSearchMatcher.filterAndSort(allCards, "transdev", RegionQuickFilter.ALL)
+        assertTrue(transdev.any { it.definition.id == RegionRegistry.REGION_SK_NITRA_NSK })
+
+        val banskaBystrica = RegionSearchMatcher.filterAndSort(allCards, "mhd banska bystrica", RegionQuickFilter.ALL)
+        assertEquals(listOf(RegionRegistry.REGION_SK_BANSKA_BYSTRICA_BBSK), banskaBystrica.map { it.definition.id })
+
+        val dpmbb = RegionSearchMatcher.filterAndSort(allCards, "dpmbb", RegionQuickFilter.ALL)
+        assertEquals(listOf(RegionRegistry.REGION_SK_BANSKA_BYSTRICA_BBSK), dpmbb.map { it.definition.id })
+
+        val trnava = RegionSearchMatcher.filterAndSort(allCards, "mhd trnava", RegionQuickFilter.ALL)
+        assertEquals(listOf(RegionRegistry.REGION_SK_TRNAVA_TTSK), trnava.map { it.definition.id })
+
+        val martin = RegionSearchMatcher.filterAndSort(allCards, "mhd martin", RegionQuickFilter.ALL)
+        assertEquals(listOf(RegionRegistry.REGION_SK_ZILINA_ZSK), martin.map { it.definition.id })
+
+        val vrutky = RegionSearchMatcher.filterAndSort(allCards, "vrutky", RegionQuickFilter.ALL)
+        assertEquals(listOf(RegionRegistry.REGION_SK_ZILINA_ZSK), vrutky.map { it.definition.id })
+
+        val dpmm = RegionSearchMatcher.filterAndSort(allCards, "dpmm", RegionQuickFilter.ALL)
+        assertEquals(listOf(RegionRegistry.REGION_SK_ZILINA_ZSK), dpmm.map { it.definition.id })
+
+        val poprad = RegionSearchMatcher.filterAndSort(allCards, "mhd poprad", RegionQuickFilter.ALL)
+        assertEquals(listOf(RegionRegistry.REGION_SK_PRESOV_PSK), poprad.map { it.definition.id })
+    }
+
+    @Test
     fun `country and live GPS filters narrow down the 16 CZ SK regions accurately`() {
         val cz = RegionSearchMatcher.filterAndSort(allCards, "", RegionQuickFilter.CZ)
         val sk = RegionSearchMatcher.filterAndSort(allCards, "", RegionQuickFilter.SK)

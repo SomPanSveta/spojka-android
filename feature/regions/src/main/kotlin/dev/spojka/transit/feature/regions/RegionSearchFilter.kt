@@ -68,11 +68,11 @@ object RegionSearchMatcher {
         "sk_bratislava_idsbk" to "bratislava dpb ids bk idsbk malacky pezinok senec stupava vieden vienna letisko airport slovak lines",
         "sk_trencin_tsk" to "trencin tsk transdev td transport sad trencin prievidza bojnice horna nitra partizanske banovce nad bebravou povazska bystrica puchov dubnica nove mesto nad vahom myjava ilava",
         "sk_kosice_ksk" to "kosice ksk dpmk ids vychod eurobus michalovce spisska nova ves roznava trebisov gelnica sobrance",
-        "sk_zilina_zsk" to "zilina zsk dpmz ids zsk sad zilina arriva liorbus martin vrutky ruzomberok liptovsky mikulas dolny kubin cadca kysuce orava liptov namestovo tvrdosin",
-        "sk_presov_psk" to "presov psk dpmp sad presov poprad vysoke tatry tatry kezmarok stara lubovna levoca humenne vranov nad toplou snina bardejov sabinov svidnik stropkov medzilaborce",
-        "sk_banska_bystrica_bbsk" to "banska bystrica bbsk ids bbsk dpmbb zvolen lucenec sad zvolen sad lucenec brezno rimavska sobota ziar nad hronom detva velky krtis revuca zarnovica banska stiavnica",
-        "sk_nitra_nsk" to "nitra nsk arriva nitra nove zamky komarno levice topolcany sala sturovo surany zlate moravce",
-        "sk_trnava_ttsk" to "trnava ttsk arriva trnava dunajska streda sad dunajska streda piestany hlohovec senica skalica galanta samorin kompa vojka kyselica",
+        "sk_zilina_zsk" to "zilina zsk dpmz ids zsk sad zilina arriva liorbus mhd martin vrutky dpmm ruzomberok liptovsky mikulas dolny kubin cadca kysuce orava liptov namestovo tvrdosin",
+        "sk_presov_psk" to "presov psk dpmp mhd presov sad presov mhd poprad sad poprad vysoke tatry tatry kezmarok stara lubovna levoca humenne vranov nad toplou snina bardejov sabinov svidnik stropkov medzilaborce",
+        "sk_banska_bystrica_bbsk" to "mhd banska bystrica bbsk ids bbsk dpmbb zvolen lucenec sad zvolen sad lucenec brezno rimavska sobota ziar nad hronom detva velky krtis revuca zarnovica banska stiavnica",
+        "sk_nitra_nsk" to "mhd nitra nsk transdev td transport arriva nitra nove zamky komarno levice topolcany sala sturovo surany zlate moravce",
+        "sk_trnava_ttsk" to "mhd trnava ttsk arriva trnava dunajska streda sad dunajska streda piestany hlohovec senica skalica galanta samorin kompa vojka kyselica",
         "sk_national_rail" to "vlaky vlak zeleznice zssk zsr slovensko regiojet leo express ideme vlakom",
     )
 

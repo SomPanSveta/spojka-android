@@ -94,6 +94,7 @@ fun TransitMapScreen(
     onNavigateHomeFromCurrentLocation: (() -> Unit)? = null,
     onOpenDepartures: (regionId: String, stop: Stop) -> Unit = { _, _ -> },
     onRequestUserLocation: (() -> GeoPoint?)? = null,
+    onToggleMapTheme: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -488,6 +489,13 @@ fun TransitMapScreen(
             MapFloatingActionControls(
                 showClearPolyline = uiState.highlightedPolyline.isNotEmpty() && uiState.highlightedRouteShortName.isNullOrBlank(),
                 showGoHome = onNavigateHomeFromCurrentLocation != null,
+                isDarkTheme = isDarkTheme,
+                onToggleMapTheme = onToggleMapTheme?.let { toggle ->
+                    {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        toggle()
+                    }
+                },
                 onClearPolyline = viewModel::onClearPolyline,
                 onGoHome = {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)

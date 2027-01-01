@@ -28,11 +28,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DirectionsBus
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ElectricCar
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LayersClear
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.PedalBike
 import androidx.compose.material.icons.rounded.Place
@@ -86,6 +88,8 @@ import dev.spojka.transit.core.ui.components.LineBadge
 internal fun MapFloatingActionControls(
     showClearPolyline: Boolean,
     showGoHome: Boolean,
+    isDarkTheme: Boolean = false,
+    onToggleMapTheme: (() -> Unit)? = null,
     onClearPolyline: () -> Unit,
     onGoHome: () -> Unit,
     onSwitchRegion: () -> Unit,
@@ -109,6 +113,23 @@ internal fun MapFloatingActionControls(
                 Icon(
                     imageVector = Icons.Rounded.LayersClear,
                     contentDescription = stringResource(R.string.map_fab_clear_route),
+                )
+            }
+        }
+
+        if (onToggleMapTheme != null) {
+            SmallFloatingActionButton(
+                onClick = onToggleMapTheme,
+                shape = CircleShape,
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp),
+            ) {
+                Icon(
+                    imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                    contentDescription = stringResource(
+                        if (isDarkTheme) R.string.map_fab_switch_to_light else R.string.map_fab_switch_to_dark
+                    ),
                 )
             }
         }

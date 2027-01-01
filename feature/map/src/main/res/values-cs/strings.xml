@@ -19,6 +19,8 @@
     <string name="map_fab_my_location">Moje poloha</string>
     <string name="map_fab_switch_region">Přepnout region</string>
     <string name="map_fab_clear_route">Skrýt trasu</string>
+    <string name="map_fab_switch_to_light">Přepnout na světlou mapu</string>
+    <string name="map_fab_switch_to_dark">Přepnout na tmavou mapu</string>
     <string name="map_switch_region_title">Vyberte region na mapě</string>
     <string name="map_region_installed_tag">Offline</string>
 

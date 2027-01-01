@@ -5,6 +5,12 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.33.0] - 2027-01-01
+
+### Added
+- **1-tap Light/Dark basemap toggle on Map (`MapThemePreference`, `TransitMapOverlays`, `TransitMapScreen`, `SpojAppShell`):** added a circular sun/moon `SmallFloatingActionButton` directly above the Home button in the bottom-right map controls stack. Persists the override (`AUTO` / `LIGHT` / `DARK`) via `SharedPreferences` (automatically returning to `AUTO` when toggled back to match the app theme) and keeps status-bar icon contrast synced with the active map brightness.
+- **Unit test:** added `MapThemePreference` parse, resolution, and toggle assertions in `TransitBaseMapStylerTest.kt`.
+
 ## [0.32.0] - 2027-01-01
 
 ### Added

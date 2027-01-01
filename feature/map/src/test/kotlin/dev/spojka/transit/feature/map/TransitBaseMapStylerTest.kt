@@ -346,4 +346,22 @@ class TransitBaseMapStylerTest {
             TransitBaseMapStyler.resolveTuning("poi_transit", BaseLayerKind.SYMBOL, isDarkTheme = true),
         )
     }
+
+    @Test
+    fun `MapThemePreference resolves AUTO, LIGHT, DARK overrides and toggles cleanly`() {
+        assertEquals(MapThemeOverride.AUTO, MapThemePreference.parse(null))
+        assertEquals(MapThemeOverride.AUTO, MapThemePreference.parse("invalid"))
+        assertEquals(MapThemeOverride.LIGHT, MapThemePreference.parse("light"))
+        assertEquals(MapThemeOverride.DARK, MapThemePreference.parse("DARK"))
+
+        assertEquals(true, MapThemePreference.resolveIsDark(MapThemeOverride.AUTO, isDarkAppTheme = true))
+        assertEquals(false, MapThemePreference.resolveIsDark(MapThemeOverride.AUTO, isDarkAppTheme = false))
+        assertEquals(false, MapThemePreference.resolveIsDark(MapThemeOverride.LIGHT, isDarkAppTheme = true))
+        assertEquals(true, MapThemePreference.resolveIsDark(MapThemeOverride.DARK, isDarkAppTheme = false))
+
+        assertEquals(MapThemeOverride.LIGHT, MapThemePreference.toggle(MapThemeOverride.AUTO, isDarkAppTheme = true))
+        assertEquals(MapThemeOverride.AUTO, MapThemePreference.toggle(MapThemeOverride.LIGHT, isDarkAppTheme = true))
+        assertEquals(MapThemeOverride.DARK, MapThemePreference.toggle(MapThemeOverride.AUTO, isDarkAppTheme = false))
+        assertEquals(MapThemeOverride.AUTO, MapThemePreference.toggle(MapThemeOverride.DARK, isDarkAppTheme = false))
+    }
 }

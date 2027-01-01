@@ -126,6 +126,7 @@ import dev.spojka.transit.feature.departures.LineTimetableViewModel
 import dev.spojka.transit.feature.departures.TripTimelineViewModel
 import dev.spojka.transit.feature.map.GeoPoint
 import dev.spojka.transit.feature.map.MapNavArgs
+import dev.spojka.transit.feature.map.MapThemePreference
 import dev.spojka.transit.feature.map.MapViewModel
 import dev.spojka.transit.feature.map.TransitMapScreen
 import dev.spojka.transit.feature.regions.OfflineSchemasScreen
@@ -529,8 +530,16 @@ fun SpojAppShell(
         SpojThemeMode.DARK, SpojThemeMode.AMOLED -> true
         SpojThemeMode.SYSTEM -> systemDark
     }
-    // Match status bar icon contrast to light/dark theme (including dark vector map in Dark/AMOLED mode).
-    val useLightStatusBarIcons = !isDarkAppTheme
+    var mapThemeOverride by remember(shellContext) {
+        mutableStateOf(MapThemePreference.read(shellContext))
+    }
+    val isMapDarkTheme = MapThemePreference.resolveIsDark(mapThemeOverride, isDarkAppTheme)
+    // Match status bar icon contrast to actual map brightness on Map tab, and to app theme elsewhere.
+    val useLightStatusBarIcons = if (selectedTab == SpojRootTab.MAP) {
+        !isMapDarkTheme
+    } else {
+        !isDarkAppTheme
+    }
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
         WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = useLightStatusBarIcons
@@ -591,7 +600,12 @@ fun SpojAppShell(
                 TransitMapScreen(
                     viewModel = mapViewModel,
                     navArgs = mapNavArgs,
-                    isDarkTheme = isDarkAppTheme,
+                    isDarkTheme = isMapDarkTheme,
+                    onToggleMapTheme = {
+                        val next = MapThemePreference.toggle(mapThemeOverride, isDarkAppTheme)
+                        mapThemeOverride = next
+                        MapThemePreference.save(shellContext, next)
+                    },
                     isTabActive = selectedTab == SpojRootTab.MAP,
                     onRequestUserLocation = {
                         homeState.currentLocation?.let { GeoPoint(it.lat, it.lon) }

@@ -508,6 +508,7 @@ fun MapLibreTransitHost(
     var currentCameraBounds by remember { mutableStateOf<BoundingBox?>(null) }
     var currentCameraZoom by remember { mutableDoubleStateOf(12.2) }
     var lastAppliedBottomPadPx by remember { mutableLongStateOf(bottomCameraPaddingPx.toLong()) }
+    var snapNextVehiclePoll by remember { mutableStateOf(true) }
 
     val mapView = remember(context) {
         MapLibre.getInstance(context.applicationContext)
@@ -528,6 +529,7 @@ fun MapLibreTransitHost(
         val lifecycleAtLeastStarted = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
         val lifecycleAtLeastResumed = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
         if (isTabActive) {
+            snapNextVehiclePoll = true
             if (lifecycleAtLeastStarted) mapView.onStart()
             if (lifecycleAtLeastResumed) mapView.onResume()
         } else {
@@ -801,7 +803,13 @@ fun MapLibreTransitHost(
     LaunchedEffect(loadedStyle, vehicles, selectedVehicleId) {
         val style = loadedStyle ?: return@LaunchedEffect
         val nowMs = System.currentTimeMillis()
-        motionAnimator.submitPoll(vehicles, nowMs)
+        // Snap immediately on map open / tab resume AND at zoomed-out views (zoom < 14.0 where the
+        // continuous glide loop does not run) so bubbles jump straight to their real GPS location.
+        val shouldSnap = snapNextVehiclePoll || (currentCameraZoom < 14.0 && !followSelectedVehicle)
+        motionAnimator.submitPoll(vehicles, nowMs, snapImmediately = shouldSnap)
+        if (vehicles.isNotEmpty()) {
+            snapNextVehiclePoll = false
+        }
 
         val visibleSnapshot = filterVehiclesForCamera(
             vehicles = motionAnimator.sampleAt(nowMs),

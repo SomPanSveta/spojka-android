@@ -5,6 +5,13 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.2] - 2027-01-01
+
+### Fixed
+- **Instant Vehicle Bubble Positioning on Map Open & Fast GPS Updates (`VehicleMotionAnimator`, `MapLibreHost`):**
+  - Added `snapImmediately` mode to `VehicleMotionAnimator.submitPoll()` so returning to the **Mapa** tab and zoomed-out camera views (`zoom < 14.0`) snap vehicle bubbles straight to their latest live GPS coordinates on frame 1 instead of lingering at stale positions or crawling over 5.5 seconds.
+  - Shortened street-level glide duration from `5.5 s` to `0.9 s` for snappy, accurate live tracking.
+
 ## [0.21.1] - 2027-01-01
 
 ### Improved

@@ -119,4 +119,21 @@ class VehicleMotionAnimatorTest {
         assertEquals(49.2900, sampled.single().lat, 1e-6)
         assertFalse(animator.hasActiveTransitions(5_000L))
     }
+
+    @Test
+    fun `snapImmediately moves existing vehicles straight to new gps position`() {
+        val animator = VehicleMotionAnimator(transitionDurationMs = 900L)
+        animator.submitPoll(listOf(vehicle(lat = 49.1900, lon = 16.6000, bearing = 90f)), nowMs = 0L)
+        animator.submitPoll(
+            vehicles = listOf(vehicle(lat = 49.1925, lon = 16.6030, bearing = 120f)),
+            nowMs = 1_000L,
+            snapImmediately = true,
+        )
+
+        assertFalse(animator.hasActiveTransitions(nowMs = 1_000L))
+        val snapped = animator.sampleAt(nowMs = 1_000L).single()
+        assertEquals(49.1925, snapped.lat, 1e-6)
+        assertEquals(16.6030, snapped.lon, 1e-6)
+        assertEquals(120f, snapped.bearing!!, 0.05f)
+    }
 }

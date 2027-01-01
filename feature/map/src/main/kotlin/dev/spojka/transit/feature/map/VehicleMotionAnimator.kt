@@ -67,22 +67,42 @@ class VehicleMotionAnimator(
 
     /**
      * Ingests a new snapshot of vehicles from a poll at [nowMs].
-     * Existing vehicles smoothly transition from their currently interpolated position to the new one.
+     * Existing vehicles smoothly transition from their currently interpolated position to the new
+     * one, or snap directly to `(vehicle.lat, vehicle.lon)` when [snapImmediately] is `true`
+     * (e.g. on initial map load, returning to the Map tab, or zoomed-out camera views).
      */
-    fun submitPoll(vehicles: List<VehiclePosition>, nowMs: Long) {
+    fun submitPoll(
+        vehicles: List<VehiclePosition>,
+        nowMs: Long,
+        snapImmediately: Boolean = false,
+    ) {
         val nextTracks = LinkedHashMap<String, VehicleTrack>(vehicles.size)
         for (vehicle in vehicles) {
             if (!MapGeoJsonBuilder.isValidCoordinate(vehicle.lat, vehicle.lon)) continue
 
             val previous = tracks[vehicle.vehicleId]
-            if (previous == null) {
+            if (previous == null || snapImmediately) {
+                val inferredBearing = if (previous != null && vehicle.bearing == null) {
+                    val prevPos = previous.sampleAt(nowMs)
+                    val jumpDist = haversineMeters(prevPos.lat, prevPos.lon, vehicle.lat, vehicle.lon)
+                    if (jumpDist >= 4.0) {
+                        normalizeAngleDegrees(
+                            GeoCoordinates.bearingDegrees(prevPos.lat, prevPos.lon, vehicle.lat, vehicle.lon)
+                        )
+                    } else {
+                        prevPos.bearing
+                    }
+                } else {
+                    null
+                }
+                val resolvedBearing = vehicle.bearing?.let { normalizeAngleDegrees(it) } ?: inferredBearing
                 nextTracks[vehicle.vehicleId] = VehicleTrack(
                     fromLat = vehicle.lat,
                     fromLon = vehicle.lon,
-                    fromBearing = vehicle.bearing?.let { normalizeAngleDegrees(it) },
+                    fromBearing = resolvedBearing,
                     toLat = vehicle.lat,
                     toLon = vehicle.lon,
-                    toBearing = vehicle.bearing?.let { normalizeAngleDegrees(it) },
+                    toBearing = resolvedBearing,
                     startMs = nowMs,
                     durationMs = 0L,
                     latestVehicle = vehicle,
@@ -149,7 +169,7 @@ class VehicleMotionAnimator(
     }
 
     companion object {
-        const val DEFAULT_TRANSITION_DURATION_MS = 5_500L
+        const val DEFAULT_TRANSITION_DURATION_MS = 900L
         const val MAX_SMOOTH_JUMP_METERS = 2_500.0
         private const val EARTH_RADIUS_METERS = 6_371_000.0
         private const val EPSILON_DEG = 1e-7

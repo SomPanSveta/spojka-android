@@ -5,6 +5,11 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Multilingual Privacy Policy (`docs/PRIVACY_POLICY.md`):** added SK, CS, and EN privacy policy for Google Play Console compliance covering on-device storage, optional location/notification permissions, public open-data feeds, Google Play Billing, and non-government disclaimer. *(Note: latest release tag remains `v0.33.0` / `versionCode 103`, which matches the uploaded Play AAB; recommended next patch tag if tagging docs is `v0.33.1`.)*
+
 ## [0.33.0] - 2027-01-01
 
 ### Added

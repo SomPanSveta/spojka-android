@@ -5,6 +5,16 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.27.9] - 2027-01-01
+
+### Changed
+- **Split the top 5 largest Kotlin source files into focused sibling files in the same packages (pure structural refactor, zero behavior or API changes):**
+  - `LocalRaptorRoutingEngine.kt` (2,080 → 219 lines) → extracted `RaptorAccessAndItinerary.kt` (583), `RaptorForwardSearch.kt` (650), and `RaptorReverseSearch.kt` (646).
+  - `HomeSearchScreen.kt` (1,626 → 767 lines) → extracted `HomeSearchPanelCard.kt` (791) and `HomeBannersAndLocation.kt` (328).
+  - `TransitMapScreen.kt` (1,608 → 642 lines) → extracted `TransitMapOverlays.kt` (770) and `TransitMapSheetAndLocation.kt` (261).
+  - `MapLibreHost.kt` (1,534 → 766 lines) → extracted `TransitBaseMapStyler.kt` (350) and `MapLibreLayers.kt` (435).
+  - `TransitLegCarousel.kt` (1,407 → 275 lines) → extracted `TransitLegCardBody.kt` (665) and `TransitLegTimelineComponents.kt` (526).
+
 ## [0.27.8] - 2027-01-01
 
 ### Changed

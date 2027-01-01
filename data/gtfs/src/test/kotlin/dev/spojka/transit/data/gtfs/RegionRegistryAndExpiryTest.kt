@@ -14,11 +14,11 @@ import java.time.LocalDate
 class RegionRegistryAndExpiryTest {
 
     @Test
-    fun `RegionRegistry exposes all 10 CZ SK enabled regions, live GTFS-RT feeds, SMS tickets, and coordinate matching`() {
+    fun `RegionRegistry exposes all 16 CZ SK enabled regions, live GTFS-RT feeds, SMS tickets, and coordinate matching`() {
         val registry = RegionRegistry()
 
         val enabledIds = registry.enabledRegions().map { it.id }.toSet()
-        assertEquals(10, enabledIds.size)
+        assertEquals(16, enabledIds.size)
         assertEquals(
             setOf(
                 RegionRegistry.REGION_BRNO_JMK,
@@ -26,11 +26,17 @@ class RegionRegistryAndExpiryTest {
                 RegionRegistry.REGION_CZ_PRAHA_PID,
                 RegionRegistry.REGION_CZ_NATIONAL_RAIL,
                 RegionRegistry.REGION_CZ_NATIONAL_BUS,
+                RegionRegistry.REGION_CZ_ZLIN_IDZK,
+                RegionRegistry.REGION_CZ_PLZEN_PMDP,
+                RegionRegistry.REGION_CZ_OLOMOUC_DPMO,
                 RegionRegistry.REGION_SK_NATIONAL_RAIL,
                 RegionRegistry.REGION_SK_BRATISLAVA_IDSBK,
                 RegionRegistry.REGION_SK_KOSICE_KSK,
                 RegionRegistry.REGION_SK_ZILINA_ZSK,
                 RegionRegistry.REGION_SK_PRESOV_PSK,
+                RegionRegistry.REGION_SK_BANSKA_BYSTRICA_BBSK,
+                RegionRegistry.REGION_SK_NITRA_NSK,
+                RegionRegistry.REGION_SK_TRNAVA_TTSK,
             ),
             enabledIds,
         )
@@ -110,14 +116,36 @@ class RegionRegistryAndExpiryTest {
         assertEquals(listOf("A", "2"), presov.definition.smsTickets.map { it.smsCode })
         assertTrue(presov.definition.smsTickets.all { it.phoneNumber == "1144" })
 
+        val zlin = registry.getById(RegionRegistry.REGION_CZ_ZLIN_IDZK)!!
+        assertTrue(zlin.supports(RegionCapability.LIVE_GPS))
+        assertTrue(zlin.supports(RegionCapability.SERVICE_ALERTS))
+        assertEquals(
+            "https://datahub.idzk.cz/gtfs-rt/vehicle_positions.pb",
+            zlin.definition.realtimeSource?.gtfsRtVehiclePositionsUrl,
+        )
+        assertEquals(
+            "https://datahub.idzk.cz/gtfs-rt/trip_updates.pb",
+            zlin.definition.realtimeSource?.gtfsRtTripUpdatesUrl,
+        )
+        assertEquals(
+            "https://datahub.idzk.cz/gtfs-rt/alerts.pb",
+            zlin.definition.realtimeSource?.gtfsRtAlertsUrl,
+        )
+
         // City center coordinates prefer regional feeds over national feeds
         assertEquals(RegionRegistry.REGION_BRNO_JMK, registry.findByCoordinates(49.1951, 16.6068).first().id)
         assertEquals(RegionRegistry.REGION_TRENCIN_TSK, registry.findByCoordinates(48.8945, 18.0444).first().id)
         assertEquals(RegionRegistry.REGION_CZ_PRAHA_PID, registry.findByCoordinates(50.0755, 14.4378).first().id)
+        assertEquals(RegionRegistry.REGION_CZ_ZLIN_IDZK, registry.findByCoordinates(49.2267, 17.6667).first().id)
+        assertEquals(RegionRegistry.REGION_CZ_PLZEN_PMDP, registry.findByCoordinates(49.7475, 13.3776).first().id)
+        assertEquals(RegionRegistry.REGION_CZ_OLOMOUC_DPMO, registry.findByCoordinates(49.5938, 17.2509).first().id)
         assertEquals(RegionRegistry.REGION_SK_BRATISLAVA_IDSBK, registry.findByCoordinates(48.1486, 17.1077).first().id)
         assertEquals(RegionRegistry.REGION_SK_KOSICE_KSK, registry.findByCoordinates(48.7164, 21.2611).first().id)
         assertEquals(RegionRegistry.REGION_SK_ZILINA_ZSK, registry.findByCoordinates(49.2231, 18.7394).first().id)
         assertEquals(RegionRegistry.REGION_SK_PRESOV_PSK, registry.findByCoordinates(48.9984, 21.2393).first().id)
+        assertEquals(RegionRegistry.REGION_SK_BANSKA_BYSTRICA_BBSK, registry.findByCoordinates(48.7363, 19.1462).first().id)
+        assertEquals(RegionRegistry.REGION_SK_NITRA_NSK, registry.findByCoordinates(48.3061, 18.0764).first().id)
+        assertEquals(RegionRegistry.REGION_SK_TRNAVA_TTSK, registry.findByCoordinates(48.3774, 17.5872).first().id)
 
         // All SMS tickets carry numeric validity + price metadata for SmartTariffRecommender
         for (region in registry.enabledRegions()) {

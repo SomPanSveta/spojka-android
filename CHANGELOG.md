@@ -5,6 +5,21 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.25.0] - 2027-01-01
+
+### Added
+- **Complete CZ & SK Timetable Coverage (10 → 16 Regions in `RegionRegistry`, `FareEstimateEngine`):**
+  - **Czech Republic (+3 standalone GTFS networks missing from filtered CIS JŘ):**
+    - **Zlínský kraj (IDZK + MHD Zlín-Otrokovice / DSZO)** (`cz_zlin_idzk`) including **live official GTFS-RT** vehicle positions, trip updates, and service alerts (`datahub.idzk.cz/gtfs-rt/`).
+    - **Plzeň MHD (PMDP)** (`cz_plzen_pmdp`) — trams, trolleybuses, and buses.
+    - **Olomouc MHD (DPMO)** (`cz_olomouc_dpmo`) — trams and buses with full route shapes.
+  - **Slovakia (+3 missing Kraje — now covering all 8 Slovak Kraje + expanded sub-feeds):**
+    - **Banskobystrický kraj (IDS BBSK — SAD Zvolen / SAD Lučenec)** (`sk_banska_bystrica_bbsk`).
+    - **Nitriansky kraj (ARRIVA Nitra / ARRIVA Nové Zámky)** (`sk_nitra_nsk`).
+    - **Trnavský kraj (ARRIVA Trnava / SAD Dunajská Streda + Kompa Vojka–Kyselica)** (`sk_trnava_ttsk`).
+    - Expanded `sk_trencin_tsk` (+ SAD Prievidza / Horná Nitra), `sk_presov_psk` (+ SAD Poprad / Vysoké Tatry & SAD Humenné), and `sk_bratislava_idsbk` (+ Slovak Lines Express).
+  - Added tariff estimates for all 6 new regions in `FareEstimateEngine` and expanded `RegionRegistryAndExpiryTest` to verify all 16 regions, live GTFS-RT wiring, and GPS coordinate matching.
+
 ## [0.24.0] - 2027-01-01
 
 ### Added

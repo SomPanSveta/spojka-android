@@ -51,11 +51,48 @@ object FareEstimateEngine {
         return when (regionId) {
             "cz_brno_jmk" -> estimateBrnoJmk(safeDurationMin, distinctZones, recommendedSms)
             "cz_praha_pid" -> estimatePrahaPid(safeDurationMin, distinctZones, recommendedSms)
+            "cz_zlin_idzk" -> FareEstimate(
+                priceLabel = if (safeDurationMin <= 30) "od 20 Kč" else "od 28 Kč",
+                tariffLabelSk = "Tarif IDZK / DSZO",
+                tariffLabelCs = "Tarif IDZK / DSZO",
+                zoneCount = distinctZones.size.takeIf { it > 0 },
+                recommendedSmsCode = recommendedSms?.smsCode,
+                recommendedSmsPrice = recommendedSms?.priceLabel,
+            )
+            "cz_plzen_pmdp" -> FareEstimate(
+                priceLabel = if (safeDurationMin <= 30) "od 24 Kč" else "od 30 Kč",
+                tariffLabelSk = "MHD Plzeň (PMDP)",
+                tariffLabelCs = "MHD Plzeň (PMDP)",
+                recommendedSmsCode = recommendedSms?.smsCode,
+                recommendedSmsPrice = recommendedSms?.priceLabel,
+            )
+            "cz_olomouc_dpmo" -> FareEstimate(
+                priceLabel = if (safeDurationMin <= 40) "od 20 Kč" else "od 30 Kč",
+                tariffLabelSk = "MHD Olomouc (DPMO)",
+                tariffLabelCs = "MHD Olomouc (DPMO)",
+                recommendedSmsCode = recommendedSms?.smsCode,
+                recommendedSmsPrice = recommendedSms?.priceLabel,
+            )
             "sk_bratislava_idsbk" -> estimateBratislavaIdsBk(safeDurationMin, distinctZones, recommendedSms)
             "sk_trencin_tsk" -> estimateTrencin(safeDurationMin, recommendedSms)
             "sk_kosice_ksk" -> estimateSlovakCity(safeDurationMin, "1,00 €", "1,20 €", recommendedSms)
             "sk_zilina_zsk" -> estimateSlovakCity(safeDurationMin, "1,00 €", "1,20 €", recommendedSms)
             "sk_presov_psk" -> estimateSlovakCity(safeDurationMin, "1,00 €", "1,20 €", recommendedSms)
+            "sk_banska_bystrica_bbsk" -> FareEstimate(
+                priceLabel = "od 1,00 €",
+                tariffLabelSk = "Regionálny tarif IDS BBSK",
+                tariffLabelCs = "Regionální tarif IDS BBSK",
+            )
+            "sk_nitra_nsk" -> FareEstimate(
+                priceLabel = "od 1,00 €",
+                tariffLabelSk = "Regionálny tarif NSK (ARRIVA)",
+                tariffLabelCs = "Regionální tarif NSK (ARRIVA)",
+            )
+            "sk_trnava_ttsk" -> FareEstimate(
+                priceLabel = "od 1,00 €",
+                tariffLabelSk = "Regionálny tarif TTSK",
+                tariffLabelCs = "Regionální tarif TTSK",
+            )
             "cz_national_rail" -> FareEstimate(
                 priceLabel = "Tarif ČD / OneTicket",
                 tariffLabelSk = "Cena podľa km (Můj vlak)",

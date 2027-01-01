@@ -65,11 +65,17 @@ class RegionRegistry(
         const val REGION_CZ_NATIONAL_BUS = "cz_national_bus"
         const val REGION_CZ_NATIONAL_RAIL = "cz_national_rail"
         const val REGION_CZ_PRAHA_PID = "cz_praha_pid"
+        const val REGION_CZ_ZLIN_IDZK = "cz_zlin_idzk"
+        const val REGION_CZ_PLZEN_PMDP = "cz_plzen_pmdp"
+        const val REGION_CZ_OLOMOUC_DPMO = "cz_olomouc_dpmo"
         const val REGION_SK_NATIONAL_RAIL = "sk_national_rail"
         const val REGION_SK_BRATISLAVA_IDSBK = "sk_bratislava_idsbk"
         const val REGION_SK_KOSICE_KSK = "sk_kosice_ksk"
         const val REGION_SK_ZILINA_ZSK = "sk_zilina_zsk"
         const val REGION_SK_PRESOV_PSK = "sk_presov_psk"
+        const val REGION_SK_BANSKA_BYSTRICA_BBSK = "sk_banska_bystrica_bbsk"
+        const val REGION_SK_NITRA_NSK = "sk_nitra_nsk"
+        const val REGION_SK_TRNAVA_TTSK = "sk_trnava_ttsk"
 
         const val DEFAULT_MANIFEST_URL =
             "https://github.com/SomPanSveta/transit-data-pipeline/releases/download/data-v1/manifest.json"
@@ -176,16 +182,16 @@ class RegionRegistry(
                         en = "Trenčín & Trenčín Region (MHD Trenčín + SAD Trenčín)",
                     ),
                     description = LocalizedName(
-                        cs = "MHD Trenčín (TD Transport) a příměstské spoje SAD Trenčín s přesnými trasami a odhadem polohy.",
-                        sk = "MHD Trenčín (TD Transport) a prímestské spoje SAD Trenčín s presnými trasami a odhadom polohy.",
-                        en = "MHD Trenčín urban lines & SAD Trenčín regional transit with full shapes and schedule interpolation.",
+                        cs = "MHD Trenčín (TD Transport), SAD Trenčín a SAD Prievidza (Horná Nitra, Bánovce n. B.).",
+                        sk = "MHD Trenčín (TD Transport), SAD Trenčín a SAD Prievidza (Horná Nitra, Bánovce n. B.).",
+                        en = "MHD Trenčín urban lines, SAD Trenčín & SAD Prievidza regional transit.",
                     ),
                     timezone = "Europe/Bratislava",
                     bbox = BoundingBox(
-                        minLat = 48.49,
-                        minLon = 17.35,
-                        maxLat = 49.32,
-                        maxLon = 18.80,
+                        minLat = 48.47,
+                        minLon = 17.34,
+                        maxLat = 49.33,
+                        maxLon = 19.17,
                     ),
                     defaultCenterLat = 48.8945,
                     defaultCenterLon = 18.0444,
@@ -612,17 +618,17 @@ class RegionRegistry(
                     id = REGION_SK_PRESOV_PSK,
                     country = CountryCode.SK,
                     name = LocalizedName(
-                        cs = "Prešov a PSK (DPMP / SAD Prešov)",
-                        sk = "Prešov a PSK (DPMP / SAD Prešov)",
-                        en = "Prešov & PSK (DPMP / SAD Prešov)",
+                        cs = "Prešov a PSK (DPMP / SAD Prešov / Poprad / Humenné)",
+                        sk = "Prešov a PSK (DPMP / SAD Prešov / Poprad / Humenné)",
+                        en = "Prešov & PSK (DPMP / SAD Prešov / Poprad / Humenné)",
                     ),
                     description = LocalizedName(
-                        cs = "MHD Prešov (DPMP) a regionální autobusové linky Prešovského kraje.",
-                        sk = "MHD Prešov (DPMP) a regionálne autobusové linky Prešovského kraja.",
-                        en = "Prešov urban transit (DPMP) & Prešov region buses.",
+                        cs = "MHD Prešov (DPMP) a regionální autobusy celého Prešovského kraje (SAD Prešov, Poprad, Humenné).",
+                        sk = "MHD Prešov (DPMP) a regionálne autobusy celého Prešovského kraja (SAD Prešov, Poprad, Humenné).",
+                        en = "Prešov urban transit (DPMP) & Prešov region buses (SAD Prešov, Poprad, Humenné).",
                     ),
                     timezone = "Europe/Bratislava",
-                    bbox = BoundingBox(minLat = 48.75, minLon = 20.80, maxLat = 49.45, maxLon = 22.25),
+                    bbox = BoundingBox(minLat = 48.33, minLon = 19.98, maxLat = 49.44, maxLon = 22.52),
                     defaultCenterLat = 48.9986,
                     defaultCenterLon = 21.2391,
                     enabled = true,
@@ -661,6 +667,248 @@ class RegionRegistry(
                             priceNumeric = 1.60,
                         ),
                     ),
+                    carrierApps = listOf(
+                        CarrierAppLink(
+                            name = "UBIAN",
+                            packageName = "sk.emtest.ubian",
+                            playStoreUrl = "https://play.google.com/store/apps/details?id=sk.emtest.ubian",
+                        ),
+                    ),
+                )
+            ),
+            DeclarativeTransitRegionProvider(
+                RegionDefinition(
+                    id = REGION_CZ_ZLIN_IDZK,
+                    country = CountryCode.CZ,
+                    name = LocalizedName(
+                        cs = "Zlínský kraj (IDZK + MHD Zlín-Otrokovice)",
+                        sk = "Zlínsky kraj (IDZK + MHD Zlín-Otrokovice)",
+                        en = "Zlín Region (IDZK + DSZO)",
+                    ),
+                    description = LocalizedName(
+                        cs = "Integrovaná doprava Zlínského kraje (IDZK) a MHD Zlín-Otrokovice (DSZO) se živými polohami, zpožděními a výlukami.",
+                        sk = "Integrovaná doprava Zlínskeho kraja (IDZK) a MHD Zlín-Otrokovice (DSZO) so živými polohami, meškaniami a výlukami.",
+                        en = "Zlín Region integrated transit (IDZK) & DSZO trolleybuses/buses with live GTFS-RT.",
+                    ),
+                    timezone = "Europe/Prague",
+                    bbox = BoundingBox(minLat = 48.93, minLon = 16.98, maxLat = 49.68, maxLon = 18.35),
+                    defaultCenterLat = 49.2267,
+                    defaultCenterLon = 17.6667,
+                    enabled = true,
+                    capabilities = setOf(
+                        RegionCapability.OFFLINE_SCHEDULE,
+                        RegionCapability.LIVE_GPS,
+                        RegionCapability.SCHEDULE_INTERPOLATION,
+                        RegionCapability.SERVICE_ALERTS,
+                        RegionCapability.LOCAL_ROUTING,
+                    ),
+                    gtfsSource = GtfsSourceConfig(
+                        directZipUrl = "https://datahub.idzk.cz/IDZK_GTFS.zip",
+                        prebuiltRegionKey = REGION_CZ_ZLIN_IDZK,
+                    ),
+                    realtimeSource = RealtimeSourceConfig(
+                        gtfsRtVehiclePositionsUrl = "https://datahub.idzk.cz/gtfs-rt/vehicle_positions.pb",
+                        gtfsRtTripUpdatesUrl = "https://datahub.idzk.cz/gtfs-rt/trip_updates.pb",
+                        gtfsRtAlertsUrl = "https://datahub.idzk.cz/gtfs-rt/alerts.pb",
+                        pollIntervalSeconds = 20,
+                        attribution = "KOVED / IDZK DataHub (CC BY 4.0)",
+                    ),
+                    smokeTestStop = "Zlin",
+                    carrierApps = listOf(
+                        CarrierAppLink(
+                            name = "IDOS",
+                            packageName = "cz.mafra.jizdnirady",
+                            playStoreUrl = "https://play.google.com/store/apps/details?id=cz.mafra.jizdnirady",
+                        ),
+                    ),
+                )
+            ),
+            DeclarativeTransitRegionProvider(
+                RegionDefinition(
+                    id = REGION_CZ_PLZEN_PMDP,
+                    country = CountryCode.CZ,
+                    name = LocalizedName(
+                        cs = "Plzeň MHD (PMDP)",
+                        sk = "Plzeň MHD (PMDP)",
+                        en = "Plzeň Urban Transit (PMDP)",
+                    ),
+                    description = LocalizedName(
+                        cs = "MHD Plzeň (PMDP) — tramvaje, trolejbusy a autobusy s kompletními offline jízdními řády.",
+                        sk = "MHD Plzeň (PMDP) — električky, trolejbusy a autobusy s kompletnými offline cestovnými poriadkami.",
+                        en = "Plzeň urban transit (PMDP) trams, trolleybuses and buses with offline schedules.",
+                    ),
+                    timezone = "Europe/Prague",
+                    bbox = BoundingBox(minLat = 49.63, minLon = 13.16, maxLat = 49.83, maxLon = 13.54),
+                    defaultCenterLat = 49.7475,
+                    defaultCenterLon = 13.3776,
+                    enabled = true,
+                    capabilities = setOf(
+                        RegionCapability.OFFLINE_SCHEDULE,
+                        RegionCapability.SCHEDULE_INTERPOLATION,
+                        RegionCapability.LOCAL_ROUTING,
+                    ),
+                    gtfsSource = GtfsSourceConfig(
+                        directZipUrl = "https://jizdnirady.pmdp.cz/jr/gtfs",
+                        prebuiltRegionKey = REGION_CZ_PLZEN_PMDP,
+                    ),
+                    realtimeSource = null,
+                    smokeTestStop = "Hlavni nadrazi",
+                    carrierApps = listOf(
+                        CarrierAppLink(
+                            name = "Virtuální Plzeňská karta",
+                            packageName = "cz.pmdp.virtualnikarta",
+                            playStoreUrl = "https://play.google.com/store/apps/details?id=cz.pmdp.virtualnikarta",
+                        ),
+                    ),
+                )
+            ),
+            DeclarativeTransitRegionProvider(
+                RegionDefinition(
+                    id = REGION_CZ_OLOMOUC_DPMO,
+                    country = CountryCode.CZ,
+                    name = LocalizedName(
+                        cs = "Olomouc MHD (DPMO)",
+                        sk = "Olomouc MHD (DPMO)",
+                        en = "Olomouc Urban Transit (DPMO)",
+                    ),
+                    description = LocalizedName(
+                        cs = "MHD Olomouc (DPMO) — tramvaje a autobusy s přesnými trasami a offline jízdními řády.",
+                        sk = "MHD Olomouc (DPMO) — električky a autobusy s presnými trasami a offline cestovnými poriadkami.",
+                        en = "Olomouc urban transit (DPMO) trams and buses with full shapes and offline schedules.",
+                    ),
+                    timezone = "Europe/Prague",
+                    bbox = BoundingBox(minLat = 49.54, minLon = 17.17, maxLat = 49.65, maxLon = 17.37),
+                    defaultCenterLat = 49.5938,
+                    defaultCenterLon = 17.2509,
+                    enabled = true,
+                    capabilities = setOf(
+                        RegionCapability.OFFLINE_SCHEDULE,
+                        RegionCapability.SCHEDULE_INTERPOLATION,
+                        RegionCapability.LOCAL_ROUTING,
+                    ),
+                    gtfsSource = GtfsSourceConfig(
+                        directZipUrl = "https://www.dpmo.cz/doc/dpmo-olomouc-cz.zip",
+                        prebuiltRegionKey = REGION_CZ_OLOMOUC_DPMO,
+                    ),
+                    realtimeSource = null,
+                    smokeTestStop = "Hlavni nadrazi",
+                    carrierApps = listOf(
+                        CarrierAppLink(
+                            name = "IDOS",
+                            packageName = "cz.mafra.jizdnirady",
+                            playStoreUrl = "https://play.google.com/store/apps/details?id=cz.mafra.jizdnirady",
+                        ),
+                    ),
+                )
+            ),
+            DeclarativeTransitRegionProvider(
+                RegionDefinition(
+                    id = REGION_SK_BANSKA_BYSTRICA_BBSK,
+                    country = CountryCode.SK,
+                    name = LocalizedName(
+                        cs = "Banskobystrický kraj (IDS BBSK)",
+                        sk = "Banskobystrický kraj (IDS BBSK)",
+                        en = "Banská Bystrica Region (IDS BBSK)",
+                    ),
+                    description = LocalizedName(
+                        cs = "Regionální a příměstské autobusy Banskobystrického kraje (SAD Zvolen, SAD Lučenec).",
+                        sk = "Regionálne a prímestské autobusy Banskobystrického kraja (SAD Zvolen, SAD Lučenec).",
+                        en = "Banská Bystrica region buses (SAD Zvolen, SAD Lučenec).",
+                    ),
+                    timezone = "Europe/Bratislava",
+                    bbox = BoundingBox(minLat = 48.06, minLon = 18.45, maxLat = 49.09, maxLon = 20.54),
+                    defaultCenterLat = 48.7363,
+                    defaultCenterLon = 19.1462,
+                    enabled = true,
+                    capabilities = setOf(
+                        RegionCapability.OFFLINE_SCHEDULE,
+                        RegionCapability.SCHEDULE_INTERPOLATION,
+                        RegionCapability.LOCAL_ROUTING,
+                    ),
+                    gtfsSource = GtfsSourceConfig(
+                        directZipUrl = "https://transiq.xhyrom.dev/gtfs/sk/sad-zvolen-as.zip",
+                        prebuiltRegionKey = REGION_SK_BANSKA_BYSTRICA_BBSK,
+                    ),
+                    realtimeSource = null,
+                    smokeTestStop = "Banska Bystrica",
+                    carrierApps = listOf(
+                        CarrierAppLink(
+                            name = "UBIAN",
+                            packageName = "sk.emtest.ubian",
+                            playStoreUrl = "https://play.google.com/store/apps/details?id=sk.emtest.ubian",
+                        ),
+                    ),
+                )
+            ),
+            DeclarativeTransitRegionProvider(
+                RegionDefinition(
+                    id = REGION_SK_NITRA_NSK,
+                    country = CountryCode.SK,
+                    name = LocalizedName(
+                        cs = "Nitranský kraj (ARRIVA Nitra / Nové Zámky)",
+                        sk = "Nitriansky kraj (ARRIVA Nitra / Nové Zámky)",
+                        en = "Nitra Region (ARRIVA Nitra / Nové Zámky)",
+                    ),
+                    description = LocalizedName(
+                        cs = "Regionální a příměstské autobusy Nitranského kraje (ARRIVA Nitra, ARRIVA Nové Zámky).",
+                        sk = "Regionálne a prímestské autobusy Nitrianskeho kraja (ARRIVA Nitra, ARRIVA Nové Zámky).",
+                        en = "Nitra region buses (ARRIVA Nitra, ARRIVA Nové Zámky).",
+                    ),
+                    timezone = "Europe/Bratislava",
+                    bbox = BoundingBox(minLat = 47.73, minLon = 17.57, maxLat = 48.85, maxLon = 19.05),
+                    defaultCenterLat = 48.3061,
+                    defaultCenterLon = 18.0764,
+                    enabled = true,
+                    capabilities = setOf(
+                        RegionCapability.OFFLINE_SCHEDULE,
+                        RegionCapability.SCHEDULE_INTERPOLATION,
+                        RegionCapability.LOCAL_ROUTING,
+                    ),
+                    gtfsSource = GtfsSourceConfig(
+                        directZipUrl = "https://transiq.xhyrom.dev/gtfs/sk/arriva-nitra-as.zip",
+                        prebuiltRegionKey = REGION_SK_NITRA_NSK,
+                    ),
+                    realtimeSource = null,
+                    smokeTestStop = "Nitra",
+                    carrierApps = listOf(
+                        CarrierAppLink(
+                            name = "UBIAN",
+                            packageName = "sk.emtest.ubian",
+                            playStoreUrl = "https://play.google.com/store/apps/details?id=sk.emtest.ubian",
+                        ),
+                    ),
+                )
+            ),
+            DeclarativeTransitRegionProvider(
+                RegionDefinition(
+                    id = REGION_SK_TRNAVA_TTSK,
+                    country = CountryCode.SK,
+                    name = LocalizedName(
+                        cs = "Trnavský kraj (ARRIVA Trnava / SAD DS)",
+                        sk = "Trnavský kraj (ARRIVA Trnava / SAD DS)",
+                        en = "Trnava Region (ARRIVA Trnava / SAD DS)",
+                    ),
+                    description = LocalizedName(
+                        cs = "Regionální a příměstské autobusy Trnavského kraje (ARRIVA Trnava, SAD Dunajská Streda) a kompa Vojka–Kyselica.",
+                        sk = "Regionálne a prímestské autobusy Trnavského kraja (ARRIVA Trnava, SAD Dunajská Streda) a kompa Vojka–Kyselica.",
+                        en = "Trnava region buses (ARRIVA Trnava, SAD Dunajská Streda) & Vojka–Kyselica ferry.",
+                    ),
+                    timezone = "Europe/Bratislava",
+                    bbox = BoundingBox(minLat = 47.76, minLon = 17.00, maxLat = 48.85, maxLon = 18.11),
+                    defaultCenterLat = 48.3774,
+                    defaultCenterLon = 17.5872,
+                    enabled = true,
+                    capabilities = setOf(
+                        RegionCapability.OFFLINE_SCHEDULE,
+                        RegionCapability.SCHEDULE_INTERPOLATION,
+                        RegionCapability.LOCAL_ROUTING,
+                    ),
+                    gtfsSource = GtfsSourceConfig(
+                        directZipUrl = "https://transiq.xhyrom.dev/gtfs/sk/arriva-trnava-as.zip",
+                        prebuiltRegionKey = REGION_SK_TRNAVA_TTSK,
+                    ),
+                    realtimeSource = null,
+                    smokeTestStop = "Trnava",
                     carrierApps = listOf(
                         CarrierAppLink(
                             name = "UBIAN",

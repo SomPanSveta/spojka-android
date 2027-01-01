@@ -35,7 +35,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -62,13 +66,18 @@ fun OnboardingRegionPicker(
     modifier: Modifier = Modifier,
     languageTag: String = "sk",
 ) {
-    val orderedRegions = remember(enabledRegions, detectedRegionId) {
-        if (detectedRegionId == null) {
-            enabledRegions
-        } else {
-            enabledRegions.sortedByDescending { it.definition.id == detectedRegionId }
-        }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var selectedFilter by rememberSaveable { mutableStateOf(RegionQuickFilter.ALL) }
+
+    val orderedRegions = remember(enabledRegions, detectedRegionId, searchQuery, selectedFilter) {
+        RegionSearchMatcher.filterAndSort(
+            regions = enabledRegions,
+            query = searchQuery,
+            filter = selectedFilter,
+            detectedRegionId = detectedRegionId,
+        )
     }
+    val hasInstalledAny = remember(enabledRegions) { enabledRegions.any { it.isInstalled } }
 
     Column(
         modifier = modifier
@@ -79,34 +88,34 @@ fun OnboardingRegionPicker(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            contentPadding = PaddingValues(top = 32.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(top = 24.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "onboarding_hero") {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 8.dp),
+                        .padding(bottom = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Surface(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.size(64.dp),
+                        modifier = Modifier.size(56.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.DirectionsTransit,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier
-                                .padding(14.dp)
+                                .padding(12.dp)
                                 .fillMaxSize(),
                         )
                     }
                     Text(
                         text = stringResource(R.string.onboarding_welcome_title),
-                        style = MaterialTheme.typography.headlineMedium,
+                        style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center,
                     )
@@ -119,26 +128,68 @@ fun OnboardingRegionPicker(
                 }
             }
 
-            items(orderedRegions, key = { it.definition.id }) { card ->
-                val isDetected = detectedRegionId != null && card.definition.id == detectedRegionId
-                val liveProgress = progressMap[card.definition.id] ?: card.progress
-                OnboardingRegionCard(
-                    card = card,
-                    isDetectedByGps = isDetected,
-                    progress = liveProgress,
-                    languageTag = languageTag,
-                    onDownload = { onDownloadRegion(card.definition.id) },
+            item(key = "onboarding_search_filters") {
+                RegionSearchBarAndFilters(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    selectedFilter = selectedFilter,
+                    onFilterSelected = { selectedFilter = it },
+                    allRegions = enabledRegions,
+                    showInstalledFilter = false,
                 )
+            }
+
+            if (orderedRegions.isEmpty()) {
+                item(key = "onboarding_empty") {
+                    RegionEmptySearchState(
+                        onReset = {
+                            searchQuery = ""
+                            selectedFilter = RegionQuickFilter.ALL
+                        },
+                    )
+                }
+            } else {
+                if (searchQuery.isNotBlank() || selectedFilter != RegionQuickFilter.ALL) {
+                    item(key = "onboarding_results_count") {
+                        Text(
+                            text = stringResource(R.string.regions_search_results_count, orderedRegions.size),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                items(orderedRegions, key = { it.definition.id }) { card ->
+                    val isDetected = detectedRegionId != null && card.definition.id == detectedRegionId
+                    val liveProgress = progressMap[card.definition.id] ?: card.progress
+                    OnboardingRegionCard(
+                        card = card,
+                        isDetectedByGps = isDetected,
+                        progress = liveProgress,
+                        languageTag = languageTag,
+                        onDownload = { onDownloadRegion(card.definition.id) },
+                    )
+                }
             }
         }
 
-        TextButton(
-            onClick = onSkip,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 12.dp),
-        ) {
-            Text(text = stringResource(R.string.onboarding_skip))
+        if (hasInstalledAny) {
+            Button(
+                onClick = onSkip,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 12.dp),
+            ) {
+                Text(text = stringResource(R.string.onboarding_continue))
+            }
+        } else {
+            TextButton(
+                onClick = onSkip,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 12.dp),
+            ) {
+                Text(text = stringResource(R.string.onboarding_skip))
+            }
         }
     }
 }

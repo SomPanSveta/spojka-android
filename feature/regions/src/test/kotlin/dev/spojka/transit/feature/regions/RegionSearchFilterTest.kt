@@ -1,0 +1,79 @@
+package dev.spojka.transit.feature.regions
+
+import dev.spojka.transit.core.model.RegionDataStatus
+import dev.spojka.transit.data.gtfs.RegionExpiryAssessment
+import dev.spojka.transit.data.gtfs.RegionRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RegionSearchFilterTest {
+
+    private val allCards: List<RegionCardUiModel> = RegionRegistry().enabledRegions().map { provider ->
+        RegionCardUiModel(
+            definition = provider.definition,
+            installedInfo = null,
+            manifestEntry = null,
+            status = RegionDataStatus.NOT_INSTALLED,
+            expiryAssessment = RegionExpiryAssessment(
+                status = RegionDataStatus.NOT_INSTALLED,
+                daysRemaining = null,
+                validToDate = null,
+                needsWarning = false,
+            ),
+            progress = null,
+            hasRemoteUpdate = false,
+            isActive = false,
+        )
+    }
+
+    @Test
+    fun `search matches diacritics-insensitive city names and regional aliases`() {
+        val plzen = RegionSearchMatcher.filterAndSort(allCards, "plzen", RegionQuickFilter.ALL)
+        assertEquals(listOf(RegionRegistry.REGION_CZ_PLZEN_PMDP), plzen.map { it.definition.id })
+
+        val ostrava = RegionSearchMatcher.filterAndSort(allCards, "Ostrava", RegionQuickFilter.ALL)
+        assertTrue(ostrava.any { it.definition.id == RegionRegistry.REGION_CZ_NATIONAL_BUS })
+
+        val prievidza = RegionSearchMatcher.filterAndSort(allCards, "prievidza", RegionQuickFilter.ALL)
+        assertEquals(listOf(RegionRegistry.REGION_TRENCIN_TSK), prievidza.map { it.definition.id })
+
+        val poprad = RegionSearchMatcher.filterAndSort(allCards, "Tatry", RegionQuickFilter.ALL)
+        assertEquals(listOf(RegionRegistry.REGION_SK_PRESOV_PSK), poprad.map { it.definition.id })
+
+        val zvolen = RegionSearchMatcher.filterAndSort(allCards, "Zvolen", RegionQuickFilter.ALL)
+        assertEquals(listOf(RegionRegistry.REGION_SK_BANSKA_BYSTRICA_BBSK), zvolen.map { it.definition.id })
+
+        val kompa = RegionSearchMatcher.filterAndSort(allCards, "Vojka", RegionQuickFilter.ALL)
+        assertEquals(listOf(RegionRegistry.REGION_SK_TRNAVA_TTSK), kompa.map { it.definition.id })
+
+        val trains = RegionSearchMatcher.filterAndSort(allCards, "vlaky", RegionQuickFilter.ALL)
+        assertTrue(trains.any { it.definition.id == RegionRegistry.REGION_CZ_NATIONAL_RAIL })
+        assertTrue(trains.any { it.definition.id == RegionRegistry.REGION_SK_NATIONAL_RAIL })
+    }
+
+    @Test
+    fun `country and live GPS filters narrow down the 16 CZ SK regions accurately`() {
+        val cz = RegionSearchMatcher.filterAndSort(allCards, "", RegionQuickFilter.CZ)
+        val sk = RegionSearchMatcher.filterAndSort(allCards, "", RegionQuickFilter.SK)
+        assertEquals(7, cz.size)
+        assertEquals(9, sk.size)
+
+        val live = RegionSearchMatcher.filterAndSort(allCards, "", RegionQuickFilter.LIVE_GPS)
+        assertTrue(live.any { it.definition.id == RegionRegistry.REGION_CZ_ZLIN_IDZK })
+        assertTrue(live.any { it.definition.id == RegionRegistry.REGION_BRNO_JMK })
+        assertTrue(live.any { it.definition.id == RegionRegistry.REGION_CZ_PRAHA_PID })
+        assertTrue(live.any { it.definition.id == RegionRegistry.REGION_SK_NATIONAL_RAIL })
+    }
+
+    @Test
+    fun `detected GPS region stays pinned at top of onboarding list`() {
+        val sorted = RegionSearchMatcher.filterAndSort(
+            regions = allCards,
+            query = "",
+            filter = RegionQuickFilter.ALL,
+            detectedRegionId = RegionRegistry.REGION_SK_NITRA_NSK,
+        )
+        assertEquals(RegionRegistry.REGION_SK_NITRA_NSK, sorted.first().definition.id)
+    }
+}

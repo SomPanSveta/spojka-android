@@ -5,6 +5,15 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.26.0] - 2027-01-01
+
+### Added
+- **Searchable First-Launch Timetable Picker & Upgraded Region Manager (`RegionSearchFilter.kt`, `OnboardingRegionPicker.kt`, `RegionsScreen.kt`):**
+  - Added a diacritics-insensitive search bar (`RegionSearchMatcher`) with a comprehensive CZ/SK city, region, and carrier alias dictionary (e.g. searching *Ostrava*, *Plzeň*, *Poprad*, *Tatry*, *Prievidza*, *Zvolen*, *Vojka*, or *vlaky* immediately surfaces the right timetable pack).
+  - Added horizontal country & capability filter chips (`Všetky`, `Stiahnuté`, `Česko`, `Slovensko`, `Živá GPS`) and an empty-search state with 1-tap filter reset to both the first-launch `OnboardingRegionPicker` and the `RegionsScreen` manager.
+  - Upgraded `OnboardingRegionPicker` so once a user downloads their first timetable pack, the bottom CTA promotes to a primary **„Pokračovať do aplikácie“** button; grouped `RegionsScreen` into **Stiahnuté poriadky** at the top and **Ďalšie dostupné poriadky** below.
+  - Added full SK/CS localization and unit tests (`RegionSearchFilterTest`).
+
 ## [0.25.2] - 2027-01-01
 
 ### Fixed

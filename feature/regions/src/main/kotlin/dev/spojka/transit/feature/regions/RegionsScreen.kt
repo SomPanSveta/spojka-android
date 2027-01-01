@@ -54,6 +54,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -162,6 +166,24 @@ fun RegionsScreen(
     val floatingPillBottomClearance =
         108.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var selectedFilter by rememberSaveable { mutableStateOf(RegionQuickFilter.ALL) }
+
+    val filteredRegions = remember(state.enabledRegions, searchQuery, selectedFilter) {
+        RegionSearchMatcher.filterAndSort(
+            regions = state.enabledRegions,
+            query = searchQuery,
+            filter = selectedFilter,
+        )
+    }
+    val isFiltering = searchQuery.isNotBlank() || selectedFilter != RegionQuickFilter.ALL
+    val installedRegions = remember(filteredRegions) {
+        filteredRegions.filter { it.isInstalled }.sortedByDescending { it.isActive }
+    }
+    val availableRegions = remember(filteredRegions) {
+        filteredRegions.filterNot { it.isInstalled }
+    }
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(
@@ -172,7 +194,7 @@ fun RegionsScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item {
+        item(key = "regions_header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -205,23 +227,87 @@ fun RegionsScreen(
             }
         }
 
-        item {
-            Text(
-                text = stringResource(R.string.regions_available_section),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.semantics { heading() },
+        item(key = "regions_search_filters") {
+            RegionSearchBarAndFilters(
+                query = searchQuery,
+                onQueryChange = { searchQuery = it },
+                selectedFilter = selectedFilter,
+                onFilterSelected = { selectedFilter = it },
+                allRegions = state.enabledRegions,
+                showInstalledFilter = true,
             )
         }
 
-        items(state.enabledRegions, key = { it.definition.id }) { card ->
-            RegionCard(
-                card = card,
-                languageTag = languageTag,
-                onDownloadOrUpdate = { force -> onDownloadOrUpdate(card.definition.id, force) },
-                onActivate = { onActivateRegion(card.definition.id) },
-                onDelete = { onDeleteRegion(card.definition.id) },
-            )
+        if (filteredRegions.isEmpty()) {
+            item(key = "regions_empty") {
+                RegionEmptySearchState(
+                    onReset = {
+                        searchQuery = ""
+                        selectedFilter = RegionQuickFilter.ALL
+                    },
+                )
+            }
+        } else if (isFiltering) {
+            item(key = "regions_search_count") {
+                Text(
+                    text = stringResource(RegionsR.string.regions_search_results_count, filteredRegions.size),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            items(filteredRegions, key = { it.definition.id }) { card ->
+                RegionCard(
+                    card = card,
+                    languageTag = languageTag,
+                    onDownloadOrUpdate = { force -> onDownloadOrUpdate(card.definition.id, force) },
+                    onActivate = { onActivateRegion(card.definition.id) },
+                    onDelete = { onDeleteRegion(card.definition.id) },
+                )
+            }
+        } else {
+            if (installedRegions.isNotEmpty()) {
+                item(key = "regions_installed_header") {
+                    Text(
+                        text = stringResource(RegionsR.string.regions_installed_section, installedRegions.size),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                }
+                items(installedRegions, key = { "inst_${it.definition.id}" }) { card ->
+                    RegionCard(
+                        card = card,
+                        languageTag = languageTag,
+                        onDownloadOrUpdate = { force -> onDownloadOrUpdate(card.definition.id, force) },
+                        onActivate = { onActivateRegion(card.definition.id) },
+                        onDelete = { onDeleteRegion(card.definition.id) },
+                    )
+                }
+            }
+
+            if (availableRegions.isNotEmpty()) {
+                item(key = "regions_available_header") {
+                    Text(
+                        text = if (installedRegions.isNotEmpty()) {
+                            stringResource(RegionsR.string.regions_other_available_section, availableRegions.size)
+                        } else {
+                            stringResource(R.string.regions_available_section)
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                }
+                items(availableRegions, key = { it.definition.id }) { card ->
+                    RegionCard(
+                        card = card,
+                        languageTag = languageTag,
+                        onDownloadOrUpdate = { force -> onDownloadOrUpdate(card.definition.id, force) },
+                        onActivate = { onActivateRegion(card.definition.id) },
+                        onDelete = { onDeleteRegion(card.definition.id) },
+                    )
+                }
+            }
         }
 
         if (state.upcomingRegions.isNotEmpty()) {

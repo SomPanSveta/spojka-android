@@ -51,7 +51,9 @@ jobs:
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-        run: ./gradlew test testGithubDebugUnitTest assembleGithubRelease bundlePlayRelease --no-daemon --stacktrace
+        run: |
+          ./gradlew test testGithubDebugUnitTest testPlayDebugUnitTest assembleGithubRelease --no-daemon --stacktrace
+          ./gradlew bundlePlayRelease --no-daemon --stacktrace
 
       - name: Upload arm64-v8a release APK artifact (GitHub flavor)
         uses: actions/upload-artifact@v4

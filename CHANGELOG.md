@@ -5,6 +5,11 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.25.1] - 2027-01-01
+
+### Fixed
+- **CI Release APK Split (`android-ci.yml`):** Separated `assembleGithubRelease` and `bundlePlayRelease` into distinct `./gradlew` invocations so `isBundleTask` no longer disables ABI splits for the `github` flavor APK (`app-github-arm64-v8a-release.apk`). Also added `testPlayDebugUnitTest` to CI.
+
 ## [0.25.0] - 2027-01-01
 
 ### Added

@@ -42,6 +42,9 @@
     <string name="home_nearby_title">Blízké zastávky</string>
     <string name="home_nearby_no_gps">Povolte polohu pro zobrazení nejbližších zastávek.</string>
     <string name="home_history_title">Nedávná hledání</string>
+    <string name="home_history_clear">Vymazat</string>
+    <string name="home_history_delete_cd">Odebrat z historie</string>
+    <string name="shortcut_remove_action">Odebrat zkratku</string>
     <string name="home_expiry_banner_soon">Jízdní řád regionu vyprší za %1$d dny.</string>
     <string name="home_expiry_banner_expired">Jízdní řád regionu vypršel — doporučujeme aktualizaci.</string>
     <string name="home_open_regions">Správce regionů</string>
@@ -62,6 +65,9 @@
     <string name="picker_platform_item">Nástupiště %1$s</string>
     <string name="picker_addresses_offline">Vyhledávání adres vyžaduje připojení.</string>
     <string name="picker_empty">Zadejte alespoň 2 znaky nebo vyberte Moji polohu.</string>
+    <string name="picker_no_results">Žádná zastávka ani adresa nebyla nalezena. Zkontrolujte aktivní region.</string>
+    <string name="picker_use_current_location">Použít aktuální polohu</string>
+    <string name="picker_current_location_saved_label">Aktuální poloha (GPS)</string>
 
     <!-- Connection Results -->
     <string name="results_title">Nalezená spojení</string>

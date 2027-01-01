@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.MyLocation
@@ -39,9 +40,11 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -216,6 +219,8 @@ fun HomeSearchScreen(
                 onOpenStopDepartures = onOpenStopDepartures,
                 onOpenRoute = onOpenRoute,
                 onRepeatHistory = homeViewModel::repeatHistoryEntry,
+                onDeleteHistoryEntry = homeViewModel::deleteHistoryEntry,
+                onClearHistory = homeViewModel::clearSearchHistory,
                 modifier = modifier,
             )
         }
@@ -224,6 +229,16 @@ fun HomeSearchScreen(
     // Fuzzy Place Picker Modal — used only for assigning pinned Domov / Práca shortcuts
     homeState.activePickerTarget?.let { target ->
         if (target == PlacePickerTarget.SHORTCUT_HOME || target == PlacePickerTarget.SHORTCUT_WORK) {
+            val shortcutType = if (target == PlacePickerTarget.SHORTCUT_WORK) {
+                ShortcutType.WORK
+            } else {
+                ShortcutType.HOME
+            }
+            val existingShortcut = if (shortcutType == ShortcutType.WORK) {
+                homeState.workShortcut
+            } else {
+                homeState.homeShortcut
+            }
             PlaceSearchSheet(
                 regionId = homeState.activeRegion?.regionId,
                 target = target,
@@ -243,6 +258,11 @@ fun HomeSearchScreen(
                 onDismiss = {
                     placeSearchViewModel.reset()
                     homeViewModel.dismissPlacePicker()
+                },
+                canRemoveShortcut = existingShortcut != null,
+                onRemoveShortcut = {
+                    placeSearchViewModel.reset()
+                    homeViewModel.clearPinnedShortcut(shortcutType)
                 },
             )
         }
@@ -305,6 +325,8 @@ private fun HomeQuickStartContent(
     onOpenStopDepartures: (regionId: String, stopId: String) -> Unit,
     onOpenRoute: (regionId: String, route: Route) -> Unit,
     onRepeatHistory: (dev.spojka.transit.core.model.SearchHistoryEntry) -> Unit,
+    onDeleteHistoryEntry: (dev.spojka.transit.core.model.SearchHistoryEntry) -> Unit = {},
+    onClearHistory: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val activeRegionId = state.activeRegion?.regionId
@@ -723,25 +745,33 @@ private fun HomeQuickStartContent(
             // 6. Recent Search History
             if (state.searchHistory.isNotEmpty()) {
                 item(key = "history_header") {
-                    Text(
-                        text = stringResource(R.string.home_history_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.semantics { heading() },
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.home_history_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                        TextButton(onClick = onClearHistory) {
+                            Text(text = stringResource(R.string.home_history_clear))
+                        }
+                    }
                 }
                 items(state.searchHistory.take(6), key = { "hist_${it.id}" }) { entry ->
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
-                            .clickable(role = Role.Button) { onRepeatHistory(entry) }
-                            .semantics(mergeDescendants = true) {},
+                            .clickable(role = Role.Button) { onRepeatHistory(entry) },
                         shape = RoundedCornerShape(16.dp),
                         color = spojCardSurfaceColor(),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
@@ -758,6 +788,17 @@ private fun HomeQuickStartContent(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
+                            IconButton(
+                                onClick = { onDeleteHistoryEntry(entry) },
+                                modifier = Modifier.size(36.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.home_history_delete_cd),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
                     }
                 }

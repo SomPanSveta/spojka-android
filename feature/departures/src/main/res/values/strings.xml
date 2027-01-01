@@ -29,6 +29,9 @@
 
     <!-- Classic Line Browser & Stop-Pole Timetable -->
     <string name="lines_title">Linky v regióne</string>
+    <string name="lines_search_placeholder">Hľadať linku (napr. 1, 44, S2)…</string>
+    <string name="lines_search_clear">Vymazať hľadanie</string>
+    <string name="lines_search_empty">Žiadna linka nezodpovedá hľadaniu.</string>
     <string name="lines_filter_all">Všetky</string>
     <string name="lines_direction_prefix">Smer: %1$s</string>
     <string name="lines_direction_numbered">Smer %1$d</string>

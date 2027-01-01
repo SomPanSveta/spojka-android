@@ -134,6 +134,44 @@ fun ConnectionDetailScreen(
     ) {
         TripCompanionService.start(context, itinerary)
     }
+    var selectedReminderLeadMin by remember(itinerary, serviceDate) { mutableStateOf<Int?>(null) }
+    var reminderFeedbackText by remember(itinerary, serviceDate) { mutableStateOf<String?>(null) }
+    var pendingReminderLeadMin by remember { mutableStateOf<Int?>(null) }
+
+    fun applyReminderSelection(leadMin: Int) {
+        if (selectedReminderLeadMin == leadMin) {
+            DepartureReminderScheduler.cancel(context, itinerary, serviceDate, leadMin)
+            selectedReminderLeadMin = null
+            reminderFeedbackText = context.getString(R.string.detail_reminder_cancelled)
+            return
+        }
+        selectedReminderLeadMin?.let { prev ->
+            DepartureReminderScheduler.cancel(context, itinerary, serviceDate, prev)
+        }
+        when (DepartureReminderScheduler.schedule(context, itinerary, serviceDate, leadMin)) {
+            is ReminderScheduleOutcome.Scheduled -> {
+                selectedReminderLeadMin = leadMin
+                reminderFeedbackText = context.getString(R.string.detail_reminder_scheduled, leadMin)
+            }
+            ReminderScheduleOutcome.DepartureTooSoon -> {
+                reminderFeedbackText = context.getString(R.string.detail_reminder_too_soon)
+            }
+            ReminderScheduleOutcome.NoTransitLeg,
+            is ReminderScheduleOutcome.Failed -> {
+                reminderFeedbackText = null
+            }
+        }
+    }
+
+    val reminderPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) {
+        val pending = pendingReminderLeadMin
+        pendingReminderLeadMin = null
+        if (pending != null) {
+            applyReminderSelection(pending)
+        }
+    }
     val companionState by TripCompanionStateHolder.activeTrip.collectAsStateWithLifecycle()
     val isTrackingThis = companionState != null && companionState?.itinerary == itinerary
     val expandedIntermediates = remember { mutableStateMapOf<Int, Boolean>() }
@@ -408,6 +446,33 @@ fun ConnectionDetailScreen(
                         itinerary = itinerary,
                         onShowItineraryOnMap = { onShowOnFullMap(itinerary) },
                     )
+                }
+            }
+
+            // One-tap Departure Reminder ("Pripomenúť 5 / 10 min pred")
+            if (itinerary.transitLegs.isNotEmpty()) {
+                item(key = "departure_reminder_card") {
+                    Box(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp)) {
+                        DepartureReminderCard(
+                            selectedLeadMinutes = selectedReminderLeadMin,
+                            feedbackText = reminderFeedbackText,
+                            onSelectLeadMinutes = { leadMin ->
+                                val isToggleOff = selectedReminderLeadMin == leadMin
+                                if (!isToggleOff &&
+                                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                    ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.POST_NOTIFICATIONS,
+                                    ) != PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    pendingReminderLeadMin = leadMin
+                                    reminderPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    applyReminderSelection(leadMin)
+                                }
+                            },
+                        )
+                    }
                 }
             }
 

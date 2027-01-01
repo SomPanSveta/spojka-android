@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.text.Normalizer
 import java.time.Clock
 import java.time.ZoneId
 
@@ -22,6 +23,7 @@ data class LineTimetableUiState(
     val isLoadingRoutes: Boolean = true,
     val allRoutes: List<Route> = emptyList(),
     val filteredRoutes: List<Route> = emptyList(),
+    val searchQuery: String = "",
     val selectedCategory: TransportVisualCategory? = null,
     val availableCategories: List<TransportVisualCategory> = emptyList(),
     // Route detail (directions + stop sequence)
@@ -72,7 +74,8 @@ class LineTimetableViewModel(
                     allRoutes = routes,
                     availableCategories = categories,
                     selectedCategory = cat,
-                    filteredRoutes = filterRoutesByCategory(routes, cat),
+                    searchQuery = "",
+                    filteredRoutes = filterRoutes(routes, cat, ""),
                     selectedRoute = null,
                     selectedStop = null,
                 )
@@ -85,7 +88,16 @@ class LineTimetableViewModel(
             val next = if (current.selectedCategory == category) null else category
             current.copy(
                 selectedCategory = next,
-                filteredRoutes = filterRoutesByCategory(current.allRoutes, next),
+                filteredRoutes = filterRoutes(current.allRoutes, next, current.searchQuery),
+            )
+        }
+    }
+
+    fun updateSearchQuery(query: String) {
+        _uiState.update { current ->
+            current.copy(
+                searchQuery = query,
+                filteredRoutes = filterRoutes(current.allRoutes, current.selectedCategory, query),
             )
         }
     }
@@ -179,11 +191,31 @@ class LineTimetableViewModel(
         }
     }
 
-    private fun filterRoutesByCategory(
+    private fun filterRoutes(
         routes: List<Route>,
         category: TransportVisualCategory?,
+        query: String,
     ): List<Route> {
-        if (category == null) return routes
-        return routes.filter { TransportModeStyles.classify(it.routeType, it.shortName) == category }
+        val normalizedQuery = normalizeForSearch(query)
+        return routes.filter { route ->
+            val matchesCategory = category == null ||
+                TransportModeStyles.classify(route.routeType, route.shortName) == category
+            if (!matchesCategory) return@filter false
+            if (normalizedQuery.isEmpty()) return@filter true
+            normalizeForSearch(route.shortName).contains(normalizedQuery) ||
+                normalizeForSearch(route.longName.orEmpty()).contains(normalizedQuery)
+        }
+    }
+
+    private fun normalizeForSearch(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return ""
+        return Normalizer.normalize(trimmed, Normalizer.Form.NFD)
+            .replace(DIACRITICS_REGEX, "")
+            .lowercase()
+    }
+
+    private companion object {
+        val DIACRITICS_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
     }
 }

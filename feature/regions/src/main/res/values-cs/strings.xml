@@ -60,6 +60,8 @@
     <string name="schemas_refresh_pdf">Aktualizovat schéma</string>
     <string name="schemas_delete_pdf">Smazat offline kopii</string>
     <string name="schemas_deleted_message">Offline kopie byla smazána. Klepnutím ji můžete znovu stáhnout.</string>
+    <string name="schemas_deleted_title">Offline kopie byla smazána</string>
+    <string name="schemas_deleted_subtitle">Klepnutím níže ji můžete kdykoli znovu stáhnout.</string>
     <string name="schemas_downloading">Stahuji oficiální schéma %1$s (%2$s)…</string>
     <string name="schemas_download_error_title">Schéma se nepodařilo načíst</string>
     <string name="schemas_download_error_fallback">Zkontrolujte připojení k internetu a zkuste to znovu.</string>

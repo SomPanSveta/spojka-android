@@ -448,9 +448,10 @@ internal fun InlinePlaceSuggestionsPanel(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = stringResource(R.string.picker_empty),
+                        text = stringResource(R.string.picker_no_results),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
                     )
                     IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
                         Icon(

@@ -115,6 +115,7 @@ interface SearchRepository {
         lat: Double,
         lon: Double,
     )
+    suspend fun deletePinnedShortcut(type: ShortcutType) {}
 
     suspend fun pinRoute(route: PinnedRoute)
     suspend fun unpinRoute(regionId: String, originId: String, destId: String)
@@ -126,6 +127,8 @@ interface SearchRepository {
         destStopId: String?,
         destStopName: String?,
     )
+    suspend fun deleteSearchHistoryEntry(id: Long) {}
+    suspend fun clearSearchHistory(regionId: String) {}
 
     suspend fun searchStopsGrouped(regionId: String, query: String, limit: Int = 20): List<StopGroup>
     suspend fun searchAddresses(query: String, bbox: BoundingBox?, limit: Int = 6): GeocoderResult
@@ -253,6 +256,10 @@ class DefaultSearchRepository(
         )
     }
 
+    override suspend fun deletePinnedShortcut(type: ShortcutType) {
+        pinnedShortcutDao.getByType(type.name)?.let { pinnedShortcutDao.deleteById(it.id) }
+    }
+
     override suspend fun pinRoute(route: PinnedRoute) {
         pinnedRouteDao.upsert(PinnedRouteEntity.fromModel(route))
     }
@@ -282,6 +289,14 @@ class DefaultSearchRepository(
             )
         )
         searchHistoryDao.trimTo(keepCount = 50)
+    }
+
+    override suspend fun deleteSearchHistoryEntry(id: Long) {
+        searchHistoryDao.deleteById(id)
+    }
+
+    override suspend fun clearSearchHistory(regionId: String) {
+        searchHistoryDao.clearForRegion(regionId)
     }
 
     override suspend fun searchStopsGrouped(regionId: String, query: String, limit: Int): List<StopGroup> =

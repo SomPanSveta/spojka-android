@@ -358,6 +358,13 @@ fun TransitMapScreen(
         BackHandler(enabled = uiState.isMapSearchOpen) {
             viewModel.onCloseMapSearch()
         }
+        BackHandler(enabled = hasBottomSheet && !uiState.isMapSearchOpen) {
+            if (isBottomSheetExpanded) {
+                isBottomSheetExpanded = false
+            } else {
+                viewModel.onDismissBottomSheet()
+            }
+        }
 
         Column(
             modifier = Modifier

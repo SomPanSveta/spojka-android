@@ -15,6 +15,9 @@
     <string name="more_favorites_title">Obľúbené zastávky</string>
     <string name="more_favorites_empty">Zatiaľ nemáte žiadne obľúbené zastávky. Pridajte ich hviezdičkou v Odchodoch alebo na Mape.</string>
     <string name="more_refresh_cd">Obnoviť mimoriadnosti</string>
+    <string name="more_overview_active_region_label">Aktívny poriadok</string>
+    <string name="more_overview_no_region">Žiadny stiahnutý poriadok</string>
+    <string name="more_overview_installed_count">Stiahnuté poriadky: %1$d</string>
 
     <string name="exit_dialog_title">Ukončiť aplikáciu?</string>
     <string name="exit_dialog_message">Naozaj chcete ukončiť aplikáciu Spojka?</string>

@@ -136,6 +136,10 @@ class SearchViewModelsTest {
                 PinnedShortcut(2L, type, label, regionId, stopId, stopName, lat, lon)
         }
 
+        override suspend fun deletePinnedShortcut(type: ShortcutType) {
+            shortcutsFlow.value = shortcutsFlow.value.filterNot { it.type == type }
+        }
+
         override suspend fun pinRoute(route: PinnedRoute) {
             val assigned = if (route.id == 0L) route.copy(id = nextPinnedRouteId++) else route
             pinnedRoutesFlow.value = pinnedRoutesFlow.value.filterNot {
@@ -164,6 +168,14 @@ class SearchViewModelsTest {
 
         override suspend fun recordSearchHistory(regionId: String, queryLabel: String, destStopId: String?, destStopName: String?) {
             historyFlow.value = listOf(SearchHistoryEntry(1L, regionId, queryLabel, destStopId, destStopName, 1_000L))
+        }
+
+        override suspend fun deleteSearchHistoryEntry(id: Long) {
+            historyFlow.value = historyFlow.value.filterNot { it.id == id }
+        }
+
+        override suspend fun clearSearchHistory(regionId: String) {
+            historyFlow.value = historyFlow.value.filterNot { it.regionId == regionId }
         }
 
         override suspend fun searchStopsGrouped(regionId: String, query: String, limit: Int): List<StopGroup> {
@@ -1284,5 +1296,44 @@ class SearchViewModelsTest {
         advanceUntilIdle()
         assertEquals(ResultsEmptyReason.NO_ROUTE, vm.uiState.value.emptyReason)
         assertNull(vm.uiState.value.errorMessage)
+    }
+
+    @Test
+    fun `HomeSearchViewModel saves GPS shortcut, removes shortcut, and deletes or clears search history`() = runTest {
+        val repo = FakeSearchRepository()
+        val locProvider = object : UserLocationProvider {
+            override suspend fun getLastKnownLocation(): LocationSnapshot = LocationSnapshot(49.1900, 16.6120)
+        }
+        val vm = HomeSearchViewModel(repo, locProvider, fixedClock, pragueZone)
+        advanceUntilIdle()
+
+        // Save GPS CoordinatePlace as SHORTCUT_HOME
+        vm.openPlacePicker(PlacePickerTarget.SHORTCUT_HOME)
+        vm.onPlaceSelected(RoutePlace.CoordinatePlace(49.201, 16.605, label = "Aktuálna poloha (GPS)"))
+        advanceUntilIdle()
+        assertEquals("Aktuálna poloha (GPS)", vm.uiState.value.homeShortcut?.stopName)
+        assertTrue(vm.uiState.value.homeShortcut?.stopId?.startsWith("coord_") == true)
+
+        // Delete shortcut
+        vm.openPlacePicker(PlacePickerTarget.SHORTCUT_HOME)
+        vm.clearPinnedShortcut(ShortcutType.HOME)
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.homeShortcut)
+        assertNull(vm.uiState.value.activePickerTarget)
+
+        // Delete single history item and clear remaining region history
+        val e1 = SearchHistoryEntry(10L, "cz_brno_jmk", "A → B", "S1", "B", 200L)
+        val e2 = SearchHistoryEntry(11L, "cz_brno_jmk", "C → D", "S2", "D", 100L)
+        repo.historyFlow.value = listOf(e1, e2)
+        advanceUntilIdle()
+        assertEquals(2, vm.uiState.value.searchHistory.size)
+
+        vm.deleteHistoryEntry(e1)
+        advanceUntilIdle()
+        assertEquals(listOf(11L), vm.uiState.value.searchHistory.map { it.id })
+
+        vm.clearSearchHistory()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.searchHistory.isEmpty())
     }
 }

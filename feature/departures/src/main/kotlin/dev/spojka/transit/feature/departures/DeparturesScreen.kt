@@ -187,6 +187,7 @@ fun DeparturesScreen(
 
             DeparturesModeTab.LINES -> LineBrowserAndTimetableHost(
                 viewModel = lineTimetableViewModel,
+                onOpenRegions = onOpenRegions,
             )
         }
     }

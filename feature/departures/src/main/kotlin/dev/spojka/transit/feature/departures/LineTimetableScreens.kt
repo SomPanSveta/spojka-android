@@ -1,5 +1,6 @@
 package dev.spojka.transit.feature.departures
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -21,11 +22,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DirectionsTransit
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -33,9 +37,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,12 +63,20 @@ import dev.spojka.transit.core.ui.theme.TransportVisualCategory
 @Composable
 fun LineBrowserAndTimetableHost(
     viewModel: LineTimetableViewModel,
+    onOpenRegions: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     val selectedRoute = state.selectedRoute
     val selectedStop = state.selectedStop
+
+    BackHandler(enabled = selectedStop != null) {
+        viewModel.navigateBackFromTimetable()
+    }
+    BackHandler(enabled = selectedRoute != null && selectedStop == null) {
+        viewModel.navigateBackFromRoute()
+    }
 
     when {
         selectedRoute != null && selectedStop != null -> StopPoleTimetableScreen(
@@ -87,6 +102,8 @@ fun LineBrowserAndTimetableHost(
         else -> LineBrowserScreen(
             state = state,
             onSelectCategory = viewModel::selectCategory,
+            onSearchQueryChange = viewModel::updateSearchQuery,
+            onOpenRegions = onOpenRegions,
             onSelectRoute = viewModel::selectRoute,
             modifier = modifier,
         )
@@ -99,6 +116,8 @@ fun LineBrowserScreen(
     state: LineTimetableUiState,
     onSelectCategory: (TransportVisualCategory?) -> Unit,
     onSelectRoute: (Route) -> Unit,
+    onSearchQueryChange: (String) -> Unit = {},
+    onOpenRegions: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     if (state.isLoadingRoutes) {
@@ -117,12 +136,38 @@ fun LineBrowserScreen(
                 icon = Icons.Rounded.DirectionsTransit,
                 title = stringResource(R.string.dep_empty_no_region_title),
                 subtitle = stringResource(R.string.dep_empty_no_region_body),
+                actionLabel = onOpenRegions?.let { stringResource(R.string.dep_open_regions) },
+                onAction = onOpenRegions,
             )
         }
         return
     }
 
     Column(modifier = modifier.fillMaxSize()) {
+        OutlinedTextField(
+            value = state.searchQuery,
+            onValueChange = onSearchQueryChange,
+            placeholder = { Text(stringResource(R.string.lines_search_placeholder)) },
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+            trailingIcon = if (state.searchQuery.isNotEmpty()) {
+                {
+                    IconButton(onClick = { onSearchQueryChange("") }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.lines_search_clear),
+                        )
+                    }
+                }
+            } else {
+                null
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 10.dp),
+        )
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -147,6 +192,33 @@ fun LineBrowserScreen(
 
         val floatingPillBottomClearance =
             108.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+        if (state.filteredRoutes.isEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.lines_search_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TextButton(
+                    onClick = {
+                        onSearchQueryChange("")
+                        if (state.selectedCategory != null) {
+                            onSelectCategory(null)
+                        }
+                    },
+                ) {
+                    Text(stringResource(R.string.dep_filter_reset))
+                }
+            }
+            return
+        }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -426,8 +498,17 @@ fun StopPoleTimetableScreen(
 
         val floatingPillBottomClearance =
             108.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val listState = rememberLazyListState()
+
+        LaunchedEffect(route.routeId, stop.stopId, selectedDayKind, rows) {
+            val nextIdx = rows.indexOfFirst { r -> r.minutes.any { it.isNextDeparture } }
+            if (nextIdx >= 0) {
+                listState.scrollToItem((nextIdx - 1).coerceAtLeast(0))
+            }
+        }
 
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = floatingPillBottomClearance),
         ) {

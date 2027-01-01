@@ -5,6 +5,22 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.29.0] - 2027-01-01
+
+### Added
+- **System `BackHandler` support in Departures & Map:** added back-button handling in `LineBrowserAndTimetableHost` (steps back from stop timetable to route detail and line list; added `androidx.activity.compose` dependency to `:feature:departures`) and in `TransitMapScreen` (collapses an expanded bottom sheet or dismisses the active sheet when search is closed).
+- **Line search, empty CTA & next-departure auto-scroll:** added diacritics-insensitive line search (`searchQuery`, `updateSearchQuery`, `filterRoutes` matching `shortName`/`longName` and resetting on region reload) and empty-region CTA (`onOpenRegions`) in `LineBrowserScreen`, plus `rememberLazyListState` auto-scroll to the upcoming departure in `StopPoleTimetableScreen`.
+- **Departure reminders in `ConnectionDetailScreen`:** wired `DepartureReminderCard` (5 / 10 min before departure via `DepartureReminderScheduler.schedule`/`cancel`) above the trip-companion CTA with feedback text and contextual `POST_NOTIFICATIONS` permission request on API 33+.
+- **Search history management & *Viac* status card:** added single-entry deletion (`SearchHistoryDao.deleteById`) and *Vymazať* clear-all action on `HomeSearchScreen` (plus `deletePinnedShortcut`, `deleteSearchHistoryEntry`, `clearSearchHistory` on `SearchRepository` / `HomeSearchViewModel`), and added `overview_status_card` at the top of *Viac → Prehľad* in `SpojAppShell` showing the active region, installed pack count, and shortcuts to *Regióny* and *Schémy*.
+- **Unit tests:** added `LineTimetableViewModel` route-filtering/region-reset test in `DeparturesViewModelTest.kt` and GPS shortcut / shortcut removal / history delete-and-clear test in `SearchViewModelsTest.kt`.
+
+### Changed
+- **Polished `PlaceSearchSheet` for *Domov* / *Práca*:** added `FocusRequester` auto-focus, trailing clear `×` button, 1-tap GPS *"Použiť aktuálnu polohu"* option for all targets, and *"Odstrániť skratku"* (`canRemoveShortcut` / `onRemoveShortcut`).
+- **Polished `OfflineSchemasScreen`:** auto-collapses the info strip when zoomed in (`zoom <= 1.05f` with `AnimatedVisibility`) and transitions to a dedicated neutral `PdfSchemaUiState.Deleted` state after deleting an offline PDF instead of displaying a red error state.
+
+### Fixed
+- **Accurate empty search-suggestion copy:** replaced the misleading `picker_empty` prompt with `picker_no_results` in `InlinePlaceSuggestionsPanel` and `PlaceSearchSheet` when a query of 2+ characters returns zero matches.
+
 ## [0.28.0] - 2027-01-01
 
 ### Added

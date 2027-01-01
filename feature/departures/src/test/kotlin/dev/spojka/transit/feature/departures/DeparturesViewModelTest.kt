@@ -566,4 +566,39 @@ class DeparturesViewModelTest {
         advanceUntilIdle()
         assertEquals("HL_STATION", vm.uiState.value.selectedStopGroup?.primaryStop?.stopId)
     }
+
+    @Test
+    fun `LineTimetableViewModel filters routes by shortName and diacritics-insensitive longName and resets on region switch`() = runTest {
+        val repo = FakeDeparturesRepository()
+        repo.routesOverride = listOf(
+            Route(routeId = "R1", shortName = "1", longName = "Řečkovice – Bystrc", routeType = RouteType.TRAM),
+            Route(routeId = "R44", shortName = "44", longName = "Mendlovo náměstí – Lesná", routeType = RouteType.BUS),
+            Route(routeId = "RS2", shortName = "S2", longName = "Křenovice – Blansko", routeType = RouteType.RAIL),
+        )
+        val vm = LineTimetableViewModel(repo, fixedClock, pragueZone)
+        advanceUntilIdle()
+        assertEquals(3, vm.uiState.value.filteredRoutes.size)
+
+        // Match by shortName
+        vm.updateSearchQuery("44")
+        assertEquals(listOf("44"), vm.uiState.value.filteredRoutes.map { it.shortName })
+
+        // Match by diacritics-insensitive longName
+        vm.updateSearchQuery("reckovice")
+        assertEquals(listOf("1"), vm.uiState.value.filteredRoutes.map { it.shortName })
+
+        // Combined with category filter
+        vm.selectCategory(TransportVisualCategory.CITY_BUS)
+        assertTrue(vm.uiState.value.filteredRoutes.isEmpty())
+
+        vm.selectCategory(null)
+        vm.updateSearchQuery("s2")
+        assertEquals(listOf("S2"), vm.uiState.value.filteredRoutes.map { it.shortName })
+
+        // Region reload clears searchQuery cleanly
+        vm.loadRoutesForRegion("sk_trencin_tsk")
+        advanceUntilIdle()
+        assertEquals("", vm.uiState.value.searchQuery)
+        assertEquals(3, vm.uiState.value.filteredRoutes.size)
+    }
 }

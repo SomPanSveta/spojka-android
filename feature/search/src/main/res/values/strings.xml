@@ -42,6 +42,9 @@
     <string name="home_nearby_title">Blízke zastávky</string>
     <string name="home_nearby_no_gps">Povoľte polohu pre zobrazenie najbližších zastávok.</string>
     <string name="home_history_title">Nedávne hľadania</string>
+    <string name="home_history_clear">Vymazať</string>
+    <string name="home_history_delete_cd">Odstrániť z histórie</string>
+    <string name="shortcut_remove_action">Odstrániť skratku</string>
     <string name="home_expiry_banner_soon">Cestovný poriadok regiónu vyprší o %1$d dni.</string>
     <string name="home_expiry_banner_expired">Cestovný poriadok regiónu vypršal — odporúčame aktualizáciu.</string>
     <string name="home_open_regions">Správca regiónov</string>
@@ -62,6 +65,9 @@
     <string name="picker_platform_item">Nástupište %1$s</string>
     <string name="picker_addresses_offline">Vyhľadávanie adries vyžaduje pripojenie.</string>
     <string name="picker_empty">Zadajte aspoň 2 znaky alebo vyberte Moju polohu.</string>
+    <string name="picker_no_results">Žiadna zastávka ani adresa sa nenašla. Skontrolujte aktívny región.</string>
+    <string name="picker_use_current_location">Použiť aktuálnu polohu</string>
+    <string name="picker_current_location_saved_label">Aktuálna poloha (GPS)</string>
 
     <!-- Connection Results -->
     <string name="results_title">Nájdené spojenia</string>

@@ -123,6 +123,9 @@ interface SearchHistoryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entity: SearchHistoryEntity): Long
 
+    @Query("DELETE FROM search_history WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
     @Query("DELETE FROM search_history WHERE region_id = :regionId")
     suspend fun clearForRegion(regionId: String)
 

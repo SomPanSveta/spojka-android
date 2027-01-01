@@ -6,6 +6,11 @@ import android.graphics.Canvas
 import android.graphics.Color as AndroidColor
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -96,6 +101,7 @@ private sealed interface PdfSchemaUiState {
         val fileSizeBytes: Long,
     ) : PdfSchemaUiState
     data class Error(val message: String) : PdfSchemaUiState
+    data object Deleted : PdfSchemaUiState
 }
 
 /**
@@ -273,9 +279,7 @@ fun OfflineSchemasScreen(
                                     }
                                     cacheVersion++
                                     forceRedownload = false
-                                    uiState = PdfSchemaUiState.Error(
-                                        context.getString(R.string.schemas_deleted_message),
-                                    )
+                                    uiState = PdfSchemaUiState.Deleted
                                 }
                             },
                         ) {
@@ -330,33 +334,39 @@ fun OfflineSchemasScreen(
             }
         }
 
-        // Compact Official Info Strip
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        // Compact Official Info Strip (auto-collapses while zoomed in for maximum map area)
+        AnimatedVisibility(
+            visible = zoom <= 1.05f,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut(),
         ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
-                Text(
-                    text = selectedSchema.title.forLocale(localeTag),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = selectedSchema.subtitle.forLocale(localeTag),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = selectedSchema.title.forLocale(localeTag),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = selectedSchema.subtitle.forLocale(localeTag),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
 
@@ -406,6 +416,50 @@ fun OfflineSchemasScreen(
                                 color = Color(0xFF1F2937),
                                 textAlign = TextAlign.Center,
                             )
+                        }
+                    }
+
+                    is PdfSchemaUiState.Deleted -> {
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CloudDownload,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(44.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.schemas_deleted_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF111827),
+                                textAlign = TextAlign.Center,
+                            )
+                            Text(
+                                text = stringResource(R.string.schemas_deleted_subtitle),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF4B5563),
+                                textAlign = TextAlign.Center,
+                            )
+                            Button(
+                                onClick = {
+                                    forceRedownload = true
+                                    reloadNonce++
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CloudDownload,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(R.string.schemas_download_button, selectedSchema.approximateSizeLabel))
+                            }
                         }
                     }
 

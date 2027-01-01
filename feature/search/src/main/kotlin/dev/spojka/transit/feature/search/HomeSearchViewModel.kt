@@ -373,6 +373,13 @@ class HomeSearchViewModel(
         _uiState.update { it.copy(activePickerTarget = null) }
     }
 
+    fun clearPinnedShortcut(type: ShortcutType) {
+        _uiState.update { it.copy(activePickerTarget = null) }
+        viewModelScope.launch {
+            repository.deletePinnedShortcut(type)
+        }
+    }
+
     fun onPlaceSelected(place: RoutePlace) {
         val target = _uiState.value.activePickerTarget ?: return
         val regionId = _uiState.value.activeRegion?.regionId
@@ -716,6 +723,19 @@ class HomeSearchViewModel(
         }
         if (_uiState.value.origin != null) {
             launchSearch()
+        }
+    }
+
+    fun deleteHistoryEntry(entry: SearchHistoryEntry) {
+        viewModelScope.launch {
+            repository.deleteSearchHistoryEntry(entry.id)
+        }
+    }
+
+    fun clearSearchHistory() {
+        val regionId = _uiState.value.activeRegion?.regionId ?: return
+        viewModelScope.launch {
+            repository.clearSearchHistory(regionId)
         }
     }
 

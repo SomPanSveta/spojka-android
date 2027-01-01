@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DirectionsTransit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -33,11 +34,16 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -62,9 +68,17 @@ fun PlaceSearchSheet(
     onPlaceSelected: (RoutePlace) -> Unit,
     onRouteSelected: (Route) -> Unit,
     onDismiss: () -> Unit,
+    canRemoveShortcut: Boolean = false,
+    onRemoveShortcut: (() -> Unit)? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val focusRequester = remember { FocusRequester() }
+    val isShortcutTarget = target == PlacePickerTarget.SHORTCUT_HOME || target == PlacePickerTarget.SHORTCUT_WORK
+
+    LaunchedEffect(Unit) {
+        runCatching { focusRequester.requestFocus() }
+    }
 
     val title = when (target) {
         PlacePickerTarget.ORIGIN -> stringResource(R.string.picker_title_origin)
@@ -83,23 +97,58 @@ fun PlaceSearchSheet(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(text = title, style = MaterialTheme.typography.titleMedium)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                if (canRemoveShortcut && onRemoveShortcut != null) {
+                    TextButton(onClick = onRemoveShortcut) {
+                        Text(
+                            text = stringResource(R.string.shortcut_remove_action),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
 
             OutlinedTextField(
                 value = state.query,
                 onValueChange = { viewModel.onQueryChanged(regionId, it) },
                 placeholder = { Text(stringResource(R.string.picker_search_hint)) },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                trailingIcon = if (state.query.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { viewModel.onQueryChanged(regionId, "") }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.action_clear),
+                            )
+                        }
+                    }
+                } else {
+                    null
+                },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester),
             )
 
             if (state.isSearching) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(2.dp))
             }
 
-            if (currentLocation != null && (target == PlacePickerTarget.ORIGIN || target == PlacePickerTarget.DESTINATION)) {
-                val myLocLabel = stringResource(R.string.search_my_location)
+            if (currentLocation != null) {
+                val locRowLabel = stringResource(
+                    if (isShortcutTarget) R.string.picker_use_current_location else R.string.search_my_location
+                )
+                val gpsSavedLabel = stringResource(R.string.picker_current_location_saved_label)
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -108,7 +157,7 @@ fun PlaceSearchSheet(
                                 RoutePlace.CoordinatePlace(
                                     lat = currentLocation.lat,
                                     lon = currentLocation.lon,
-                                    label = null,
+                                    label = if (isShortcutTarget) gpsSavedLabel else null,
                                 )
                             )
                         },
@@ -121,7 +170,7 @@ fun PlaceSearchSheet(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(Icons.Rounded.MyLocation, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Text(text = myLocLabel, style = MaterialTheme.typography.titleSmall)
+                        Text(text = locRowLabel, style = MaterialTheme.typography.titleSmall)
                     }
                 }
             }
@@ -345,10 +394,24 @@ fun PlaceSearchSheet(
                     }
                 }
 
-                if (state.query.length < 2 && state.matchingRoutes.isEmpty()) {
+                if (state.query.trim().length < 2 && state.matchingRoutes.isEmpty()) {
                     item(key = "picker_hint") {
                         Text(
                             text = stringResource(R.string.picker_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
+                } else if (!state.isSearching &&
+                    state.query.trim().length >= 2 &&
+                    state.stopGroups.isEmpty() &&
+                    state.addresses.isEmpty() &&
+                    state.matchingRoutes.isEmpty()
+                ) {
+                    item(key = "picker_no_results") {
+                        Text(
+                            text = stringResource(R.string.picker_no_results),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 8.dp),

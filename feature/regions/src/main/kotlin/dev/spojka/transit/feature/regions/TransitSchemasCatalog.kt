@@ -242,8 +242,8 @@ object TransitSchemasCatalog {
     )
 
     val allSchemas: List<OfficialTransitSchema> = listOf(
-        brnoNight,
         brnoDay,
+        brnoNight,
         jmkFull,
         prahaMetro,
         prahaRail,

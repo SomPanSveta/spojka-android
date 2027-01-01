@@ -41,10 +41,15 @@ class TransitSchemasCatalogTest {
     @Test
     fun `defaultSchemaForRegion and orderedForRegion prioritize active region and fall back safely`() {
         assertEquals(
-            TransitSchemasCatalog.SCHEMA_BRNO_NIGHT,
+            TransitSchemasCatalog.SCHEMA_BRNO_DAY,
             TransitSchemasCatalog.defaultSchemaForRegion(RegionRegistry.REGION_BRNO_JMK).id,
         )
-        assertEquals(3, TransitSchemasCatalog.schemasForRegion(RegionRegistry.REGION_BRNO_JMK).size)
+        val brnoSchemas = TransitSchemasCatalog.schemasForRegion(RegionRegistry.REGION_BRNO_JMK)
+        assertEquals(3, brnoSchemas.size)
+        assertTrue(
+            brnoSchemas.indexOfFirst { it.id == TransitSchemasCatalog.SCHEMA_BRNO_DAY } <
+                brnoSchemas.indexOfFirst { it.id == TransitSchemasCatalog.SCHEMA_BRNO_NIGHT },
+        )
 
         assertEquals(
             TransitSchemasCatalog.SCHEMA_PRAHA_METRO,

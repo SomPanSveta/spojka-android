@@ -191,7 +191,7 @@ fun MapLibreTransitHost(
     // Reads cached style JSON from disk first for instant (<50ms) basemap startup, and
     // silently refreshes the cached file in the background when older than 24h.
     val styleUrl = OpenFreeMapStyles.styleUrlForTheme(isDarkTheme)
-    LaunchedEffect(mapLibreMap, styleUrl) {
+    LaunchedEffect(mapLibreMap, styleUrl, isDarkTheme) {
         val map = mapLibreMap ?: return@LaunchedEffect
         loadedStyle = null
         registeredIconIds.clear()
@@ -209,7 +209,7 @@ fun MapLibreTransitHost(
             // Disable MapLibre's default 300ms symbol cross-fade so vehicle badges appear immediately
             // at full opacity on every zoom level without fading out between GeoJSON updates.
             style.transition = TransitionOptions(0, 0, false)
-            TransitBaseMapStyler.applyToStyle(style)
+            TransitBaseMapStyler.applyToStyle(style, isDarkTheme = isDarkTheme)
             installTransitLayers(
                 style = style,
                 markerRenderer = markerRenderer,

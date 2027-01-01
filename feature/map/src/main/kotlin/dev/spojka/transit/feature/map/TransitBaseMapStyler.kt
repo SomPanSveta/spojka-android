@@ -46,6 +46,13 @@ internal sealed interface BaseLayerTuning {
         val lineOpacity: Float? = null,
         val ensureVisible: Boolean = false,
     ) : BaseLayerTuning
+    data class RecolorSymbol(
+        val textColorHex: String,
+        val textHaloColorHex: String,
+        val textHaloWidth: Float? = null,
+        val iconOpacity: Float? = null,
+        val textOpacity: Float? = null,
+    ) : BaseLayerTuning
 }
 
 /**
@@ -82,6 +89,40 @@ internal object TransitBaseMapStyler {
 
     const val CRISP_RAIL_TRACK_HEX = "#7E8DA1"
     const val CRISP_RAIL_TUNNEL_HEX = "#9AA7B8"
+
+    // Nordic Midnight Dark palette (matches SpojDarkColorScheme #0B1120)
+    const val DARK_BACKGROUND_HEX = "#0E1624"
+    const val DARK_WATER_FILL_HEX = "#091E36"
+    const val DARK_PARK_FILL_HEX = "#112523"
+    const val DARK_LANDUSE_FILL_HEX = "#121C2E"
+    const val DARK_BUILDING_FILL_HEX = "#1A263D"
+    const val DARK_BUILDING_OUTLINE_HEX = "#243452"
+    const val DARK_BUILDING_3D_HEX = "#1C2942"
+    const val DARK_WATERWAY_LINE_HEX = "#123456"
+
+    const val DARK_MOTORWAY_FILL_HEX = "#2D4263"
+    const val DARK_MOTORWAY_TUNNEL_HEX = "#1F2F48"
+    const val DARK_MOTORWAY_CASING_HEX = "#0B121F"
+
+    const val DARK_PRIMARY_FILL_HEX = "#263854"
+    const val DARK_PRIMARY_TUNNEL_HEX = "#1B283E"
+    const val DARK_PRIMARY_CASING_HEX = "#0B121F"
+
+    const val DARK_SECONDARY_FILL_HEX = "#203049"
+    const val DARK_SECONDARY_TUNNEL_HEX = "#182438"
+    const val DARK_SECONDARY_CASING_HEX = "#0D1524"
+
+    const val DARK_MINOR_ROAD_HEX = "#19263B"
+    const val DARK_MINOR_CASING_HEX = "#0E1624"
+    const val DARK_PATH_HEX = "#1E2D45"
+    const val DARK_BOUNDARY_HEX = "#33486B"
+
+    const val DARK_RAIL_TRACK_HEX = "#6B82A3"
+    const val DARK_RAIL_TUNNEL_HEX = "#4E627F"
+
+    const val DARK_SYMBOL_PRIMARY_TEXT_HEX = "#E2E8F0"
+    const val DARK_SYMBOL_SECONDARY_TEXT_HEX = "#B6C4D8"
+    const val DARK_SYMBOL_HALO_HEX = "#0B1120"
 
     const val MUTED_LANDMARK_POI_ICON_OPACITY = 0.30f
     const val MUTED_LANDMARK_POI_TEXT_OPACITY = 0.35f
@@ -149,13 +190,32 @@ internal object TransitBaseMapStyler {
         return normalized.startsWith("spoj-") || normalized.startsWith("spoj_")
     }
 
-    fun resolveTuning(layerId: String, kind: BaseLayerKind): BaseLayerTuning {
+    private val WATER_FILL_TOKENS = setOf("water", "ocean", "lake", "river", "basin")
+    private val PARK_FILL_TOKENS = setOf(
+        "park", "wood", "forest", "grass", "green", "meadow",
+        "garden", "cemetery", "wetland", "pitch", "stadium",
+    )
+    private val WATERWAY_LINE_TOKENS = setOf("waterway", "river", "stream", "canal")
+    private val BOUNDARY_LINE_TOKENS = setOf("boundary", "admin", "border")
+    private val PATH_LINE_TOKENS = setOf("path", "pedestrian", "footway", "track", "cycleway", "steps")
+    private val ROAD_LINE_TOKENS = setOf("road", "street", "bridge", "tunnel", "minor", "service", "aeroway")
+    private val PRIMARY_LABEL_TOKENS = setOf("place", "city", "town", "village", "capital", "label")
+
+    fun resolveTuning(
+        layerId: String,
+        kind: BaseLayerKind,
+        isDarkTheme: Boolean = false,
+    ): BaseLayerTuning {
         val normalized = layerId.trim().lowercase(Locale.ROOT)
         if (normalized.isEmpty() || isSpojkaCustomLayer(normalized)) {
             return BaseLayerTuning.Untouched
         }
         val tokens = normalized.split(TOKEN_SPLIT_REGEX).filter { it.isNotEmpty() }
         if (tokens.isEmpty()) return BaseLayerTuning.Untouched
+
+        if (isDarkTheme) {
+            return resolveDarkTuning(normalized, tokens, kind)
+        }
 
         return when (kind) {
             BaseLayerKind.BACKGROUND -> {
@@ -186,6 +246,152 @@ internal object TransitBaseMapStyler {
             BaseLayerKind.CIRCLE,
             BaseLayerKind.OTHER -> BaseLayerTuning.Untouched
         }
+    }
+
+    private fun resolveDarkTuning(
+        normalized: String,
+        tokens: List<String>,
+        kind: BaseLayerKind,
+    ): BaseLayerTuning = when (kind) {
+        BaseLayerKind.BACKGROUND -> {
+            BaseLayerTuning.RecolorBackground(DARK_BACKGROUND_HEX)
+        }
+
+        BaseLayerKind.FILL -> when {
+            normalized == "building" || tokens.first() == "building" || "building" in tokens ->
+                BaseLayerTuning.RecolorFill(
+                    fillColorHex = DARK_BUILDING_FILL_HEX,
+                    fillOpacity = 0.85f,
+                    fillOutlineColorHex = DARK_BUILDING_OUTLINE_HEX,
+                )
+            tokens.any { it in WATER_FILL_TOKENS } ->
+                BaseLayerTuning.RecolorFill(fillColorHex = DARK_WATER_FILL_HEX)
+            tokens.any { it in PARK_FILL_TOKENS } ->
+                BaseLayerTuning.RecolorFill(
+                    fillColorHex = DARK_PARK_FILL_HEX,
+                    fillOpacity = 0.82f,
+                )
+            else ->
+                BaseLayerTuning.RecolorFill(
+                    fillColorHex = DARK_LANDUSE_FILL_HEX,
+                    fillOpacity = 0.75f,
+                )
+        }
+
+        BaseLayerKind.FILL_EXTRUSION -> BaseLayerTuning.RecolorFillExtrusion(
+            colorHex = DARK_BUILDING_3D_HEX,
+            opacity = 0.65f,
+        )
+
+        BaseLayerKind.LINE -> resolveDarkLineTuning(tokens)
+
+        BaseLayerKind.SYMBOL -> resolveDarkSymbolTuning(tokens)
+
+        BaseLayerKind.CIRCLE,
+        BaseLayerKind.OTHER -> BaseLayerTuning.Untouched
+    }
+
+    private fun resolveDarkLineTuning(tokens: List<String>): BaseLayerTuning {
+        val isTunnel = "tunnel" in tokens
+        val isCasing = "casing" in tokens
+
+        if (tokens.any { it in RAIL_TRACK_LINE_TOKENS }) {
+            return if (isTunnel) {
+                BaseLayerTuning.RecolorLine(
+                    lineColorHex = DARK_RAIL_TUNNEL_HEX,
+                    lineOpacity = 0.72f,
+                    ensureVisible = true,
+                )
+            } else {
+                BaseLayerTuning.RecolorLine(
+                    lineColorHex = DARK_RAIL_TRACK_HEX,
+                    lineOpacity = 0.95f,
+                    ensureVisible = true,
+                )
+            }
+        }
+        if (tokens.any { it in WATERWAY_LINE_TOKENS }) {
+            return BaseLayerTuning.RecolorLine(lineColorHex = DARK_WATERWAY_LINE_HEX)
+        }
+        if (tokens.any { it in BOUNDARY_LINE_TOKENS }) {
+            return BaseLayerTuning.RecolorLine(lineColorHex = DARK_BOUNDARY_HEX, lineOpacity = 0.65f)
+        }
+        if ("motorway" in tokens) {
+            return when {
+                isCasing -> BaseLayerTuning.RecolorLine(lineColorHex = DARK_MOTORWAY_CASING_HEX)
+                isTunnel -> BaseLayerTuning.RecolorLine(lineColorHex = DARK_MOTORWAY_TUNNEL_HEX)
+                else -> BaseLayerTuning.RecolorLine(lineColorHex = DARK_MOTORWAY_FILL_HEX)
+            }
+        }
+        if ("trunk" in tokens || "primary" in tokens) {
+            return when {
+                isCasing -> BaseLayerTuning.RecolorLine(lineColorHex = DARK_PRIMARY_CASING_HEX)
+                isTunnel -> BaseLayerTuning.RecolorLine(lineColorHex = DARK_PRIMARY_TUNNEL_HEX)
+                else -> BaseLayerTuning.RecolorLine(lineColorHex = DARK_PRIMARY_FILL_HEX)
+            }
+        }
+        if ("secondary" in tokens || "tertiary" in tokens || "link" in tokens) {
+            return when {
+                isCasing -> BaseLayerTuning.RecolorLine(lineColorHex = DARK_SECONDARY_CASING_HEX)
+                isTunnel -> BaseLayerTuning.RecolorLine(lineColorHex = DARK_SECONDARY_TUNNEL_HEX)
+                else -> BaseLayerTuning.RecolorLine(lineColorHex = DARK_SECONDARY_FILL_HEX)
+            }
+        }
+        if (isCasing) {
+            return BaseLayerTuning.RecolorLine(lineColorHex = DARK_MINOR_CASING_HEX)
+        }
+        if (tokens.any { it in PATH_LINE_TOKENS }) {
+            return BaseLayerTuning.RecolorLine(lineColorHex = DARK_PATH_HEX)
+        }
+        if (tokens.any { it in ROAD_LINE_TOKENS }) {
+            return BaseLayerTuning.RecolorLine(lineColorHex = DARK_MINOR_ROAD_HEX)
+        }
+        return BaseLayerTuning.Untouched
+    }
+
+    private fun resolveDarkSymbolTuning(tokens: List<String>): BaseLayerTuning {
+        if (tokens.any { it in TRANSIT_SYMBOL_TOKENS }) {
+            return BaseLayerTuning.RecolorSymbol(
+                textColorHex = DARK_SYMBOL_PRIMARY_TEXT_HEX,
+                textHaloColorHex = DARK_SYMBOL_HALO_HEX,
+                textHaloWidth = 1.5f,
+            )
+        }
+        if ("poi" in tokens || "pois" in tokens) {
+            val isSubtleLandmarkLevel = "level" in tokens && ("2" in tokens || "3" in tokens)
+            return if (isSubtleLandmarkLevel || tokens.any { it in HIDEABLE_COMMERCIAL_POI_TOKENS }) {
+                BaseLayerTuning.Hide
+            } else {
+                BaseLayerTuning.RecolorSymbol(
+                    textColorHex = DARK_SYMBOL_SECONDARY_TEXT_HEX,
+                    textHaloColorHex = DARK_SYMBOL_HALO_HEX,
+                    textHaloWidth = 1.2f,
+                    iconOpacity = MUTED_LANDMARK_POI_ICON_OPACITY,
+                    textOpacity = MUTED_LANDMARK_POI_TEXT_OPACITY,
+                )
+            }
+        }
+        if ("shield" in tokens) {
+            return BaseLayerTuning.RecolorSymbol(
+                textColorHex = DARK_SYMBOL_SECONDARY_TEXT_HEX,
+                textHaloColorHex = DARK_SYMBOL_HALO_HEX,
+                textHaloWidth = 1.2f,
+                iconOpacity = MUTED_HIGHWAY_SHIELD_ICON_OPACITY,
+                textOpacity = MUTED_HIGHWAY_SHIELD_TEXT_OPACITY,
+            )
+        }
+        if (tokens.any { it in PRIMARY_LABEL_TOKENS }) {
+            return BaseLayerTuning.RecolorSymbol(
+                textColorHex = DARK_SYMBOL_PRIMARY_TEXT_HEX,
+                textHaloColorHex = DARK_SYMBOL_HALO_HEX,
+                textHaloWidth = 1.5f,
+            )
+        }
+        return BaseLayerTuning.RecolorSymbol(
+            textColorHex = DARK_SYMBOL_SECONDARY_TEXT_HEX,
+            textHaloColorHex = DARK_SYMBOL_HALO_HEX,
+            textHaloWidth = 1.3f,
+        )
     }
 
     private fun resolveFillTuning(normalized: String, tokens: List<String>): BaseLayerTuning {
@@ -283,16 +489,16 @@ internal object TransitBaseMapStyler {
         return BaseLayerTuning.Untouched
     }
 
-    fun applyToStyle(style: Style) {
+    fun applyToStyle(style: Style, isDarkTheme: Boolean = false) {
         val layers = runCatching { style.layers }.getOrDefault(emptyList())
         for (layer in layers) {
             runCatching {
-                applyToLayer(layer)
+                applyToLayer(layer, isDarkTheme = isDarkTheme)
             }
         }
     }
 
-    private fun applyToLayer(layer: Layer) {
+    private fun applyToLayer(layer: Layer, isDarkTheme: Boolean = false) {
         val layerId = layer.id ?: return
         val kind = when (layer) {
             is BackgroundLayer -> BaseLayerKind.BACKGROUND
@@ -303,7 +509,7 @@ internal object TransitBaseMapStyler {
             is CircleLayer -> BaseLayerKind.CIRCLE
             else -> BaseLayerKind.OTHER
         }
-        when (val tuning = resolveTuning(layerId, kind)) {
+        when (val tuning = resolveTuning(layerId, kind, isDarkTheme = isDarkTheme)) {
             BaseLayerTuning.Untouched -> Unit
             BaseLayerTuning.Hide -> {
                 layer.setProperties(PropertyFactory.visibility(Property.NONE))
@@ -313,6 +519,22 @@ internal object TransitBaseMapStyler {
                     PropertyFactory.iconOpacity(tuning.iconOpacity),
                     PropertyFactory.textOpacity(tuning.textOpacity),
                 )
+            }
+            is BaseLayerTuning.RecolorSymbol -> {
+                val symbolLayer = layer as? SymbolLayer ?: return
+                symbolLayer.setProperties(
+                    PropertyFactory.textColor(tuning.textColorHex),
+                    PropertyFactory.textHaloColor(tuning.textHaloColorHex),
+                )
+                if (tuning.textHaloWidth != null) {
+                    symbolLayer.setProperties(PropertyFactory.textHaloWidth(tuning.textHaloWidth))
+                }
+                if (tuning.iconOpacity != null) {
+                    symbolLayer.setProperties(PropertyFactory.iconOpacity(tuning.iconOpacity))
+                }
+                if (tuning.textOpacity != null) {
+                    symbolLayer.setProperties(PropertyFactory.textOpacity(tuning.textOpacity))
+                }
             }
             is BaseLayerTuning.RecolorBackground -> {
                 (layer as? BackgroundLayer)?.setProperties(

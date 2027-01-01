@@ -31,20 +31,28 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DirectionsTransit
 import androidx.compose.material.icons.rounded.Elevator
 import androidx.compose.material.icons.rounded.FormatListBulleted
+import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.People
+import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -57,11 +65,16 @@ import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -84,7 +97,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import dev.spojka.transit.core.database.region.StopGroup
 import dev.spojka.transit.core.model.ElevatorOutage
+import dev.spojka.transit.core.model.GtfsTime
 import dev.spojka.transit.core.model.OccupancyStatus
+import dev.spojka.transit.core.model.Stop
 import dev.spojka.transit.core.ui.components.ActiveRegionSwitcherBar
 import dev.spojka.transit.core.ui.components.DelayBadge
 import dev.spojka.transit.core.ui.components.EmptyStateCard
@@ -95,6 +110,11 @@ import dev.spojka.transit.core.ui.components.SkeletonList
 import dev.spojka.transit.core.ui.components.VehicleAttributeRow
 import dev.spojka.transit.core.ui.theme.ContrastUtils
 import kotlinx.coroutines.delay
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 
 private const val DEPARTURES_AUTO_REFRESH_INTERVAL_MS = 15_000L
 
@@ -109,6 +129,9 @@ fun DeparturesScreen(
     tripTimelineViewModel: TripTimelineViewModel,
     lineTimetableViewModel: LineTimetableViewModel,
     onTrackVehicleOnMap: (regionId: String, tripId: String, vehicleId: String?) -> Unit = { _, _, _ -> },
+    onShowStopOnMap: ((regionId: String, stop: Stop) -> Unit)? = null,
+    onNavigateFromStop: ((regionId: String, stop: Stop) -> Unit)? = null,
+    onNavigateToStop: ((regionId: String, stop: Stop) -> Unit)? = null,
     initialRegionId: String? = null,
     initialStopId: String? = null,
     activeRegionDisplayName: String? = null,
@@ -132,10 +155,12 @@ fun DeparturesScreen(
         state.selectedTab,
         state.activeRegionId,
         state.selectedStopGroup?.primaryStop?.stopId,
+        state.isCustomTime,
     ) {
         if (state.selectedTab != DeparturesModeTab.BOARD ||
             state.activeRegionId == null ||
-            state.selectedStopGroup == null
+            state.selectedStopGroup == null ||
+            state.isCustomTime
         ) {
             return@LaunchedEffect
         }
@@ -179,6 +204,12 @@ fun DeparturesScreen(
                 onSelectPlatformFilter = departuresViewModel::selectPlatformFilter,
                 onResetFilters = departuresViewModel::resetFilters,
                 onClickDeparture = departuresViewModel::openTripTimeline,
+                onSetCustomDateTime = departuresViewModel::setCustomDateTime,
+                onShiftTimeMinutes = departuresViewModel::shiftBoardTimeMinutes,
+                onResetToNow = departuresViewModel::resetToNow,
+                onShowStopOnMap = onShowStopOnMap,
+                onNavigateFromStop = onNavigateFromStop,
+                onNavigateToStop = onNavigateToStop,
                 activeRegionDisplayName = activeRegionDisplayName,
                 installedRegionOptions = installedRegionOptions,
                 onSwitchRegion = onSwitchRegion,
@@ -219,6 +250,12 @@ fun DeparturesBoardContent(
     onSelectPlatformFilter: (String?) -> Unit,
     onResetFilters: () -> Unit,
     onClickDeparture: (DepartureRowUiModel) -> Unit,
+    onSetCustomDateTime: (LocalDate, Int) -> Unit = { _, _ -> },
+    onShiftTimeMinutes: (Int) -> Unit = {},
+    onResetToNow: () -> Unit = {},
+    onShowStopOnMap: ((regionId: String, stop: Stop) -> Unit)? = null,
+    onNavigateFromStop: ((regionId: String, stop: Stop) -> Unit)? = null,
+    onNavigateToStop: ((regionId: String, stop: Stop) -> Unit)? = null,
     activeRegionDisplayName: String? = null,
     installedRegionOptions: List<QuickRegionChipOption> = emptyList(),
     onSwitchRegion: (String) -> Unit = {},
@@ -226,6 +263,8 @@ fun DeparturesBoardContent(
     modifier: Modifier = Modifier,
 ) {
     var showStopSwitcher by rememberSaveable { mutableStateOf(false) }
+    var showDateTimeDialog by remember { mutableStateOf(false) }
+    val shortDateFormatter = remember { DateTimeFormatter.ofPattern("d.M.") }
     val isStopSwitcherExpanded = showStopSwitcher || (state.selectedStopGroup == null && !state.isLoadingInitial)
     val floatingPillBottomClearance =
         108.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -353,7 +392,27 @@ fun DeparturesBoardContent(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        trailingIcon = if (state.searchQuery.isNotEmpty()) {
+                            {
+                                IconButton(onClick = { onSearchQueryChange("") }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = stringResource(R.string.dep_stop_search_clear),
+                                    )
+                                }
+                            }
+                        } else {
+                            null
+                        },
                     )
+                    if (state.searchQuery.trim().length >= 2 && state.searchResults.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.dep_stop_search_empty),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
+                    }
                     if (state.favoriteStops.isNotEmpty() && state.searchQuery.isBlank()) {
                         Row(
                             modifier = Modifier
@@ -400,6 +459,110 @@ fun DeparturesBoardContent(
                                     )
                                 }
                             }
+                        }
+                    }
+                }
+
+                // Quick time & stop actions strip (Now / custom time, +1 h, Map, From/To)
+                val activeRegionIdForActions = state.activeRegionId
+                val activePrimaryStop = state.selectedStopGroup?.primaryStop
+                if (activeRegionIdForActions != null && activePrimaryStop != null) {
+                    val today = remember { LocalDate.now() }
+                    val timeChipLabel = if (state.isCustomTime) {
+                        val cDate = state.customDate ?: today
+                        val cTime = GtfsTime.formatToDisplayTime(state.customTimeSec ?: 0)
+                        if (cDate == today) cTime else "${cDate.format(shortDateFormatter)} $cTime"
+                    } else {
+                        stringResource(R.string.dep_time_now)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (state.isCustomTime) {
+                            FilterChip(
+                                selected = true,
+                                onClick = { showDateTimeDialog = true },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Schedule,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                },
+                                label = { Text(timeChipLabel) },
+                            )
+                        } else {
+                            AssistChip(
+                                onClick = { showDateTimeDialog = true },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Schedule,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                },
+                                label = { Text(timeChipLabel) },
+                            )
+                        }
+                        AssistChip(
+                            onClick = { onShiftTimeMinutes(60) },
+                            label = { Text(stringResource(R.string.dep_time_plus_1h)) },
+                        )
+                        if (state.isCustomTime) {
+                            AssistChip(
+                                onClick = onResetToNow,
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                },
+                                label = { Text(stringResource(R.string.dep_time_reset_now)) },
+                            )
+                        }
+                        if (onShowStopOnMap != null) {
+                            AssistChip(
+                                onClick = { onShowStopOnMap(activeRegionIdForActions, activePrimaryStop) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Map,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                },
+                                label = { Text(stringResource(R.string.dep_action_show_on_map)) },
+                            )
+                        }
+                        if (onNavigateFromStop != null) {
+                            AssistChip(
+                                onClick = { onNavigateFromStop(activeRegionIdForActions, activePrimaryStop) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Navigation,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                },
+                                label = { Text(stringResource(R.string.dep_action_from_here)) },
+                            )
+                        }
+                        if (onNavigateToStop != null) {
+                            AssistChip(
+                                onClick = { onNavigateToStop(activeRegionIdForActions, activePrimaryStop) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Place,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                },
+                                label = { Text(stringResource(R.string.dep_action_to_here)) },
+                            )
                         }
                     }
                 }
@@ -479,12 +642,27 @@ fun DeparturesBoardContent(
                     ) { row ->
                         DepartureRowCard(
                             row = row,
+                            isCustomTime = state.isCustomTime,
                             onClick = { onClickDeparture(row) },
                         )
                     }
                 }
             }
         }
+    }
+    if (showDateTimeDialog) {
+        val today = remember { LocalDate.now() }
+        val nowSec = remember { LocalTime.now().toSecondOfDay() }
+        DeparturesDateTimeDialog(
+            initialDate = state.customDate ?: today,
+            initialTimeSec = state.customTimeSec ?: nowSec,
+            today = today,
+            onConfirm = { date, timeSec ->
+                showDateTimeDialog = false
+                onSetCustomDateTime(date, timeSec)
+            },
+            onDismiss = { showDateTimeDialog = false },
+        )
     }
 }
 
@@ -543,6 +721,7 @@ private fun DepartureFilterChipRow(
 @Composable
 private fun DepartureRowCard(
     row: DepartureRowUiModel,
+    isCustomTime: Boolean = false,
     onClick: () -> Unit,
 ) {
     val dep = row.departure
@@ -618,41 +797,50 @@ private fun DepartureRowCard(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    if (row.isRealtime && row.countdownMinutes <= 1) {
-                        dev.spojka.transit.core.ui.components.PulsingLiveDot(
-                            color = MaterialTheme.colorScheme.primary,
-                            size = 8.dp,
-                        )
-                    }
-                    AnimatedContent(
-                        targetState = row.countdownMinutes,
-                        transitionSpec = {
-                            (slideInVertically(tween(200)) { -it / 2 } + fadeIn(tween(180))) togetherWith
-                                (slideOutVertically(tween(160)) { it / 2 } + fadeOut(tween(140)))
-                        },
-                        label = "departure_countdown_tick",
-                    ) { minutes ->
-                        Text(
-                            text = formatCountdownText(minutes),
-                            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
-                            fontWeight = FontWeight.Bold,
-                            color = if (minutes <= 3) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
+                if (isCustomTime) {
+                    Text(
+                        text = row.formattedClockTime,
+                        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        if (row.isRealtime && row.countdownMinutes <= 1) {
+                            dev.spojka.transit.core.ui.components.PulsingLiveDot(
+                                color = MaterialTheme.colorScheme.primary,
+                                size = 8.dp,
+                            )
+                        }
+                        AnimatedContent(
+                            targetState = row.countdownMinutes,
+                            transitionSpec = {
+                                (slideInVertically(tween(200)) { -it / 2 } + fadeIn(tween(180))) togetherWith
+                                    (slideOutVertically(tween(160)) { it / 2 } + fadeOut(tween(140)))
                             },
-                        )
+                            label = "departure_countdown_tick",
+                        ) { minutes ->
+                            Text(
+                                text = formatCountdownText(minutes),
+                                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.Bold,
+                                color = if (minutes <= 3) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                            )
+                        }
                     }
+                    Text(
+                        text = row.formattedClockTime,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-                Text(
-                    text = row.formattedClockTime,
-                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
     }
@@ -799,6 +987,120 @@ internal fun ElevatorOutageBanner(
                     )
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun DeparturesDateTimeDialog(
+    initialDate: LocalDate,
+    initialTimeSec: Int,
+    today: LocalDate,
+    onConfirm: (LocalDate, Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val tomorrow = remember(today) { today.plusDays(1) }
+    val dateFormatter = remember { DateTimeFormatter.ofPattern("d.M.yyyy") }
+    var selectedDate by remember(initialDate) { mutableStateOf(initialDate) }
+    var showDatePicker by remember { mutableStateOf(false) }
+    val timePickerState = rememberTimePickerState(
+        initialHour = ((initialTimeSec / 3600) % 24).coerceIn(0, 23),
+        initialMinute = ((initialTimeSec % 3600) / 60).coerceIn(0, 59),
+        is24Hour = true,
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.dep_time_picker_title)) },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    FilterChip(
+                        selected = selectedDate == today,
+                        onClick = { selectedDate = today },
+                        label = { Text(stringResource(R.string.dep_time_today)) },
+                    )
+                    FilterChip(
+                        selected = selectedDate == tomorrow,
+                        onClick = { selectedDate = tomorrow },
+                        label = { Text(stringResource(R.string.dep_time_tomorrow)) },
+                    )
+                    val isCustomDate = selectedDate != today && selectedDate != tomorrow
+                    FilterChip(
+                        selected = isCustomDate,
+                        onClick = { showDatePicker = true },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.CalendarMonth,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = if (isCustomDate) {
+                                    selectedDate.format(dateFormatter)
+                                } else {
+                                    stringResource(R.string.dep_time_pick_date)
+                                },
+                                maxLines = 1,
+                            )
+                        },
+                    )
+                }
+                TimePicker(state = timePickerState)
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val chosenSec = timePickerState.hour * 3600 + timePickerState.minute * 60
+                    onConfirm(selectedDate, chosenSec)
+                },
+            ) {
+                Text(stringResource(R.string.dep_time_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.dep_time_cancel))
+            }
+        },
+    )
+
+    if (showDatePicker) {
+        val initialMillis = selectedDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        datePickerState.selectedDateMillis?.let { millis ->
+                            selectedDate = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
+                        }
+                        showDatePicker = false
+                    },
+                ) {
+                    Text(stringResource(R.string.dep_time_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text(stringResource(R.string.dep_time_cancel))
+                }
+            },
+        ) {
+            DatePicker(state = datePickerState)
         }
     }
 }

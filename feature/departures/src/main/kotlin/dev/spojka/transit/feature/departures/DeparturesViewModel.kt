@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Clock
+import java.time.LocalDate
 import java.time.ZoneId
 
 enum class DeparturesModeTab {
@@ -49,7 +50,12 @@ data class DeparturesUiState(
     val elevatorOutages: List<ElevatorOutage> = emptyList(),
     val selectedDepartureForTimeline: DepartureRowUiModel? = null,
     val selectedTab: DeparturesModeTab = DeparturesModeTab.BOARD,
-)
+    val customDate: LocalDate? = null,
+    val customTimeSec: Int? = null,
+) {
+    val isCustomTime: Boolean
+        get() = customDate != null && customTimeSec != null
+}
 
 class DeparturesViewModel(
     private val repository: DeparturesRepository,
@@ -254,6 +260,53 @@ class DeparturesViewModel(
     }
 
     fun refreshSilently() {
+        if (_uiState.value.isCustomTime) return
+        val regionId = _uiState.value.activeRegionId ?: return
+        val group = _uiState.value.selectedStopGroup ?: return
+        loadBoardForStopGroup(
+            regionId = regionId,
+            group = group,
+            showSkeleton = false,
+            showPullToRefresh = false,
+        )
+    }
+
+    fun setCustomDateTime(date: LocalDate, timeSec: Int) {
+        _uiState.update {
+            it.copy(
+                customDate = date,
+                customTimeSec = timeSec.coerceIn(0, SECONDS_PER_DAY - 1),
+            )
+        }
+        val regionId = _uiState.value.activeRegionId ?: return
+        val group = _uiState.value.selectedStopGroup ?: return
+        loadBoardForStopGroup(
+            regionId = regionId,
+            group = group,
+            showSkeleton = false,
+            showPullToRefresh = false,
+        )
+    }
+
+    fun shiftBoardTimeMinutes(deltaMinutes: Int) {
+        val current = _uiState.value
+        val zoned = clock.instant().atZone(zoneId)
+        var d = current.customDate ?: zoned.toLocalDate()
+        var s = (current.customTimeSec ?: (zoned.hour * 3600 + zoned.minute * 60 + zoned.second)) +
+            deltaMinutes * 60
+        while (s < 0) {
+            d = d.minusDays(1)
+            s += SECONDS_PER_DAY
+        }
+        while (s >= SECONDS_PER_DAY) {
+            d = d.plusDays(1)
+            s -= SECONDS_PER_DAY
+        }
+        setCustomDateTime(d, s)
+    }
+
+    fun resetToNow() {
+        _uiState.update { it.copy(customDate = null, customTimeSec = null) }
         val regionId = _uiState.value.activeRegionId ?: return
         val group = _uiState.value.selectedStopGroup ?: return
         loadBoardForStopGroup(
@@ -297,8 +350,11 @@ class DeparturesViewModel(
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch {
             val zoned = clock.instant().atZone(zoneId)
-            val serviceDate = zoned.toLocalDate()
-            val nowSec = zoned.hour * 3600 + zoned.minute * 60 + zoned.second
+            val currentCustomDate = _uiState.value.customDate
+            val currentCustomSec = _uiState.value.customTimeSec
+            val isCustom = currentCustomDate != null && currentCustomSec != null
+            val serviceDate = currentCustomDate ?: zoned.toLocalDate()
+            val nowSec = currentCustomSec ?: (zoned.hour * 3600 + zoned.minute * 60 + zoned.second)
 
             _uiState.update { current ->
                 current.copy(
@@ -316,7 +372,7 @@ class DeparturesViewModel(
                     nowSec = nowSec,
                 )
                 scheduledCache = scheduled
-                if (showSkeleton) {
+                if (showSkeleton || isCustom) {
                     vehiclesCache = emptyList()
                 }
 
@@ -324,6 +380,24 @@ class DeparturesViewModel(
                 val lines = scheduled.map { it.routeShortName }.distinct()
                 val headsigns = scheduled.map { it.headsign }.filter { it.isNotBlank() }.distinct()
                 val platforms = scheduled.mapNotNull { it.platformCode?.takeIf(String::isNotBlank) }.distinct().sorted()
+
+                if (isCustom) {
+                    _uiState.update { current ->
+                        current.copy(
+                            isLoadingInitial = false,
+                            isRefreshing = false,
+                            isRefreshingRealtime = false,
+                            allDepartures = initialRows,
+                            filteredDepartures = DeparturesLogic.applyFilters(initialRows, current.filter),
+                            availableLines = lines,
+                            availableHeadsigns = headsigns,
+                            availablePlatforms = platforms,
+                            relevantAlerts = emptyList(),
+                            elevatorOutages = emptyList(),
+                        )
+                    }
+                    return@launch
+                }
 
                 _uiState.update { current ->
                     current.copy(
@@ -410,5 +484,9 @@ class DeparturesViewModel(
                 filteredDepartures = DeparturesLogic.applyFilters(current.allDepartures, next),
             )
         }
+    }
+
+    companion object {
+        private const val SECONDS_PER_DAY = 86_400
     }
 }

@@ -5,6 +5,16 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.32.0] - 2027-01-01
+
+### Added
+- **Dark basemap for Dark / AMOLED themes (`TransitBaseMapStyler`, `MapLibreHost`, `MapLibreLayers`, `SpojAppShell`):** added a Nordic Midnight Dark style post-processor (`isDarkTheme` parameter on `resolveTuning`/`applyToStyle`) recoloring background, water, parks, landuse, buildings, roads, rails, and labels while keeping Spojka custom layers untouched. Wired `isDarkTheme = isDarkAppTheme` into `TransitMapScreen`, matched status bar icon contrast (`useLightStatusBarIcons = !isDarkAppTheme`), and aligned custom route/stop layer strokes and halos with Nordic Cobalt (`#1D4ED8` / `#60A5FA` / `#0B1120`).
+- **Departures board polish (`DeparturesScreen` / `DeparturesViewModel`):** added trailing clear `×` button and empty-search message on the stop switcher, custom date/time browsing (`setCustomDateTime`, `shiftBoardTimeMinutes` with midnight rollover, `resetToNow`, `DeparturesDateTimeDialog`) that skips live GPS delay overlay and live countdown animation while viewing future schedules, and 1-tap stop actions (*Mapa*, *Odtiaľto*, *Sem*) wired in `SpojAppShell`.
+- **Unit tests:** added dark-theme styler assertions in `TransitBaseMapStylerTest.kt` and custom date-time / midnight rollover / live-delay-skip assertions in `DeparturesViewModelTest.kt`.
+
+### Changed
+- **Nordic Cobalt Glance widgets (`NextDeparturesWidget`, `QuickHomeWidget`):** updated light/dark Glance color schemes and early-delay pill tint from legacy `#0B57D0` / `#006A60` to match the app's Nordic Cobalt palette (`#1D4ED8` / `#0369A1` / `#0B1120` / `#131C31`).
+
 ## [0.31.0] - 2027-01-01
 
 ### Added

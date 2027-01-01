@@ -85,6 +85,7 @@ class DeparturesViewModelTest {
         var throwOnLoadDepartures: Boolean = false
         var routesOverride: List<Route>? = null
         var stopsByDirection: MutableMap<Int, List<Stop>> = mutableMapOf()
+        val recordedDepartureQueries = mutableListOf<Pair<LocalDate, Int>>()
 
         override fun observeActiveRegionId(): Flow<String?> = activeRegionFlow
         override fun observeFavoriteStops(regionId: String): Flow<List<FavoriteStop>> = favoritesFlow
@@ -120,6 +121,7 @@ class DeparturesViewModelTest {
             limit: Int,
         ): List<Departure> {
             if (throwOnLoadDepartures) throw IllegalStateException("DB read error")
+            recordedDepartureQueries.add(serviceDate to nowSec)
             return scheduledDepartures
         }
 
@@ -600,5 +602,40 @@ class DeparturesViewModelTest {
         advanceUntilIdle()
         assertEquals("", vm.uiState.value.searchQuery)
         assertEquals(3, vm.uiState.value.filteredRoutes.size)
+    }
+
+    @Test
+    fun `DeparturesViewModel supports custom date-time browsing, +60m shift with midnight rollover, skips live delays in custom mode, and resets to now`() = runTest {
+        val repo = FakeDeparturesRepository()
+        val vm = DeparturesViewModel(repo, fixedClock, pragueZone)
+        advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.isCustomTime)
+        assertTrue(vm.uiState.value.allDepartures.any { it.isRealtime })
+
+        // Shift +60 min enters custom mode, queries +3600s, and skips live GPS delay overlay
+        vm.shiftBoardTimeMinutes(60)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.isCustomTime)
+        assertEquals(LocalDate.of(2026, 12, 30) to 39_600, repo.recordedDepartureQueries.last())
+        assertTrue(vm.uiState.value.allDepartures.none { it.isRealtime })
+        assertTrue(vm.uiState.value.allDepartures.all { it.delaySeconds == null })
+
+        // Shifting +60 min past midnight rolls over to next day 00:30 (1800s)
+        vm.setCustomDateTime(LocalDate.of(2026, 12, 30), 23 * 3600 + 30 * 60)
+        advanceUntilIdle()
+        vm.shiftBoardTimeMinutes(60)
+        advanceUntilIdle()
+        assertEquals(LocalDate.of(2026, 12, 31) to 1_800, repo.recordedDepartureQueries.last())
+        assertEquals(LocalDate.of(2026, 12, 31), vm.uiState.value.customDate)
+        assertEquals(1_800, vm.uiState.value.customTimeSec)
+
+        // Reset to now clears custom mode and restores live GPS delays
+        vm.resetToNow()
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.isCustomTime)
+        assertNull(vm.uiState.value.customDate)
+        assertNull(vm.uiState.value.customTimeSec)
+        assertTrue(vm.uiState.value.allDepartures.any { it.isRealtime })
     }
 }

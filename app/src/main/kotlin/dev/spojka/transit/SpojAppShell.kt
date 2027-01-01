@@ -529,9 +529,8 @@ fun SpojAppShell(
         SpojThemeMode.DARK, SpojThemeMode.AMOLED -> true
         SpojThemeMode.SYSTEM -> systemDark
     }
-    // Use dark status bar icons over the light vector map so clock & battery stay crisp and legible;
-    // restore theme-matching icons on all other tabs.
-    val useLightStatusBarIcons = selectedTab == SpojRootTab.MAP || !isDarkAppTheme
+    // Match status bar icon contrast to light/dark theme (including dark vector map in Dark/AMOLED mode).
+    val useLightStatusBarIcons = !isDarkAppTheme
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
         WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = useLightStatusBarIcons
@@ -592,7 +591,7 @@ fun SpojAppShell(
                 TransitMapScreen(
                     viewModel = mapViewModel,
                     navArgs = mapNavArgs,
-                    isDarkTheme = false,
+                    isDarkTheme = isDarkAppTheme,
                     isTabActive = selectedTab == SpojRootTab.MAP,
                     onRequestUserLocation = {
                         homeState.currentLocation?.let { GeoPoint(it.lat, it.lon) }
@@ -716,6 +715,25 @@ fun SpojAppShell(
                                     trackTripId = tripId,
                                 )
                                 selectedTab = SpojRootTab.MAP
+                            },
+                            onShowStopOnMap = { regionId, stop ->
+                                mapNavArgs = MapNavArgs(
+                                    regionId = regionId,
+                                    focusStopId = stop.stopId,
+                                )
+                                selectedTab = SpojRootTab.MAP
+                            },
+                            onNavigateFromStop = { _, stop ->
+                                homeSearchViewModel.prefillOrigin(
+                                    RoutePlace.StopPlace(stop.stopId, stop.stopName, stop.lat, stop.lon)
+                                )
+                                selectedTab = SpojRootTab.SEARCH
+                            },
+                            onNavigateToStop = { _, stop ->
+                                homeSearchViewModel.prefillDestination(
+                                    RoutePlace.StopPlace(stop.stopId, stop.stopName, stop.lat, stop.lon)
+                                )
+                                selectedTab = SpojRootTab.SEARCH
                             },
                             modifier = contentModifier,
                         )

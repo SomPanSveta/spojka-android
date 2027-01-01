@@ -52,43 +52,43 @@ import androidx.glance.unit.ColorProvider
 import dev.spojka.transit.core.ui.theme.TransportModeStyles
 
 private val SpojGlanceLightColors = lightColorScheme(
-    primary = Color(0xFF0B57D0),
+    primary = Color(0xFF1D4ED8),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFD3E3FD),
-    onPrimaryContainer = Color(0xFF041E49),
-    secondary = Color(0xFF006A60),
+    primaryContainer = Color(0xFFDBEAFE),
+    onPrimaryContainer = Color(0xFF1E3A8A),
+    secondary = Color(0xFF0369A1),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFBCECE3),
-    onSecondaryContainer = Color(0xFF00201C),
-    background = Color(0xFFF8F9FA),
-    onBackground = Color(0xFF1A1C1E),
+    secondaryContainer = Color(0xFFE0F2FE),
+    onSecondaryContainer = Color(0xFF0C4A6E),
+    background = Color(0xFFF3F6FB),
+    onBackground = Color(0xFF0F172A),
     surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF1A1C1E),
-    surfaceVariant = Color(0xFFE7EBF0),
-    onSurfaceVariant = Color(0xFF44474E),
-    outline = Color(0xFF74777F),
-    error = Color(0xFFBA1A1A),
+    onSurface = Color(0xFF0F172A),
+    surfaceVariant = Color(0xFFE2E8F0),
+    onSurfaceVariant = Color(0xFF334155),
+    outline = Color(0xFF526075),
+    error = Color(0xFFB91C1C),
     onError = Color.White,
 )
 
 private val SpojGlanceDarkColors = darkColorScheme(
-    primary = Color(0xFFA8C7FA),
-    onPrimary = Color(0xFF062E6F),
-    primaryContainer = Color(0xFF0842A0),
-    onPrimaryContainer = Color(0xFFD3E3FD),
-    secondary = Color(0xFF80D5C8),
-    onSecondary = Color(0xFF003731),
-    secondaryContainer = Color(0xFF005048),
-    onSecondaryContainer = Color(0xFFBCECE3),
-    background = Color(0xFF111318),
-    onBackground = Color(0xFFE2E2E9),
-    surface = Color(0xFF191C22),
-    onSurface = Color(0xFFE2E2E9),
-    surfaceVariant = Color(0xFF282C34),
-    onSurfaceVariant = Color(0xFFC4C6D0),
-    outline = Color(0xFF8E9099),
-    error = Color(0xFFFFB4AB),
-    onError = Color(0xFF690005),
+    primary = Color(0xFF60A5FA),
+    onPrimary = Color(0xFF071B3D),
+    primaryContainer = Color(0xFF1E3A8A),
+    onPrimaryContainer = Color(0xFFDBEAFE),
+    secondary = Color(0xFF38BDF8),
+    onSecondary = Color(0xFF082F49),
+    secondaryContainer = Color(0xFF0C4A6E),
+    onSecondaryContainer = Color(0xFFE0F2FE),
+    background = Color(0xFF0B1120),
+    onBackground = Color(0xFFF8FAFC),
+    surface = Color(0xFF131C31),
+    onSurface = Color(0xFFF8FAFC),
+    surfaceVariant = Color(0xFF1C2842),
+    onSurfaceVariant = Color(0xFFB6C4D8),
+    outline = Color(0xFF8C9BB5),
+    error = Color(0xFFFCA5A5),
+    onError = Color(0xFF450A0A),
 )
 
 private val SpojGlanceColorProviders = ColorProviders(
@@ -99,7 +99,7 @@ private val SpojGlanceColorProviders = ColorProviders(
 // High-contrast WCAG AA live GTFS-RT delay pill colors
 private val DelayOnTimeColor = Color(0xFF2E7D32)
 private val DelayLatePillColor = Color(0xFFC62828)
-private val DelayEarlyPillColor = Color(0xFF1565C0)
+private val DelayEarlyPillColor = Color(0xFF1D4ED8)
 private val DelayPillTextColor = Color.White
 
 /**

@@ -75,7 +75,7 @@ internal fun installTransitLayers(
     style.addSource(GeoJsonSource(MapLayerIds.ROUTE_PASSED_SOURCE))
     style.addLayer(
         LineLayer(MapLayerIds.ROUTE_PASSED_CASING_LAYER, MapLayerIds.ROUTE_PASSED_SOURCE).withProperties(
-            PropertyFactory.lineColor(AndroidColor.WHITE),
+            PropertyFactory.lineColor(if (isDarkTheme) AndroidColor.parseColor("#0B1120") else AndroidColor.WHITE),
             PropertyFactory.lineWidth(6.5f),
             PropertyFactory.lineOpacity(0.65f),
             PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
@@ -84,7 +84,7 @@ internal fun installTransitLayers(
     )
     style.addLayer(
         LineLayer(MapLayerIds.ROUTE_PASSED_LAYER, MapLayerIds.ROUTE_PASSED_SOURCE).withProperties(
-            PropertyFactory.lineColor(AndroidColor.parseColor("#64748B")),
+            PropertyFactory.lineColor(if (isDarkTheme) AndroidColor.parseColor("#94A3B8") else AndroidColor.parseColor("#64748B")),
             PropertyFactory.lineWidth(4.0f),
             PropertyFactory.lineOpacity(0.65f),
             PropertyFactory.lineDasharray(arrayOf(2.0f, 1.8f)),
@@ -106,7 +106,7 @@ internal fun installTransitLayers(
     )
     style.addLayer(
         LineLayer(MapLayerIds.ROUTE_POLYLINE_CASING_LAYER, MapLayerIds.ROUTE_POLYLINE_SOURCE).withProperties(
-            PropertyFactory.lineColor(if (isDarkTheme) AndroidColor.parseColor("#111318") else AndroidColor.WHITE),
+            PropertyFactory.lineColor(if (isDarkTheme) AndroidColor.parseColor("#0B1120") else AndroidColor.WHITE),
             PropertyFactory.lineWidth(10.0f),
             PropertyFactory.lineOpacity(0.98f),
             PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
@@ -115,7 +115,7 @@ internal fun installTransitLayers(
     )
     style.addLayer(
         LineLayer(MapLayerIds.ROUTE_POLYLINE_LAYER, MapLayerIds.ROUTE_POLYLINE_SOURCE).withProperties(
-            PropertyFactory.lineColor(AndroidColor.parseColor("#0B57D0")),
+            PropertyFactory.lineColor(AndroidColor.parseColor("#1D4ED8")),
             PropertyFactory.lineWidth(6.2f),
             PropertyFactory.lineOpacity(1.0f),
             PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
@@ -138,7 +138,7 @@ internal fun installTransitLayers(
     style.addSource(GeoJsonSource(MapLayerIds.ROUTE_STOPS_SOURCE))
     style.addLayer(
         CircleLayer(MapLayerIds.ROUTE_STOPS_CIRCLE_LAYER, MapLayerIds.ROUTE_STOPS_SOURCE).withProperties(
-            PropertyFactory.circleColor(AndroidColor.WHITE),
+            PropertyFactory.circleColor(if (isDarkTheme) AndroidColor.parseColor("#0B1120") else AndroidColor.WHITE),
             PropertyFactory.circleRadius(
                 Expression.match(
                     Expression.get(MapGeoJsonBuilder.PROP_ROUTE_STOP_STATE),
@@ -159,7 +159,7 @@ internal fun installTransitLayers(
                     Expression.stop("terminus", Expression.literal(3.2f)),
                 )
             ),
-            PropertyFactory.circleStrokeColor(AndroidColor.parseColor("#0B57D0")),
+            PropertyFactory.circleStrokeColor(AndroidColor.parseColor(if (isDarkTheme) "#60A5FA" else "#1D4ED8")),
             PropertyFactory.circleOpacity(
                 Expression.match(
                     Expression.get(MapGeoJsonBuilder.PROP_ROUTE_STOP_STATE),
@@ -180,8 +180,8 @@ internal fun installTransitLayers(
         .withClusterMaxZoom(12)
     style.addSource(GeoJsonSource(MapLayerIds.STOPS_SOURCE, clusterOptions))
 
-    val clusterColor = if (isDarkTheme) "#3B82F6" else "#0B57D0"
-    val clusterLargeColor = if (isDarkTheme) "#00897B" else "#006A60"
+    val clusterColor = if (isDarkTheme) "#60A5FA" else "#1D4ED8"
+    val clusterLargeColor = if (isDarkTheme) "#0369A1" else "#075985"
 
     style.addLayer(
         CircleLayer(MapLayerIds.STOPS_CLUSTER_CIRCLE_LAYER, MapLayerIds.STOPS_SOURCE)
@@ -203,7 +203,7 @@ internal fun installTransitLayers(
                     )
                 ),
                 PropertyFactory.circleStrokeWidth(2.2f),
-                PropertyFactory.circleStrokeColor(if (isDarkTheme) "#111318" else "#FFFFFF"),
+                PropertyFactory.circleStrokeColor(if (isDarkTheme) "#0B1120" else "#FFFFFF"),
                 PropertyFactory.circleOpacity(0.92f),
             )
     )
@@ -237,11 +237,11 @@ internal fun installTransitLayers(
                     Expression.switchCase(
                         Expression.eq(Expression.get(MapGeoJsonBuilder.PROP_IS_FAVORITE), Expression.literal(true)),
                         Expression.literal("#F59E0B"),
-                        Expression.literal(if (isDarkTheme) "#93C5FD" else "#0B57D0"),
+                        Expression.literal(if (isDarkTheme) "#60A5FA" else "#1D4ED8"),
                     )
                 ),
                 PropertyFactory.circleStrokeWidth(2.4f),
-                PropertyFactory.circleStrokeColor(if (isDarkTheme) "#111318" else "#FFFFFF"),
+                PropertyFactory.circleStrokeColor(if (isDarkTheme) "#0B1120" else "#FFFFFF"),
             )
     )
 
@@ -254,8 +254,8 @@ internal fun installTransitLayers(
             PropertyFactory.textSize(11.5f),
             PropertyFactory.textOffset(arrayOf(0f, 1.35f)),
             PropertyFactory.textAnchor(Property.TEXT_ANCHOR_TOP),
-            PropertyFactory.textColor(if (isDarkTheme) "#E2E2E9" else "#1A1C1E"),
-            PropertyFactory.textHaloColor(if (isDarkTheme) "#111318" else "#FFFFFF"),
+            PropertyFactory.textColor(if (isDarkTheme) "#E2E8F0" else "#0F172A"),
+            PropertyFactory.textHaloColor(if (isDarkTheme) "#0B1120" else "#FFFFFF"),
             PropertyFactory.textHaloWidth(1.6f),
         )
     stopLabelLayer.minZoom = 14.0f
@@ -266,16 +266,16 @@ internal fun installTransitLayers(
     style.addLayer(
         CircleLayer(MapLayerIds.SELECTED_STOP_HALO_LAYER, MapLayerIds.SELECTED_STOP_SOURCE).withProperties(
             PropertyFactory.circleRadius(18f),
-            PropertyFactory.circleColor("#0B57D0"),
+            PropertyFactory.circleColor(if (isDarkTheme) "#60A5FA" else "#1D4ED8"),
             PropertyFactory.circleOpacity(0.24f),
         )
     )
     style.addLayer(
         CircleLayer(MapLayerIds.SELECTED_STOP_DOT_LAYER, MapLayerIds.SELECTED_STOP_SOURCE).withProperties(
             PropertyFactory.circleRadius(10f),
-            PropertyFactory.circleColor("#0B57D0"),
+            PropertyFactory.circleColor(if (isDarkTheme) "#60A5FA" else "#1D4ED8"),
             PropertyFactory.circleStrokeWidth(3.0f),
-            PropertyFactory.circleStrokeColor("#FFFFFF"),
+            PropertyFactory.circleStrokeColor(if (isDarkTheme) "#0B1120" else "#FFFFFF"),
         )
     )
 

@@ -272,4 +272,78 @@ class TransitBaseMapStylerTest {
             ),
         )
     }
+
+    @Test
+    fun `dark theme recolors background, water, parks, buildings, roads, rails, and labels while keeping Spojka layers untouched`() {
+        assertEquals(
+            BaseLayerTuning.Untouched,
+            TransitBaseMapStyler.resolveTuning("spoj-vehicles-badge-layer", BaseLayerKind.SYMBOL, isDarkTheme = true),
+        )
+        assertEquals(
+            BaseLayerTuning.RecolorBackground(TransitBaseMapStyler.DARK_BACKGROUND_HEX),
+            TransitBaseMapStyler.resolveTuning("background", BaseLayerKind.BACKGROUND, isDarkTheme = true),
+        )
+        assertEquals(
+            BaseLayerTuning.RecolorFill(TransitBaseMapStyler.DARK_WATER_FILL_HEX),
+            TransitBaseMapStyler.resolveTuning("water", BaseLayerKind.FILL, isDarkTheme = true),
+        )
+        assertEquals(
+            BaseLayerTuning.RecolorFill(TransitBaseMapStyler.DARK_PARK_FILL_HEX, fillOpacity = 0.82f),
+            TransitBaseMapStyler.resolveTuning("park", BaseLayerKind.FILL, isDarkTheme = true),
+        )
+        assertEquals(
+            BaseLayerTuning.RecolorFill(
+                fillColorHex = TransitBaseMapStyler.DARK_BUILDING_FILL_HEX,
+                fillOpacity = 0.85f,
+                fillOutlineColorHex = TransitBaseMapStyler.DARK_BUILDING_OUTLINE_HEX,
+            ),
+            TransitBaseMapStyler.resolveTuning("building", BaseLayerKind.FILL, isDarkTheme = true),
+        )
+        assertEquals(
+            BaseLayerTuning.RecolorLine(TransitBaseMapStyler.DARK_MOTORWAY_FILL_HEX),
+            TransitBaseMapStyler.resolveTuning("road_motorway", BaseLayerKind.LINE, isDarkTheme = true),
+        )
+        assertEquals(
+            BaseLayerTuning.RecolorLine(TransitBaseMapStyler.DARK_MINOR_ROAD_HEX),
+            TransitBaseMapStyler.resolveTuning("road_minor", BaseLayerKind.LINE, isDarkTheme = true),
+        )
+        assertEquals(
+            BaseLayerTuning.RecolorLine(
+                lineColorHex = TransitBaseMapStyler.DARK_RAIL_TRACK_HEX,
+                lineOpacity = 0.95f,
+                ensureVisible = true,
+            ),
+            TransitBaseMapStyler.resolveTuning("road_major_rail", BaseLayerKind.LINE, isDarkTheme = true),
+        )
+        assertEquals(
+            BaseLayerTuning.Hide,
+            TransitBaseMapStyler.resolveTuning("poi_r20", BaseLayerKind.SYMBOL, isDarkTheme = true),
+        )
+        assertEquals(
+            BaseLayerTuning.RecolorSymbol(
+                textColorHex = TransitBaseMapStyler.DARK_SYMBOL_SECONDARY_TEXT_HEX,
+                textHaloColorHex = TransitBaseMapStyler.DARK_SYMBOL_HALO_HEX,
+                textHaloWidth = 1.2f,
+                iconOpacity = TransitBaseMapStyler.MUTED_LANDMARK_POI_ICON_OPACITY,
+                textOpacity = TransitBaseMapStyler.MUTED_LANDMARK_POI_TEXT_OPACITY,
+            ),
+            TransitBaseMapStyler.resolveTuning("poi_r1", BaseLayerKind.SYMBOL, isDarkTheme = true),
+        )
+        assertEquals(
+            BaseLayerTuning.RecolorSymbol(
+                textColorHex = TransitBaseMapStyler.DARK_SYMBOL_PRIMARY_TEXT_HEX,
+                textHaloColorHex = TransitBaseMapStyler.DARK_SYMBOL_HALO_HEX,
+                textHaloWidth = 1.5f,
+            ),
+            TransitBaseMapStyler.resolveTuning("label_city", BaseLayerKind.SYMBOL, isDarkTheme = true),
+        )
+        assertEquals(
+            BaseLayerTuning.RecolorSymbol(
+                textColorHex = TransitBaseMapStyler.DARK_SYMBOL_PRIMARY_TEXT_HEX,
+                textHaloColorHex = TransitBaseMapStyler.DARK_SYMBOL_HALO_HEX,
+                textHaloWidth = 1.5f,
+            ),
+            TransitBaseMapStyler.resolveTuning("poi_transit", BaseLayerKind.SYMBOL, isDarkTheme = true),
+        )
+    }
 }

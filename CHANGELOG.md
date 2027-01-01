@@ -5,6 +5,14 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.24.0] - 2027-01-01
+
+### Added
+- **Google Play Distribution Flavor (`play`) & Live Google Play Billing (`GooglePlayBillingGateway`):**
+  - Split `:app` into `github` (slim APK with GitHub auto-updater, zero Play Services) and `play` (Google Play `.aab` with `REQUEST_INSTALL_PACKAGES` stripped, self-updater disabled, and **Google Play Billing Library 7.1.1** enabled).
+  - Implemented `GooglePlayBillingGateway` supporting live Play Store price queries, `spojka_plus_yearly` subscription (`1,99 € / 49 Kč`), `spojka_plus_lifetime` one-time unlock (`6,99 € / 169 Kč`), `spojka_supporter_coffee` tip (`2,99 € / 69 Kč`), automatic purchase acknowledgment/consumption, and startup purchase restoration.
+  - Updated GitHub Actions CI (`android-ci.yml`) to build and upload BOTH the `github` release APK and the signed Google Play `app-play-release.aab` artifact on every build.
+
 ## [0.23.1] - 2027-01-01
 
 ### Changed

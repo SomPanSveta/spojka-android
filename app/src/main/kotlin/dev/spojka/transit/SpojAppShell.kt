@@ -214,9 +214,11 @@ fun SpojAppShell(
         }
     }
 
-    // Automatic silent GitHub Release check on app startup (6h cooldown, respects skipped version)
+    // Automatic silent GitHub Release check on app startup (github flavor only)
     LaunchedEffect(Unit) {
-        autoUpdateController.checkOnStartupIfDue(force = false)
+        if (BuildConfig.ENABLE_SELF_UPDATE) {
+            autoUpdateController.checkOnStartupIfDue(force = false)
+        }
     }
 
     LaunchedEffect(homeState.currentLocation) {
@@ -257,7 +259,9 @@ fun SpojAppShell(
             }
             is SpojDeepLink.AppUpdate -> {
                 onboardingDismissed = true
-                autoUpdateController.checkOnStartupIfDue(force = true)
+                if (BuildConfig.ENABLE_SELF_UPDATE) {
+                    autoUpdateController.checkOnStartupIfDue(force = true)
+                }
                 onDeepLinkConsumed()
             }
             null -> Unit
@@ -567,7 +571,7 @@ fun SpojAppShell(
         )
     }
 
-    if (autoUpdateState.availableRelease != null) {
+    if (BuildConfig.ENABLE_SELF_UPDATE && autoUpdateState.availableRelease != null) {
         AppUpdateDialog(
             state = autoUpdateState,
             onStartDownload = {

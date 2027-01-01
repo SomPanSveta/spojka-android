@@ -46,18 +46,25 @@ jobs:
             echo "RELEASE_STORE_FILE=$RUNNER_TEMP/spoj-release.p12" >> "$GITHUB_ENV"
           fi
 
-      - name: Run all JVM & Android unit tests + build slim R8 release APKs
+      - name: Run all JVM & Android unit tests + build GitHub APK & Google Play AAB
         env:
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-        run: ./gradlew test testDebugUnitTest assembleRelease --no-daemon --stacktrace
+        run: ./gradlew test testGithubDebugUnitTest assembleGithubRelease bundlePlayRelease --no-daemon --stacktrace
 
-      - name: Upload arm64-v8a release APK artifact
+      - name: Upload arm64-v8a release APK artifact (GitHub flavor)
         uses: actions/upload-artifact@v4
         with:
           name: spojka-arm64-v8a-release-apk
-          path: app/build/outputs/apk/release/app-arm64-v8a-release.apk
+          path: app/build/outputs/apk/github/release/app-github-arm64-v8a-release.apk
+          retention-days: 30
+
+      - name: Upload signed Google Play AAB artifact (Play flavor)
+        uses: actions/upload-artifact@v4
+        with:
+          name: spojka-play-release-aab
+          path: app/build/outputs/bundle/playRelease/app-play-release.aab
           retention-days: 30
 
       - name: Publish GitHub Release on version tag
@@ -67,7 +74,7 @@ jobs:
         run: |
           TAG="${GITHUB_REF_NAME}"
           APK="spojka-${TAG}-arm64-v8a-release.apk"
-          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk "$APK"
+          cp app/build/outputs/apk/github/release/app-github-arm64-v8a-release.apk "$APK"
           for attempt in 1 2 3 4; do
             if gh release view "$TAG" >/dev/null 2>&1; then
               gh release upload "$TAG" "$APK" --clobber && exit 0

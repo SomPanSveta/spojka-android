@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import dev.spojka.transit.billing.CurrentActivityHolder
+import dev.spojka.transit.billing.SpojkaPlusController
 import dev.spojka.transit.core.database.meta.CommuteWatchDao
 import dev.spojka.transit.core.database.meta.UserPreferencesDao
 import dev.spojka.transit.core.database.region.RegionDatabaseManager
@@ -30,6 +32,7 @@ class SpojApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        registerActivityLifecycleCallbacks(CurrentActivityHolder)
         startKoin {
             androidContext(this@SpojApplication)
             modules(spojModules)
@@ -52,8 +55,14 @@ class SpojApplication : Application() {
             }
         }
 
-        // Schedule daily background check for newer Spojka GitHub Releases
-        runCatching { AppUpdateCheckWorker.schedulePeriodic(this@SpojApplication) }
+        // Schedule daily background check for newer Spojka GitHub Releases (github flavor only;
+        // Google Play Store handles app updates for the play flavor)
+        if (BuildConfig.ENABLE_SELF_UPDATE) {
+            runCatching { AppUpdateCheckWorker.schedulePeriodic(this@SpojApplication) }
+        }
+        if (BuildConfig.ENABLE_PLAY_BILLING) {
+            runCatching { get<SpojkaPlusController>().restorePurchases() }
+        }
 
         // Pre-warm MapLibre native engine & disk-cache OpenFreeMap vector style JSON so
         // the Map tab renders its basemap immediately without waiting on style HTTP fetch.

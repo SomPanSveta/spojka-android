@@ -64,3 +64,7 @@
 -keep class dev.spojka.transit.data.gtfs.RegionAutoUpdateWorker { *; }
 -keep class dev.spojka.transit.feature.widget.QuickCommuteTileService { *; }
 -keep class dev.spojka.transit.billing.** { *; }
+
+# Google Play Billing Library (play flavor)
+-keep class com.android.billingclient.** { *; }
+-dontwarn com.android.billingclient.**

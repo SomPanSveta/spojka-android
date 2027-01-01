@@ -12,10 +12,26 @@ android {
         applicationId = "dev.spojka.transit"
         minSdk = 26
         targetSdk = 36
-        versionCode = 82
-        versionName = "0.23.1"
+        versionCode = 83
+        versionName = "0.24.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("github") {
+            dimension = "distribution"
+            buildConfigField("boolean", "ENABLE_SELF_UPDATE", "true")
+            buildConfigField("boolean", "ENABLE_PLAY_BILLING", "false")
+            buildConfigField("boolean", "SHOW_SPOJKA_PLUS_UI", "false")
+        }
+        create("play") {
+            dimension = "distribution"
+            buildConfigField("boolean", "ENABLE_SELF_UPDATE", "false")
+            buildConfigField("boolean", "ENABLE_PLAY_BILLING", "true")
+            buildConfigField("boolean", "SHOW_SPOJKA_PLUS_UI", "true")
+        }
     }
 
     val isBundleTask = gradle.startParameter.taskNames.any {
@@ -114,6 +130,8 @@ dependencies {
     implementation(libs.koin.android)
     implementation(libs.koin.androidx.compose)
     implementation(libs.koin.androidx.workmanager)
+
+    "playImplementation"(libs.play.billing.ktx)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 

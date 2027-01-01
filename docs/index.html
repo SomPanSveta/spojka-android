@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0B1120" />
+  <title>Spojka – Offline MHD a vlaky pre Slovensko a Česko</title>
+  <meta name="description" content="Spojka je rýchla, bezreklamná Android aplikácia na offline vyhľadávanie spojení MHD, autobusov a vlakov v SR a ČR (16 regiónov). Živá mapa s tmavým režimom, meškania, prestupy, PDF schémy a widgety." />
+  <meta name="keywords" content="Spojka, MHD, cestovné poriadky, jízdní řády, offline MHD, Brno IDS JMK, Praha PID, Bratislava IDS BK, Trenčín MHD, Košice, Žilina, Prešov, Plzeň, Olomouc, Zlín, vlaky ZSSK, vlaky SŽ, bez reklám" />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://sompansveta.github.io/spojka-android/" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <link rel="apple-touch-icon" href="favicon.svg" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Spojka" />
+  <meta property="og:locale" content="sk_SK" />
+  <meta property="og:locale:alternate" content="cs_CZ" />
+  <meta property="og:locale:alternate" content="en_US" />
+  <meta property="og:url" content="https://sompansveta.github.io/spojka-android/" />
+  <meta property="og:title" content="Spojka – Offline MHD a vlaky pre SR a ČR" />
+  <meta property="og:description" content="100 % offline cestovné poriadky pre 16 regiónov ČR a SR, živá mapa s tmavým režimom, meškania, prestupy a žiadne reklamy." />
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "name": "Spojka – MHD a vlaky CZ/SK",
+        "applicationCategory": "TravelApplication",
+        "operatingSystem": "Android 8.0+",
+        "url": "https://sompansveta.github.io/spojka-android/",
+        "downloadUrl": "https://github.com/SomPanSveta/spojka-android/releases/latest",
+        "softwareVersion": "0.33.0",
+        "description": "Offline-first Android public transit planner for Slovakia and the Czech Republic covering 16 regional and national packs, live vehicle map with dark/light toggle, real-time delays, official PDF transit schemas, and ad-free experience.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "EUR"
+        },
+        "author": {
+          "@type": "Person",
+          "name": "SomPanSveta",
+          "url": "https://github.com/SomPanSveta"
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Funguje Spojka naozaj bez internetu?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Áno. Po stiahnutí cestovných poriadkov do zariadenia prebieha vyhľadávanie spojení, odchodov aj zobrazenie PDF schém 100 % lokálne offline. Internet je potrebný len na živé polohy a meškania vozidiel."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Obsahuje Spojka reklamy alebo poplatok za každý región zvlášť?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Nie. Spojka neobsahuje žiadne reklamy a všetky regióny ČR aj SR sú dostupné zadarmo. Voliteľné Spojka+ slúži len na dobrovoľnú podporu ďalšieho vývoja."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+
+  <style>
+    :root {
+      --bg: #0B1120;
+      --surface: #131C31;
+      --surface-2: #1C2842;
+      --border: #2B3954;
+      --text: #F8FAFC;
+      --muted: #B6C4D8;
+      --primary: #60A5FA;
+      --primary-strong: #1D4ED8;
+      --sky: #38BDF8;
+      --green: #34D399;
+      --radius: 20px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
+      background: radial-gradient(circle at 82% -10%, rgba(29, 78, 216, 0.30), transparent 46%),
+                  radial-gradient(circle at 10% 35%, rgba(3, 105, 161, 0.16), transparent 42%),
+                  var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      min-height: 100vh;
+    }
+    a { color: var(--primary); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .container { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
+
+    /* Top nav */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      backdrop-filter: blur(14px);
+      background: rgba(11, 17, 32, 0.82);
+      border-bottom: 1px solid rgba(43, 57, 84, 0.7);
+    }
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 68px;
+      gap: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-weight: 800;
+      font-size: 20px;
+      color: var(--text);
+      letter-spacing: -0.4px;
+    }
+    .brand:hover { text-decoration: none; }
+    .brand img { width: 36px; height: 36px; border-radius: 10px; }
+    .nav-links { display: flex; align-items: center; gap: 18px; }
+    .nav-links a { color: var(--muted); font-size: 14px; font-weight: 600; }
+    .nav-links a:hover { color: var(--text); text-decoration: none; }
+    .lang-switch {
+      display: inline-flex;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 3px;
+      gap: 2px;
+    }
+    .lang-btn {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      font-weight: 700;
+      font-size: 12px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .lang-btn.active {
+      background: var(--primary-strong);
+      color: #FFFFFF;
+    }
+
+    /* Hero */
+    .hero { padding: 72px 0 56px; }
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1.2fr 0.8fr;
+      gap: 40px;
+      align-items: center;
+    }
+    .badge-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(29, 78, 216, 0.22);
+      border: 1px solid rgba(96, 165, 250, 0.35);
+      color: #BAE6FD;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 18px;
+    }
+    h1 {
+      font-size: clamp(34px, 5vw, 54px);
+      font-weight: 800;
+      line-height: 1.1;
+      letter-spacing: -1.4px;
+      margin-bottom: 18px;
+    }
+    .hero p.lead {
+      font-size: 18px;
+      color: var(--muted);
+      max-width: 600px;
+      margin-bottom: 28px;
+    }
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 28px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 13px 22px;
+      border-radius: 14px;
+      font-weight: 700;
+      font-size: 15px;
+      transition: transform 0.15s ease, background 0.15s ease;
+    }
+    .btn:hover { transform: translateY(-1px); text-decoration: none; }
+    .btn-primary {
+      background: linear-gradient(135deg, #2563EB, #1D4ED8);
+      color: #FFFFFF;
+      box-shadow: 0 12px 28px rgba(29, 78, 216, 0.35);
+    }
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      max-width: 520px;
+    }
+    .stat {
+      background: rgba(19, 28, 49, 0.78);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px 14px;
+    }
+    .stat strong { display: block; font-size: 22px; color: #FFFFFF; }
+    .stat span { font-size: 12.5px; color: var(--muted); }
+
+    /* Hero visual card */
+    .hero-card {
+      background: linear-gradient(145deg, #131C31, #0E172A);
+      border: 1px solid var(--border);
+      border-radius: 26px;
+      padding: 28px;
+      box-shadow: 0 24px 50px rgba(3, 8, 22, 0.55);
+    }
+    .hero-card-top {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+    .hero-card-top img { width: 64px; height: 64px; border-radius: 16px; }
+    .mock-route {
+      background: var(--surface-2);
+      border-radius: 16px;
+      padding: 14px 16px;
+      margin-bottom: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .line-chip {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 38px;
+      height: 28px;
+      padding: 0 8px;
+      border-radius: 8px;
+      font-weight: 800;
+      font-size: 14px;
+      color: #FFFFFF;
+    }
+    .delay-ok { color: var(--green); font-size: 13px; font-weight: 700; }
+    .delay-info { color: var(--sky); font-size: 13px; font-weight: 700; }
+
+    /* Sections */
+    section { padding: 48px 0; }
+    h2 {
+      font-size: 30px;
+      font-weight: 800;
+      letter-spacing: -0.7px;
+      margin-bottom: 10px;
+    }
+    .section-sub { color: var(--muted); margin-bottom: 28px; max-width: 680px; }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px;
+    }
+    .card h3 { font-size: 17px; margin-bottom: 8px; color: #FFFFFF; }
+    .card p { font-size: 14.5px; color: var(--muted); }
+    .region-list { list-style: none; display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+    .region-list li {
+      font-size: 14.5px;
+      color: var(--muted);
+      padding-left: 16px;
+      position: relative;
+    }
+    .region-list li::before {
+      content: "•";
+      color: var(--sky);
+      position: absolute;
+      left: 0;
+      font-weight: 800;
+    }
+    .faq-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px 20px;
+      margin-bottom: 12px;
+    }
+    .faq-item h3 { font-size: 16px; margin-bottom: 6px; }
+    .faq-item p { font-size: 14.5px; color: var(--muted); }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 32px 0 48px;
+      margin-top: 24px;
+      color: var(--muted);
+      font-size: 13.5px;
+    }
+    .footer-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 14px;
+    }
+    .footer-links { display: flex; flex-wrap: wrap; gap: 18px; }
+    .disclaimer { font-size: 12.5px; color: rgba(182, 196, 216, 0.78); }
+
+    @media (max-width: 860px) {
+      .hero-grid, .grid-3, .grid-2 { grid-template-columns: 1fr; }
+      .nav-links { display: none; }
+      .hero { padding-top: 44px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a class="brand" href="./">
+        <img src="favicon.svg" alt="Spojka" />
+        <span>Spojka</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#features" data-i18n="nav_features">Funkcie</a>
+        <a href="#regions" data-i18n="nav_regions">Regióny</a>
+        <a href="#faq">FAQ</a>
+        <a href="privacy.html" data-i18n="nav_privacy">Súkromie</a>
+        <a href="terms.html" data-i18n="nav_terms">Podmienky</a>
+      </nav>
+      <div class="lang-switch" role="group" aria-label="Language">
+        <button class="lang-btn active" data-lang="sk">SK</button>
+        <button class="lang-btn" data-lang="cs">CS</button>
+        <button class="lang-btn" data-lang="en">EN</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div class="hero-grid">
+        <div>
+          <div class="badge-pill" data-i18n="hero_badge">Android 8.0+ • 100 % offline • Bez reklám</div>
+          <h1 data-i18n="hero_title">Offline MHD a vlaky pre Slovensko a Česko</h1>
+          <p class="lead" data-i18n="hero_lead">
+            Rýchle vyhľadávanie spojení, živá mapa vozidiel s tmavým režimom, reálne meškania a oficiálne PDF schémy — bez reklám, bez účtu a bez platenia za každý cestovný poriadok zvlášť.
+          </p>
+          <div class="cta-row">
+            <a class="btn btn-primary" href="https://github.com/SomPanSveta/spojka-android/releases/latest" target="_blank" rel="noopener" data-i18n="cta_github">Stiahnuť APK (GitHub)</a>
+            <a class="btn btn-secondary" href="https://github.com/SomPanSveta/spojka-android" target="_blank" rel="noopener" data-i18n="cta_source">Zdrojový kód &amp; Wiki</a>
+          </div>
+          <div class="stats">
+            <div class="stat"><strong>16</strong><span data-i18n="stat_regions">balíkov ČR &amp; SR</span></div>
+            <div class="stat"><strong>100 %</strong><span data-i18n="stat_offline">offline vyhľadávanie</span></div>
+            <div class="stat"><strong>0</strong><span data-i18n="stat_ads">reklám a sledovania</span></div>
+          </div>
+        </div>
+
+        <div class="hero-card" aria-hidden="true">
+          <div class="hero-card-top">
+            <img src="favicon.svg" alt="" />
+            <div>
+              <div style="font-size:20px;font-weight:800;">Spojka</div>
+              <div style="font-size:13px;color:var(--sky);font-weight:600;" data-i18n="card_sub">Nordic Cobalt • Offline-first</div>
+            </div>
+          </div>
+          <div class="mock-route">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <span class="line-chip" style="background:#DC2626;">1</span>
+              <div>
+                <div style="font-weight:700;font-size:14.5px;">Hlavní nádraží → Bystrc</div>
+                <div style="font-size:12.5px;color:var(--muted);">Brno • IDS JMK</div>
+              </div>
+            </div>
+            <span class="delay-ok">● Načas</span>
+          </div>
+          <div class="mock-route">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <span class="line-chip" style="background:#0284C7;">Ex</span>
+              <div>
+                <div style="font-weight:700;font-size:14.5px;">Brno hl.n. → Praha hl.n.</div>
+                <div style="font-size:12.5px;color:var(--muted);">ČR – vlaky (SŽ)</div>
+              </div>
+            </div>
+            <span class="delay-info">Živá GPS</span>
+          </div>
+          <div class="mock-route" style="margin-bottom:0;">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <span class="line-chip" style="background:#16A34A;">24</span>
+              <div>
+                <div style="font-weight:700;font-size:14.5px;">Legionárska → Sihoť IV</div>
+                <div style="font-size:12.5px;color:var(--muted);">Trenčín • MHD + SAD</div>
+              </div>
+            </div>
+            <span class="delay-ok">Offline CP</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features">
+      <h2 data-i18n="feat_heading">Navrhnutá pre každodenné cestovanie</h2>
+      <p class="section-sub" data-i18n="feat_sub">Všetko podstatné na jedno ťuknutie — bez zbytočných klikov, vyskakovacích bannerov a čakania na mobilný signál.</p>
+      <div class="grid-3">
+        <div class="card">
+          <h3 data-i18n="f1_t">100 % offline plánovač</h3>
+          <p data-i18n="f1_d">Lokálny RAPTOR algoritmus hľadá spoje priamo v telefóne v milisekundách — funguje v metre, vlaku aj bez dát.</p>
+        </div>
+        <div class="card">
+          <h3 data-i18n="f2_t">Živá mapa &amp; tmavý režim</h3>
+          <p data-i18n="f2_d">Plynulý pohyb vozidiel na vektorovej mape, zobrazenie prejdenej a nadchádzajúcej trasy a 1-tap prepínač svetlej/tmavej mapy.</p>
+        </div>
+        <div class="card">
+          <h3 data-i18n="f3_t">Hľadanie naprieč regiónmi</h3>
+          <p data-i18n="f3_d">Napíšte cieľ z iného stiahnutého poriadku a Spojka sama navrhne prepnutie regiónu a napojenie z najbližšej stanice.</p>
+        </div>
+        <div class="card">
+          <h3 data-i18n="f4_t">Chytré prestupy a pripomienky</h3>
+          <p data-i18n="f4_d">Posun skoršieho/neskoršieho spoja priamo na prestupe, návrh náhradného spoja pri meškaní, pripomienky 5/10 min a živé sledovanie cesty.</p>
+        </div>
+        <div class="card">
+          <h3 data-i18n="f5_t">Tabule odchodov &amp; PDF schémy</h3>
+          <p data-i18n="f5_d">Živé odchody aj prehľad pre budúci čas či zajtrajšok, 1-tap akcie Mapa / Odtiaľto / Sem a oficiálne PDF schémy MHD uložené offline.</p>
+        </div>
+        <div class="card">
+          <h3 data-i18n="f6_t">Domovské widgety &amp; súkromie</h3>
+          <p data-i18n="f6_d">Widgety najbližších odchodov a rýchle tlačidlá Domov/Práca vo farbách Nordic Cobalt. Žiadne účty, žiadna analytika, žiadne reklamy.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="regions">
+      <h2 data-i18n="reg_heading">16 podporovaných regiónov ČR a SR</h2>
+      <p class="section-sub" data-i18n="reg_sub">Stiahnite si len regióny, ktoré potrebujete, a aktualizujte ich naraz jedným ťuknutím.</p>
+      <div class="grid-2">
+        <div class="card">
+          <h3 data-i18n="reg_sk_title">Slovensko (9 balíkov)</h3>
+          <ul class="region-list">
+            <li>Bratislava a IDS BK (DPB + regionálne linky)</li>
+            <li>Trenčín a Trenčiansky kraj (MHD Trenčín + SAD Trenčín / Prievidza)</li>
+            <li>Košice a IDS Východ</li>
+            <li>Žilina, Martin / Vrútky a IDS ŽSK</li>
+            <li>Prešov, Poprad a PSK (MHD Prešov / Poprad + SAD)</li>
+            <li>Banská Bystrica a IDS BBSK</li>
+            <li>Nitra a Nitriansky kraj (MHD Nitra + ARRIVA)</li>
+            <li>Trnava a Trnavský kraj (MHD Trnava + ARRIVA / SAD DS)</li>
+            <li>Slovensko — vlaky (ŽSR / ZSSK) so živými polohami</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3 data-i18n="reg_cz_title">Česká republika (7 balíkov)</h3>
+          <ul class="region-list">
+            <li>Brno a Juhomoravský kraj (IDS JMK — živé GPS &amp; výluky)</li>
+            <li>Praha a Stredočeský kraj (PID — metro, električky, autobusy, vlaky)</li>
+            <li>Plzeň MHD (PMDP)</li>
+            <li>Olomouc MHD (DPMO)</li>
+            <li>Zlínsky kraj (IDZK + MHD Zlín-Otrokovice)</li>
+            <li>Česká republika — autobusy (CIS JŘ)</li>
+            <li>Česká republika — vlaky (SŽ / CZPTT)</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="faq">
+      <h2 data-i18n="faq_heading">Časté otázky</h2>
+      <div class="faq-item">
+        <h3 data-i18n="q1">Funguje Spojka naozaj úplne offline?</h3>
+        <p data-i18n="a1">Áno. Cestovné poriadky sa stiahnu ako kompaktné lokálne SQLite databázy priamo do telefónu. Vyhľadávanie spojení, odchodov aj PDF schém funguje bez internetu; sieť je potrebná len pre živé meškania a mapové dlaždice.</p>
+      </div>
+      <div class="faq-item">
+        <h3 data-i18n="q2">Je aplikácia zadarmo a bez reklám?</h3>
+        <p data-i18n="a2">Áno. Základ aplikácie pre všetky regióny ČR aj SR je zadarmo a bez reklám. V Google Play verzii sú pripravené len voliteľné príspevky Spojka+ na podporu ďalšieho vývoja.</p>
+      </div>
+      <div class="faq-item">
+        <h3 data-i18n="q3">Zbiera Spojka moje osobné údaje alebo polohu?</h3>
+        <p data-i18n="a3">Nie. Poloha sa spracúva iba lokálne v zariadení a nikdy sa neodosiela na server vývojára. Podrobnosti nájdete v <a href="privacy.html">Zásadách ochrany osobných údajov</a>.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <div class="footer-row">
+        <div><strong>Spojka</strong> • <code>dev.spojka.transit</code></div>
+        <div class="footer-links">
+          <a href="privacy.html" data-i18n="nav_privacy">Zásady ochrany osobných údajov</a>
+          <a href="terms.html" data-i18n="nav_terms">Zmluvné podmienky</a>
+          <a href="https://github.com/SomPanSveta/spojka-android" target="_blank" rel="noopener">GitHub</a>
+          <a href="https://github.com/SomPanSveta/spojka-android/issues" target="_blank" rel="noopener" data-i18n="footer_support">Podpora / Chyby</a>
+        </div>
+      </div>
+      <p class="disclaimer" data-i18n="footer_disclaimer">
+        Spojka je nezávislá aplikácia založená na verejne dostupných otvorených dátach dopravcov (GTFS / GTFS-RT). Nie je oficiálnou aplikáciou žiadneho štátneho úradu ani dopravného podniku.
+      </p>
+    </div>
+  </footer>
+
+  <script>
+    const I18N = {
+      sk: {
+        nav_features: "Funkcie", nav_regions: "Regióny", nav_privacy: "Súkromie", nav_terms: "Podmienky",
+        hero_badge: "Android 8.0+ • 100 % offline • Bez reklám",
+        hero_title: "Offline MHD a vlaky pre Slovensko a Česko",
+        hero_lead: "Rýchle vyhľadávanie spojení, živá mapa vozidiel s tmavým režimom, reálne meškania a oficiálne PDF schémy — bez reklám, bez účtu a bez platenia za každý cestovný poriadok zvlášť.",
+        cta_github: "Stiahnuť APK (GitHub)", cta_source: "Zdrojový kód & Wiki",
+        stat_regions: "balíkov ČR & SR", stat_offline: "offline vyhľadávanie", stat_ads: "reklám a sledovania",
+        card_sub: "Nordic Cobalt • Offline-first",
+        feat_heading: "Navrhnutá pre každodenné cestovanie",
+        feat_sub: "Všetko podstatné na jedno ťuknutie — bez zbytočných klikov, vyskakovacích bannerov a čakania na mobilný signál.",
+        f1_t: "100 % offline plánovač", f1_d: "Lokálny RAPTOR algoritmus hľadá spoje priamo v telefóne v milisekundách — funguje v metre, vlaku aj bez dát.",
+        f2_t: "Živá mapa & tmavý režim", f2_d: "Plynulý pohyb vozidiel na vektorovej mape, zobrazenie prejdenej a nadchádzajúcej trasy a 1-tap prepínač svetlej/tmavej mapy.",
+        f3_t: "Hľadanie naprieč regiónmi", f3_d: "Napíšte cieľ z iného stiahnutého poriadku a Spojka sama navrhne prepnutie regiónu a napojenie z najbližšej stanice.",
+        f4_t: "Chytré prestupy a pripomienky", f4_d: "Posun skoršieho/neskoršieho spoja priamo na prestupe, návrh náhradného spoja pri meškaní, pripomienky 5/10 min a živé sledovanie cesty.",
+        f5_t: "Tabule odchodov & PDF schémy", f5_d: "Živé odchody aj prehľad pre budúci čas či zajtrajšok, 1-tap akcie Mapa / Odtiaľto / Sem a oficiálne PDF schémy MHD uložené offline.",
+        f6_t: "Domovské widgety & súkromie", f6_d: "Widgety najbližších odchodov a rýchle tlačidlá Domov/Práca vo farbách Nordic Cobalt. Žiadne účty, žiadna analytika, žiadne reklamy.",
+        reg_heading: "16 podporovaných regiónov ČR a SR",
+        reg_sub: "Stiahnite si len regióny, ktoré potrebujete, a aktualizujte ich naraz jedným ťuknutím.",
+        reg_sk_title: "Slovensko (9 balíkov)", reg_cz_title: "Česká republika (7 balíkov)",
+        faq_heading: "Časté otázky",
+        q1: "Funguje Spojka naozaj úplne offline?",
+        a1: "Áno. Cestovné poriadky sa stiahnu ako kompaktné lokálne SQLite databázy priamo do telefónu. Vyhľadávanie spojení, odchodov aj PDF schém funguje bez internetu; sieť je potrebná len pre živé meškania a mapové dlaždice.",
+        q2: "Je aplikácia zadarmo a bez reklám?",
+        a2: "Áno. Základ aplikácie pre všetky regióny ČR aj SR je zadarmo a bez reklám. V Google Play verzii sú pripravené len voliteľné príspevky Spojka+ na podporu ďalšieho vývoja.",
+        q3: "Zbiera Spojka moje osobné údaje alebo polohu?",
+        a3: "Nie. Poloha sa spracúva iba lokálne v zariadení a nikdy sa neodosiela na server vývojára. Podrobnosti nájdete v Zásadách ochrany osobných údajov.",
+        footer_support: "Podpora / Chyby",
+        footer_disclaimer: "Spojka je nezávislá aplikácia založená na verejne dostupných otvorených dátach dopravcov (GTFS / GTFS-RT). Nie je oficiálnou aplikáciou žiadneho štátneho úradu ani dopravného podniku."
+      },
+      cs: {
+        nav_features: "Funkce", nav_regions: "Regiony", nav_privacy: "Soukromí", nav_terms: "Podmínky",
+        hero_badge: "Android 8.0+ • 100 % offline • Bez reklam",
+        hero_title: "Offline MHD a vlaky pro Česko a Slovensko",
+        hero_lead: "Rychlé vyhledávání spojení, živá mapa vozidel s tmavým režimem, reálná zpoždění a oficiální PDF schémata — bez reklam, bez účtu a bez placení za každý jízdní řád zvlášť.",
+        cta_github: "Stáhnout APK (GitHub)", cta_source: "Zdrojový kód & Wiki",
+        stat_regions: "balíků ČR & SR", stat_offline: "offline vyhledávání", stat_ads: "reklam a sledování",
+        card_sub: "Nordic Cobalt • Offline-first",
+        feat_heading: "Navržena pro každodenní cestování",
+        feat_sub: "Vše podstatné na jedno klepnutí — bez zbytečných kliků, vyskakovacích bannerů a čekání na mobilní signál.",
+        f1_t: "100 % offline plánovač", f1_d: "Lokální RAPTOR algoritmus hledá spoje přímo v telefonu v milisekundách — funguje v metru, vlaku i bez dat.",
+        f2_t: "Živá mapa & tmavý režim", f2_d: "Plynulý pohyb vozidel na vektorové mapě, zobrazení projeté a nadcházející trasy a 1-tap přepínač světlé/tmavé mapy.",
+        f3_t: "Hledání napříč regiony", f3_d: "Napište cíl z jiného staženého jízdního řádu a Spojka sama navrhne přepnutí regionu a napojení z nejbližší stanice.",
+        f4_t: "Chytré přestupy a připomínky", f4_d: "Posun dřívějšího/pozdějšího spoje přímo na přestupu, návrh náhradního spoje při zpoždění, připomínky 5/10 min a živé sledování cesty.",
+        f5_t: "Tabule odjezdů & PDF schémata", f5_d: "Živé odjezdy i přehled pro budoucí čas či zítřek, 1-tap akce Mapa / Odtud / Sem a oficiální PDF schémata MHD uložená offline.",
+        f6_t: "Domovské widgety & soukromí", f6_d: "Widgety nejbližších odjezdů a rychlá tlačítka Domů/Práce v barvách Nordic Cobalt. Žádné účty, žádná analytika, žádné reklamy.",
+        reg_heading: "16 podporovaných regionů ČR a SR",
+        reg_sub: "Stáhněte si jen regiony, které potřebujete, a aktualizujte je najednou jedním klepnutím.",
+        reg_sk_title: "Slovensko (9 balíků)", reg_cz_title: "Česká republika (7 balíků)",
+        faq_heading: "Časté dotazy",
+        q1: "Funguje Spojka opravdu zcela offline?",
+        a1: "Ano. Jízdní řády se stáhnou jako kompaktní lokální SQLite databáze přímo do telefonu. Vyhledávání spojení, odjezdů i PDF schémat funguje bez internetu; síť je potřeba jen pro živá zpoždění a mapové dlaždice.",
+        q2: "Je aplikace zdarma a bez reklam?",
+        a2: "Ano. Základ aplikace pro všechny regiony ČR i SR je zdarma a bez reklam. V Google Play verzi jsou připraveny jen volitelné příspěvky Spojka+ na podporu dalšího vývoje.",
+        q3: "Sbírá Spojka moje osobní údaje nebo polohu?",
+        a3: "Ne. Poloha se zpracovává pouze lokálně v zařízení a nikdy se neposílá na server vývojáře. Podrobnosti najdete v Zásadách ochrany osobních údajů.",
+        footer_support: "Podpora / Chyby",
+        footer_disclaimer: "Spojka je nezávislá aplikace založená na veřejně dostupných otevřených datech dopravců (GTFS / GTFS-RT). Není oficiální aplikací žádného státního úřadu ani dopravního podniku."
+      },
+      en: {
+        nav_features: "Features", nav_regions: "Regions", nav_privacy: "Privacy", nav_terms: "Terms",
+        hero_badge: "Android 8.0+ • 100% offline • Ad-free",
+        hero_title: "Offline CZ & SK Public Transit and Trains",
+        hero_lead: "Fast offline connection search, live vehicle map with light/dark toggle, real-time delays, and official PDF transit schemas — ad-free, no account, and no paying per timetable.",
+        cta_github: "Download APK (GitHub)", cta_source: "Source Code & Wiki",
+        stat_regions: "CZ & SK packs", stat_offline: "offline routing", stat_ads: "ads or trackers",
+        card_sub: "Nordic Cobalt • Offline-first",
+        feat_heading: "Built for everyday commuting",
+        feat_sub: "Everything you need in one tap — no clutter, no pop-up ads, and no waiting for mobile signal.",
+        f1_t: "100% offline routing", f1_d: "Local RAPTOR routing computes connections on-device in milliseconds — works underground, on trains, and without mobile data.",
+        f2_t: "Live map & dark basemap", f2_d: "Smoothly animated vehicles on vector maps, passed vs. upcoming route display, and a 1-tap light/dark basemap switch.",
+        f3_t: "Cross-region stop search", f3_d: "Type a destination from another downloaded pack and Spojka offers a 1-tap region switch with smart station snapping.",
+        f4_t: "Smart transfers & reminders", f4_d: "Shift individual transfer legs earlier/later, rescue missed connections, set 5/10 min reminders, and track trips on your lock screen.",
+        f5_t: "Departure boards & PDF maps", f5_d: "Live boards plus custom date/time lookup, 1-tap Map / From / To actions, and official offline PDF transit maps.",
+        f6_t: "Home widgets & privacy", f6_d: "Next-departures and Home/Work widgets styled in Nordic Cobalt. No accounts, no analytics, and no ads.",
+        reg_heading: "16 supported CZ & SK regions",
+        reg_sub: "Download only the regions you need and update them all in one tap.",
+        reg_sk_title: "Slovakia (9 packs)", reg_cz_title: "Czech Republic (7 packs)",
+        faq_heading: "Frequently Asked Questions",
+        q1: "Does Spojka really work completely offline?",
+        a1: "Yes. Timetables are stored locally as compact SQLite databases on your phone. Connection search, departure boards, and PDF schemas work offline; internet is only needed for live delays and map tiles.",
+        q2: "Is the app free and ad-free?",
+        a2: "Yes. Core transit functionality for all CZ and SK regions is free and ad-free. Optional Spojka+ support is available on Google Play.",
+        q3: "Does Spojka collect personal data or my location?",
+        a3: "No. Location is processed strictly on-device and never sent to any developer server. See the Privacy Policy for full details.",
+        footer_support: "Support / Issues",
+        footer_disclaimer: "Spojka is an independent app built on publicly available open transit data (GTFS / GTFS-RT). It is not affiliated with any government agency or transit operator."
+      }
+    };
+
+    function applyLang(lang) {
+      const dict = I18N[lang] || I18N.sk;
+      document.documentElement.lang = lang;
+      document.querySelectorAll("[data-i18n]").forEach(el => {
+        const key = el.getAttribute("data-i18n");
+        if (dict[key]) el.textContent = dict[key];
+      });
+      document.querySelectorAll(".lang-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.getAttribute("data-lang") === lang);
+      });
+      try { localStorage.setItem("spojka_web_lang", lang); } catch (_) {}
+    }
+
+    document.querySelectorAll(".lang-btn").forEach(btn => {
+      btn.addEventListener("click", () => applyLang(btn.getAttribute("data-lang")));
+    });
+
+    (function initLang() {
+      let saved = null;
+      try { saved = localStorage.getItem("spojka_web_lang"); } catch (_) {}
+      if (saved && I18N[saved]) return applyLang(saved);
+      const nav = (navigator.language || "sk").toLowerCase();
+      if (nav.startsWith("cs")) applyLang("cs");
+      else if (nav.startsWith("sk")) applyLang("sk");
+      else applyLang("en");
+    })();
+  </script>
+</body>
+</html>

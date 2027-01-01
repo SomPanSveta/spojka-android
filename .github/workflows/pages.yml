@@ -1,0 +1,60 @@
+name: Deploy Spojka Website
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "docs/index.html"
+      - "docs/privacy.html"
+      - "docs/terms.html"
+      - "docs/favicon.svg"
+      - "docs/robots.txt"
+      - "docs/sitemap.xml"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Stage Pages site
+        run: |
+          mkdir -p _site
+          touch _site/.nojekyll
+          cp docs/index.html _site/index.html
+          cp docs/privacy.html _site/privacy.html
+          cp docs/terms.html _site/terms.html
+          cp docs/favicon.svg _site/favicon.svg
+          cp docs/robots.txt _site/robots.txt
+          cp docs/sitemap.xml _site/sitemap.xml
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "_site"
+
+  deploy:
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

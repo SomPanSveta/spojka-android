@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Spojka GitHub Pages website & legal pages (`docs/index.html`, `docs/privacy.html`, `docs/terms.html`, `docs/favicon.svg`, `docs/robots.txt`, `docs/sitemap.xml`, `.github/workflows/pages.yml`):** published multilingual (SK / CS / EN) Nordic Cobalt landing page, Privacy Policy, and Terms of Service at `https://sompansveta.github.io/spojka-android/`.
 - **Multilingual Privacy Policy (`docs/PRIVACY_POLICY.md`):** added SK, CS, and EN privacy policy for Google Play Console compliance covering on-device storage, optional location/notification permissions, public open-data feeds, Google Play Billing, and non-government disclaimer. *(Note: latest release tag remains `v0.33.0` / `versionCode 103`, which matches the uploaded Play AAB; recommended next patch tag if tagging docs is `v0.33.1`.)*
 
 ## [0.33.0] - 2027-01-01

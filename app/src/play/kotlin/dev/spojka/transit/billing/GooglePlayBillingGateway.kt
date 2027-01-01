@@ -25,7 +25,7 @@ import java.util.Locale
 import kotlin.coroutines.resume
 
 /**
- * Production Google Play Billing Library 7.x implementation of [BillingGateway] compiled
+ * Production Google Play Billing Library 8.0 implementation of [BillingGateway] compiled
  * exclusively into the `play` flavor.
  *
  * Supports:
@@ -56,6 +56,7 @@ class GooglePlayBillingGateway(
                 .enablePrepaidPlans()
                 .build()
         )
+        .enableAutoServiceReconnection()
         .build()
 
     override val isStoreAvailable: Boolean = true
@@ -267,10 +268,10 @@ class GooglePlayBillingGateway(
             .setProductList(queryList)
             .build()
         return suspendCancellableCoroutine { cont ->
-            billingClient.queryProductDetailsAsync(params) { result, detailsList ->
+            billingClient.queryProductDetailsAsync(params) { result, queryResult ->
                 if (cont.isActive) {
                     if (result.responseCode == BillingClient.BillingResponseCode.OK) {
-                        cont.resume(detailsList)
+                        cont.resume(queryResult.productDetailsList)
                     } else {
                         cont.resume(emptyList())
                     }

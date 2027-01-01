@@ -5,11 +5,14 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.33.1] - 2027-01-02
+
+### Fixed
+- **Google Play Billing Library 8.0.0 (`play` flavor):** upgraded `com.android.billingclient:billing-ktx` from `7.1.1` to `8.0.0` (required by Google Play Console for new releases), migrated `queryProductDetailsAsync` to `QueryProductDetailsResult.productDetailsList`, enabled `enableAutoServiceReconnection()`, and bumped `versionCode` to `104`.
 
 ### Added
 - **Spojka GitHub Pages website & legal pages (`docs/index.html`, `docs/privacy.html`, `docs/terms.html`, `docs/favicon.svg`, `docs/robots.txt`, `docs/sitemap.xml`, `.github/workflows/pages.yml`):** published multilingual (SK / CS / EN) Nordic Cobalt landing page, Privacy Policy, and Terms of Service at `https://sompansveta.github.io/spojka/` (repository renamed from `SomPanSveta/spojka-android` to `SomPanSveta/spojka`).
-- **Multilingual Privacy Policy (`docs/PRIVACY_POLICY.md`):** added SK, CS, and EN privacy policy for Google Play Console compliance covering on-device storage, optional location/notification permissions, public open-data feeds, Google Play Billing, and non-government disclaimer. *(Note: latest release tag remains `v0.33.0` / `versionCode 103`, which matches the uploaded Play AAB; recommended next patch tag if tagging docs is `v0.33.1`.)*
+- **Multilingual Privacy Policy (`docs/PRIVACY_POLICY.md`):** added SK, CS, and EN privacy policy for Google Play Console compliance covering on-device storage, optional location/notification permissions, public open-data feeds, Google Play Billing, and non-government disclaimer.
 
 ## [0.33.0] - 2027-01-01
 

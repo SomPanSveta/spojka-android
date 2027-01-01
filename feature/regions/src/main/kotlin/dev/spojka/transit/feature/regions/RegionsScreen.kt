@@ -116,6 +116,7 @@ fun RegionsAndSettingsScreen(
                 onDownloadOrUpdate = { regionId, force ->
                     viewModel.requestDownloadOrUpdate(regionId, force, languageTag)
                 },
+                onUpdateAll = { viewModel.requestUpdateAll(languageTag) },
                 onActivateRegion = viewModel::setActiveRegion,
                 onDeleteRegion = { regionId -> viewModel.requestDeleteRegion(regionId, languageTag) },
                 onConfirmCellular = viewModel::confirmCellularDownload,
@@ -156,6 +157,7 @@ fun RegionsScreen(
     languageTag: String,
     onCheckUpdates: () -> Unit,
     onDownloadOrUpdate: (regionId: String, force: Boolean) -> Unit,
+    onUpdateAll: () -> Unit = {},
     onActivateRegion: (regionId: String) -> Unit,
     onDeleteRegion: (regionId: String) -> Unit,
     onConfirmCellular: () -> Unit,
@@ -224,6 +226,127 @@ fun RegionsScreen(
                     Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.regions_check_updates))
+                }
+            }
+        }
+
+        if (state.installedRegionsCount > 0) {
+            item(key = "regions_storage_summary") {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        RegionsR.string.regions_summary_installed_storage,
+                                        state.installedRegionsCount,
+                                        RegionFormatters.formatBytes(state.totalInstalledDiskBytes),
+                                    ),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                when {
+                                    state.isBulkUpdating -> {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(14.dp),
+                                                strokeWidth = 2.dp,
+                                            )
+                                            Text(
+                                                text = stringResource(RegionsR.string.regions_summary_updating_all),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                    }
+                                    state.outdatedRegionsCount > 0 -> {
+                                        Text(
+                                            text = stringResource(
+                                                RegionsR.string.regions_summary_updates_available,
+                                                state.outdatedRegionsCount,
+                                            ),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                    state.attentionRegionsCount > 0 -> {
+                                        Text(
+                                            text = stringResource(
+                                                RegionsR.string.regions_summary_expiring_attention,
+                                                state.attentionRegionsCount,
+                                            ),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.error,
+                                        )
+                                    }
+                                    state.hasManifestData -> {
+                                        Text(
+                                            text = stringResource(RegionsR.string.regions_summary_all_up_to_date),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (state.attentionRegionsCount > 0) {
+                            Button(
+                                onClick = onUpdateAll,
+                                enabled = !state.isBulkUpdating && !state.isCheckingUpdates,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Refresh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    stringResource(
+                                        RegionsR.string.regions_action_update_all_count,
+                                        state.attentionRegionsCount,
+                                    )
+                                )
+                            }
+                        } else if (state.installedRegionsCount >= 2) {
+                            OutlinedButton(
+                                onClick = onUpdateAll,
+                                enabled = !state.isBulkUpdating && !state.isCheckingUpdates,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Refresh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(RegionsR.string.regions_action_update_all))
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -475,6 +598,21 @@ private fun RegionCard(
                 }
             }
 
+            if (card.hasRemoteUpdate && !card.isBusy) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    Text(
+                        text = stringResource(RegionsR.string.regions_update_available_badge),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+            }
+
             // Expiry warning banner (<= 3 days or expired)
             if (card.expiryAssessment.needsWarning) {
                 val days = card.expiryAssessment.daysRemaining ?: 0L
@@ -602,11 +740,20 @@ private fun RegionCard(
                             Text(stringResource(R.string.regions_action_activate))
                         }
                     }
-                    OutlinedButton(
-                        onClick = { onDownloadOrUpdate(false) },
-                        enabled = !card.isBusy,
-                    ) {
-                        Text(stringResource(R.string.regions_action_update))
+                    if (card.hasRemoteUpdate) {
+                        FilledTonalButton(
+                            onClick = { onDownloadOrUpdate(false) },
+                            enabled = !card.isBusy,
+                        ) {
+                            Text(stringResource(R.string.regions_action_update))
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = { onDownloadOrUpdate(false) },
+                            enabled = !card.isBusy,
+                        ) {
+                            Text(stringResource(R.string.regions_action_update))
+                        }
                     }
                     Spacer(Modifier.weight(1f))
                     IconButton(onClick = onDelete, enabled = !card.isBusy) {

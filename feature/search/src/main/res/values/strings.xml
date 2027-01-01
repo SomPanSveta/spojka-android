@@ -93,6 +93,12 @@
     <string name="results_later">Neskoršie →</string>
     <string name="results_pin_route_cd">Pripnúť trasu</string>
     <string name="results_unpin_route_cd">Odopnúť trasu</string>
+    <string name="results_reverse_direction_cd">Otočiť smer (cesta späť)</string>
+    <string name="results_quick_plus_30">+30 min</string>
+    <string name="results_quick_direct_only">Len priame</string>
+    <string name="results_time_chip_depart">Odchod %1$s</string>
+    <string name="results_time_chip_arrive">Príchod %1$s</string>
+    <string name="results_show_with_transfers">Zobraziť aj s prestupmi</string>
     <string name="quick_suggestions_title">Rýchly výber</string>
 
     <!-- Connection Detail & Trip Companion -->

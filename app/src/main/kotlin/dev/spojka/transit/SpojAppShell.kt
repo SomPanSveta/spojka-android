@@ -1045,6 +1045,7 @@ private fun MoreHubScreen(
                 onDownloadOrUpdate = { regionId, force ->
                     regionsViewModel.requestDownloadOrUpdate(regionId, force, languageTag)
                 },
+                onUpdateAll = { regionsViewModel.requestUpdateAll(languageTag) },
                 onActivateRegion = regionsViewModel::setActiveRegion,
                 onDeleteRegion = { regionId -> regionsViewModel.requestDeleteRegion(regionId, languageTag) },
                 onConfirmCellular = regionsViewModel::confirmCellularDownload,

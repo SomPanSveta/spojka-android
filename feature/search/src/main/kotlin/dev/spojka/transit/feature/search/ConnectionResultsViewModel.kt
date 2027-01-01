@@ -96,9 +96,57 @@ class ConnectionResultsViewModel(
     private var earliestAnchorSec: Int = 0
     private var latestAnchorDate: LocalDate? = null
     private var latestAnchorSec: Int = 0
+    private var previousNonDirectMaxTransfers: Int = 3
 
     fun search(query: RouteQuery) {
+        if (query.preferences.maxTransfers > 0) {
+            previousNonDirectMaxTransfers = query.preferences.maxTransfers
+        }
         searchInternal(query = query, excludeItineraryKey = null)
+    }
+
+    fun reverseDirection() {
+        val base = _uiState.value.query ?: return
+        searchInternal(
+            query = base.copy(origin = base.destination, destination = base.origin),
+            excludeItineraryKey = null,
+        )
+    }
+
+    fun updateQueryDateTime(isArriveBy: Boolean, serviceDate: LocalDate, timeSec: Int) {
+        val base = _uiState.value.query ?: return
+        searchInternal(
+            query = base.copy(
+                serviceDate = serviceDate,
+                departureTimeSec = timeSec.coerceIn(0, 86_399),
+                isArriveBy = isArriveBy,
+            ),
+            excludeItineraryKey = null,
+        )
+    }
+
+    fun shiftQueryTimeByMinutes(deltaMinutes: Int) {
+        val base = _uiState.value.query ?: return
+        val (newDate, newSec) = shiftDateTime(base.serviceDate, base.departureTimeSec, deltaMinutes * 60)
+        searchInternal(
+            query = base.copy(serviceDate = newDate, departureTimeSec = newSec),
+            excludeItineraryKey = null,
+        )
+    }
+
+    fun toggleDirectOnly() {
+        val base = _uiState.value.query ?: return
+        val currentMax = base.preferences.maxTransfers
+        val newMax = if (currentMax == 0) {
+            previousNonDirectMaxTransfers.coerceAtLeast(1)
+        } else {
+            previousNonDirectMaxTransfers = currentMax
+            0
+        }
+        searchInternal(
+            query = base.copy(preferences = base.preferences.copy(maxTransfers = newMax)),
+            excludeItineraryKey = null,
+        )
     }
 
     /**

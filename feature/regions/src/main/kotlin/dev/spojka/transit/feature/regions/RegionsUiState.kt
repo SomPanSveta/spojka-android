@@ -50,6 +50,7 @@ data class PendingCellularDownload(
     val regionName: String,
     val estimatedBytes: Long,
     val force: Boolean,
+    val regionIds: List<String> = listOf(regionId),
 )
 
 data class PendingDeleteRegion(
@@ -79,7 +80,21 @@ data class RegionsUiState(
     val currentVersionName: String = "",
     val appUpdateState: AppUpdateUiState = AppUpdateUiState.Idle,
     val apkDownloadState: ApkDownloadState = ApkDownloadState.Idle,
-)
+    val isBulkUpdating: Boolean = false,
+    val hasManifestData: Boolean = false,
+) {
+    val installedRegionsCount: Int
+        get() = enabledRegions.count { it.isInstalled }
+
+    val totalInstalledDiskBytes: Long
+        get() = enabledRegions.asSequence().filter { it.isInstalled }.sumOf { it.diskSizeBytes }
+
+    val outdatedRegionsCount: Int
+        get() = enabledRegions.count { it.isInstalled && it.hasRemoteUpdate }
+
+    val attentionRegionsCount: Int
+        get() = enabledRegions.count { it.isInstalled && (it.hasRemoteUpdate || it.expiryAssessment.needsWarning) }
+}
 
 object RegionFormatters {
     private val dateDisplay = DateTimeFormatter.ofPattern("d. M. yyyy")

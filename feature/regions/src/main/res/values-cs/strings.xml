@@ -22,6 +22,14 @@
     <string name="regions_search_empty_title">Žádný jízdní řád nebyl nalezen</string>
     <string name="regions_search_empty_subtitle">Zkuste zadat jiné město, kraj (např. Plzeň, Ostrava, Nitra) nebo vymazat filtr.</string>
     <string name="regions_search_reset">Vymazat filtr</string>
+    <string name="regions_summary_installed_storage">Stažené jízdní řády: %1$d • %2$s</string>
+    <string name="regions_summary_updates_available">Dostupné aktualizace: %1$d</string>
+    <string name="regions_summary_expiring_attention">Vyžadují aktualizaci: %1$d</string>
+    <string name="regions_summary_all_up_to_date">Všechny jízdní řády jsou aktuální</string>
+    <string name="regions_summary_updating_all">Aktualizuji jízdní řády…</string>
+    <string name="regions_action_update_all_count">Aktualizovat vše (%1$d)</string>
+    <string name="regions_action_update_all">Aktualizovat vše</string>
+    <string name="regions_update_available_badge">Dostupná aktualizace</string>
     <string name="region_stage_downloading">Stahuji data…</string>
     <string name="region_stage_decompressing">Rozbaluji databázi…</string>
     <string name="region_stage_importing">Importuji jízdní řády…</string>

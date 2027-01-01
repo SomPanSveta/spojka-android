@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -347,6 +348,8 @@ internal fun SearchParametersBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -391,8 +394,11 @@ internal fun SearchParametersBottomSheet(
             )
 
             Text(stringResource(R.string.search_param_modes), style = MaterialTheme.typography.titleSmall)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                val modes = listOf(RouteType.TRAM, RouteType.TROLLEYBUS, RouteType.BUS, RouteType.RAIL)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                val modes = listOf(RouteType.TRAM, RouteType.TROLLEYBUS, RouteType.BUS, RouteType.SUBWAY, RouteType.RAIL)
                 modes.forEach { mode ->
                     val style = TransportModeStyles.resolve(mode)
                     val selected = preferences.allowedRouteTypes.isEmpty() || mode in preferences.allowedRouteTypes
@@ -405,7 +411,10 @@ internal fun SearchParametersBottomSheet(
             }
 
             Text(stringResource(R.string.search_param_walk_speed), style = MaterialTheme.typography.titleSmall)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 listOf(
                     1.0 to R.string.search_walk_slow,
                     1.35 to R.string.search_walk_normal,

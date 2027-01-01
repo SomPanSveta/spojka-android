@@ -126,14 +126,15 @@ fun HomeSearchScreen(
     }
 
     val selectedItinerary = resultsState.selectedItinerary
+    val effectiveQuery = resultsState.query ?: activeQuery
     when {
-        activeQuery != null && selectedItinerary != null -> {
+        activeQuery != null && selectedItinerary != null && effectiveQuery != null -> {
             ConnectionDetailScreen(
-                regionId = activeQuery.regionId,
-                serviceDate = activeQuery.serviceDate,
+                regionId = effectiveQuery.regionId,
+                serviceDate = effectiveQuery.serviceDate,
                 itinerary = selectedItinerary,
                 onBack = resultsViewModel::clearSelectedItinerary,
-                onShowOnFullMap = { onShowItineraryOnMap(activeQuery.regionId, it) },
+                onShowOnFullMap = { onShowItineraryOnMap(effectiveQuery.regionId, it) },
                 onTrackVehicleOnMap = { tripId ->
                     val resolvedRegionId = resultsState.query?.regionId
                         ?: homeState.activeRegion?.regionId
@@ -142,8 +143,8 @@ fun HomeSearchScreen(
                     }
                 },
                 onRefreshRealtime = resultsViewModel::refreshRealtimeSilently,
-                smsTickets = smsTicketsForRegion(activeQuery.regionId),
-                carrierApps = carrierAppsForRegion(activeQuery.regionId),
+                smsTickets = smsTicketsForRegion(effectiveQuery.regionId),
+                carrierApps = carrierAppsForRegion(effectiveQuery.regionId),
                 elevatorOutages = resultsState.relevantElevatorOutages,
                 liveVehicleStops = resultsState.liveVehicleStopsByTripId,
                 legCarouselOptions = resultsState.legCarouselOptions,
@@ -170,6 +171,10 @@ fun HomeSearchScreen(
                 onTogglePinRoute = resultsViewModel::togglePinCurrentRoute,
                 onFindAlternative = resultsViewModel::findAlternativeFor,
                 onRefreshRealtime = resultsViewModel::refreshRealtimeSilently,
+                onReverseDirection = resultsViewModel::reverseDirection,
+                onUpdateDateTime = resultsViewModel::updateQueryDateTime,
+                onShiftTimeMinutes = resultsViewModel::shiftQueryTimeByMinutes,
+                onToggleDirectOnly = resultsViewModel::toggleDirectOnly,
                 modifier = modifier,
             )
         }

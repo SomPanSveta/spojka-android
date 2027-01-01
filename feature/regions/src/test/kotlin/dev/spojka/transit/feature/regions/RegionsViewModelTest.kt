@@ -629,4 +629,135 @@ class RegionsViewModelTest {
 
         job.cancel()
     }
+
+    @Test
+    fun `storage summary aggregates disk size and requestUpdateAll updates outdated packs respecting cellular confirmation`() = runTest {
+        val repo = FakeRegionsRepository()
+        val registry = RegionRegistry()
+        val brnoKey = registry.getById(RegionRegistry.REGION_BRNO_JMK)!!.definition.gtfsSource.prebuiltRegionKey
+        val trencinKey = registry.getById(RegionRegistry.REGION_TRENCIN_TSK)!!.definition.gtfsSource.prebuiltRegionKey
+        var isMetered = true
+
+        repo.manifestResult = Result.success(
+            RegionManifest(
+                schemaVersion = 1,
+                generatedAt = "2026-12-30T02:00:00Z",
+                regions = mapOf(
+                    brnoKey to RegionManifestEntry(
+                        id = brnoKey,
+                        country = "CZ",
+                        version = "20261231",
+                        dbUrl = "https://example.com/brno.db.gz",
+                        dbSha256 = "sha_brno_new",
+                        compressedSizeBytes = 20_000_000L,
+                        uncompressedSizeBytes = 70_000_000L,
+                        validFrom = 20261223,
+                        validTo = 20270501,
+                    ),
+                    trencinKey to RegionManifestEntry(
+                        id = trencinKey,
+                        country = "SK",
+                        version = "20261230",
+                        dbUrl = "https://example.com/trencin.db.gz",
+                        dbSha256 = "sha_tn_current",
+                        compressedSizeBytes = 5_000_000L,
+                        uncompressedSizeBytes = 15_000_000L,
+                        validFrom = 20261223,
+                        validTo = 20270501,
+                    ),
+                ),
+            )
+        )
+        repo.installedFlow.value = listOf(
+            InstalledRegionInfo(
+                regionId = RegionRegistry.REGION_BRNO_JMK,
+                version = "20261230",
+                dbPath = "/tmp/brno.db",
+                schemaVersion = 1,
+                validFrom = 20261223,
+                validTo = 20270501,
+                installedAtEpochMs = 1_700_000_000_000L,
+                sourceEtag = null,
+                sourceLastModified = null,
+                sourceContentLength = 19_000_000L,
+                dbSha256 = "sha_brno_old",
+                sizeBytes = 68_000_000L,
+                isActive = true,
+            ),
+            InstalledRegionInfo(
+                regionId = RegionRegistry.REGION_TRENCIN_TSK,
+                version = "20261230",
+                dbPath = "/tmp/trencin.db",
+                schemaVersion = 1,
+                validFrom = 20261223,
+                validTo = 20270501,
+                installedAtEpochMs = 1_700_000_000_000L,
+                sourceEtag = null,
+                sourceLastModified = null,
+                sourceContentLength = 5_000_000L,
+                dbSha256 = "sha_tn_current",
+                sizeBytes = 15_000_000L,
+                isActive = false,
+            ),
+        )
+
+        val vm = RegionsViewModel(
+            regionRegistry = registry,
+            repository = repo,
+            connectivityChecker = object : RegionConnectivityChecker {
+                override fun isMeteredConnection(): Boolean = isMetered
+            },
+            todayProvider = { LocalDate.of(2026, 12, 30) },
+            autoFetchManifestOnInit = true,
+        )
+        val job = launch { vm.uiState.collect() }
+        advanceUntilIdle()
+
+        val summary = vm.uiState.value
+        assertTrue(summary.hasManifestData)
+        assertEquals(2, summary.installedRegionsCount)
+        assertEquals(83_000_000L, summary.totalInstalledDiskBytes)
+        assertEquals(1, summary.outdatedRegionsCount)
+        assertEquals(1, summary.attentionRegionsCount)
+
+        // Metered connection pauses with cellular dialog targeting only the outdated pack
+        vm.requestUpdateAll("sk")
+        advanceUntilIdle()
+        val pending = vm.uiState.value.pendingCellularDownload
+        assertNotNull(pending)
+        assertEquals(listOf(RegionRegistry.REGION_BRNO_JMK), pending!!.regionIds)
+        assertEquals(20_000_000L, pending.estimatedBytes)
+        assertTrue(repo.installedCalls.isEmpty())
+
+        vm.confirmCellularDownload()
+        advanceUntilIdle()
+        assertEquals(listOf(RegionRegistry.REGION_BRNO_JMK to false), repo.installedCalls)
+
+        // Two outdated packs over Wi-Fi update sequentially without cellular dialog
+        repo.installedCalls.clear()
+        isMetered = false
+        repo.manifestResult = Result.success(
+            repo.manifestResult.getOrThrow().copy(
+                regions = mapOf(
+                    brnoKey to repo.manifestResult.getOrThrow().regions[brnoKey]!!.copy(dbSha256 = "sha_brno_v3"),
+                    trencinKey to repo.manifestResult.getOrThrow().regions[trencinKey]!!.copy(dbSha256 = "sha_tn_v3"),
+                )
+            )
+        )
+        vm.checkForUpdatesNow()
+        advanceUntilIdle()
+        assertEquals(2, vm.uiState.value.outdatedRegionsCount)
+
+        vm.requestUpdateAll("sk")
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.pendingCellularDownload)
+        assertFalse(vm.uiState.value.isBulkUpdating)
+        assertEquals(
+            setOf(RegionRegistry.REGION_BRNO_JMK, RegionRegistry.REGION_TRENCIN_TSK),
+            repo.installedCalls.map { it.first }.toSet(),
+        )
+        assertEquals(2, repo.installedCalls.size)
+
+        job.cancel()
+    }
 }

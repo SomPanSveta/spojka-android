@@ -35,10 +35,12 @@ class RegionsViewModel(
         apkSelfUpdater ?: repository.createApkSelfUpdater()
     private val fallbackApkState = MutableStateFlow<ApkDownloadState>(ApkDownloadState.Idle)
     private var apkDownloadJob: Job? = null
+    private var bulkUpdateJob: Job? = null
 
     private data class LocalTransientState(
         val selectedTab: RegionsTab = RegionsTab.REGIONS,
         val isCheckingUpdates: Boolean = false,
+        val isBulkUpdating: Boolean = false,
         val lastCheckMessage: String? = null,
         val manifestEntries: Map<String, RegionManifestEntry> = emptyMap(),
         val pendingCellularDownload: PendingCellularDownload? = null,
@@ -118,6 +120,8 @@ class RegionsViewModel(
             currentVersionName = currentVersionName,
             appUpdateState = local.appUpdateState,
             apkDownloadState = apkState,
+            isBulkUpdating = local.isBulkUpdating,
+            hasManifestData = local.manifestEntries.isNotEmpty(),
         )
     }.stateIn(
         scope = viewModelScope,
@@ -218,10 +222,43 @@ class RegionsViewModel(
         launchDownload(regionId, force)
     }
 
+    fun requestUpdateAll(languageTag: String = "sk") {
+        if (localState.value.isBulkUpdating) return
+        val installed = uiState.value.enabledRegions.filter { it.isInstalled && !it.isBusy }
+        if (installed.isEmpty()) return
+        val needsUpdate = installed.filter { it.hasRemoteUpdate || it.expiryAssessment.needsWarning }
+        val targets = if (needsUpdate.isNotEmpty()) needsUpdate else installed
+        val targetIds = targets.map { it.definition.id }
+        val totalEstimatedBytes = targets.sumOf { it.downloadSizeBytes }
+
+        if (connectivityChecker.isMeteredConnection()) {
+            val head = targets.take(2).joinToString(", ") { it.definition.name.forLocale(languageTag) }
+            val summaryName = if (targets.size > 2) "$head +${targets.size - 2}" else head
+            localState.update {
+                it.copy(
+                    pendingCellularDownload = PendingCellularDownload(
+                        regionId = targetIds.first(),
+                        regionName = summaryName,
+                        estimatedBytes = totalEstimatedBytes,
+                        force = false,
+                        regionIds = targetIds,
+                    )
+                )
+            }
+            return
+        }
+
+        launchBulkUpdate(targetIds, force = false)
+    }
+
     fun confirmCellularDownload() {
         val pending = localState.value.pendingCellularDownload ?: return
         localState.update { it.copy(pendingCellularDownload = null) }
-        launchDownload(pending.regionId, pending.force)
+        if (pending.regionIds.size > 1) {
+            launchBulkUpdate(pending.regionIds, pending.force)
+        } else {
+            launchDownload(pending.regionId, pending.force)
+        }
     }
 
     fun dismissCellularDownload() {
@@ -331,6 +368,23 @@ class RegionsViewModel(
             val outcome = repository.installOrUpdate(regionId, force)
             if (outcome is RegionUpdateOutcome.Failed) {
                 localState.update { it.copy(lastCheckMessage = outcome.message) }
+            }
+        }
+    }
+
+    private fun launchBulkUpdate(regionIds: List<String>, force: Boolean) {
+        bulkUpdateJob?.cancel()
+        bulkUpdateJob = viewModelScope.launch {
+            localState.update { it.copy(isBulkUpdating = true) }
+            try {
+                for (id in regionIds) {
+                    val outcome = repository.installOrUpdate(id, force)
+                    if (outcome is RegionUpdateOutcome.Failed) {
+                        localState.update { it.copy(lastCheckMessage = outcome.message) }
+                    }
+                }
+            } finally {
+                localState.update { it.copy(isBulkUpdating = false) }
             }
         }
     }

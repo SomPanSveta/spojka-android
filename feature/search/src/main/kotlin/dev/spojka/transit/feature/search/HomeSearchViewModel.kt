@@ -1209,6 +1209,7 @@ class HomeSearchViewModel(
             RouteType.TRAM,
             RouteType.TROLLEYBUS,
             RouteType.BUS,
+            RouteType.SUBWAY,
             RouteType.RAIL,
         )
     }

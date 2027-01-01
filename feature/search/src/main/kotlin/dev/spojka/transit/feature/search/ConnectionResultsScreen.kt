@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.AltRoute
@@ -38,12 +40,14 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -71,6 +75,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -101,8 +107,10 @@ import dev.spojka.transit.core.ui.theme.TransportModeStyles
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 
 private const val RESULTS_REALTIME_REFRESH_INTERVAL_MS = 25_000L
 
@@ -117,10 +125,33 @@ fun ConnectionResultsScreen(
     onTogglePinRoute: () -> Unit = {},
     onFindAlternative: (Itinerary) -> Unit = {},
     onRefreshRealtime: () -> Unit = {},
+    onReverseDirection: () -> Unit = {},
+    onUpdateDateTime: (isArriveBy: Boolean, serviceDate: LocalDate, timeSec: Int) -> Unit = { _, _, _ -> },
+    onShiftTimeMinutes: (Int) -> Unit = {},
+    onToggleDirectOnly: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val latestOnRefreshRealtime by rememberUpdatedState(onRefreshRealtime)
+    val haptics = LocalHapticFeedback.current
+    val shortDateFormatter = remember { DateTimeFormatter.ofPattern("d.M.") }
+    var showDateTimePicker by remember { mutableStateOf(false) }
+
+    val queryZone = remember(state.query?.timezone) {
+        runCatching { ZoneId.of(state.query?.timezone ?: "Europe/Prague") }
+            .getOrElse { ZoneId.of("Europe/Prague") }
+    }
+    var todayInZone by remember(queryZone) { mutableStateOf(ZonedDateTime.now(queryZone).toLocalDate()) }
+    var nowSecInZone by remember(queryZone) { mutableIntStateOf(ZonedDateTime.now(queryZone).toLocalTime().toSecondOfDay()) }
+    LaunchedEffect(queryZone) {
+        while (true) {
+            val zdt = ZonedDateTime.now(queryZone)
+            todayInZone = zdt.toLocalDate()
+            nowSecInZone = zdt.toLocalTime().toSecondOfDay()
+            delay(15_000L)
+        }
+    }
+    val isQueryToday = state.query?.serviceDate == todayInZone
 
     // Silent lifecycle-safe periodic live delay & transfer-risk auto-refresh every 25s
     LaunchedEffect(lifecycleOwner, state.query) {
@@ -164,6 +195,18 @@ fun ConnectionResultsScreen(
                     }
                 }
                 if (state.query != null) {
+                    IconButton(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onReverseDirection()
+                        },
+                        enabled = !state.isLoading,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SwapHoriz,
+                            contentDescription = stringResource(R.string.results_reverse_direction_cd),
+                        )
+                    }
                     IconButton(onClick = onTogglePinRoute) {
                         Icon(
                             imageVector = if (state.isRoutePinned) {
@@ -189,6 +232,76 @@ fun ConnectionResultsScreen(
             }
         }
 
+        state.query?.let { q ->
+            val timeFormatted = GtfsTime.formatToDisplayTime(q.departureTimeSec)
+            val timeLabel = if (q.serviceDate == todayInZone) {
+                timeFormatted
+            } else {
+                "${q.serviceDate.format(shortDateFormatter)} $timeFormatted"
+            }
+            val timeChipText = if (q.isArriveBy) {
+                stringResource(R.string.results_time_chip_arrive, timeLabel)
+            } else {
+                stringResource(R.string.results_time_chip_depart, timeLabel)
+            }
+            Surface(color = spojCardSurfaceColor()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AssistChip(
+                        onClick = { showDateTimePicker = true },
+                        enabled = !state.isLoading,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Schedule,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                        label = { Text(timeChipText) },
+                    )
+                    AssistChip(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onShiftTimeMinutes(30)
+                        },
+                        enabled = !state.isLoading,
+                        label = { Text(stringResource(R.string.results_quick_plus_30)) },
+                    )
+                    FilterChip(
+                        selected = q.preferences.maxTransfers == 0,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleDirectOnly()
+                        },
+                        enabled = !state.isLoading,
+                        label = { Text(stringResource(R.string.results_quick_direct_only)) },
+                    )
+                }
+            }
+        }
+
+        if (showDateTimePicker) {
+            state.query?.let { q ->
+                DateTimePickerDialog(
+                    mode = if (q.isArriveBy) SearchTimeMode.ARRIVE_BY else SearchTimeMode.DEPART_AT,
+                    initialDate = q.serviceDate,
+                    initialTimeSec = q.departureTimeSec,
+                    today = todayInZone,
+                    onConfirm = { mode, date, sec ->
+                        showDateTimePicker = false
+                        onUpdateDateTime(mode == SearchTimeMode.ARRIVE_BY, date, sec)
+                    },
+                    onDismiss = { showDateTimePicker = false },
+                )
+            }
+        }
+
         if (state.isLoading) {
             SkeletonList(itemCount = 5, modifier = Modifier.padding(16.dp))
             return
@@ -197,22 +310,6 @@ fun ConnectionResultsScreen(
         val listState = rememberLazyListState()
         val latestOnLoadLater by rememberUpdatedState(onLoadLater)
         val latestState by rememberUpdatedState(state)
-
-        val queryZone = remember(state.query?.timezone) {
-            runCatching { ZoneId.of(state.query?.timezone ?: "Europe/Prague") }
-                .getOrElse { ZoneId.of("Europe/Prague") }
-        }
-        var todayInZone by remember(queryZone) { mutableStateOf(ZonedDateTime.now(queryZone).toLocalDate()) }
-        var nowSecInZone by remember(queryZone) { mutableIntStateOf(ZonedDateTime.now(queryZone).toLocalTime().toSecondOfDay()) }
-        LaunchedEffect(queryZone) {
-            while (true) {
-                val zdt = ZonedDateTime.now(queryZone)
-                todayInZone = zdt.toLocalDate()
-                nowSecInZone = zdt.toLocalTime().toSecondOfDay()
-                delay(15_000L)
-            }
-        }
-        val isQueryToday = state.query?.serviceDate == todayInZone
 
         // Infinite scroll trigger at the bottom: automatically loads later connections as user scrolls near end
         LaunchedEffect(listState, state.itineraries.size, state.isLoadingLater, state.hasMoreLater) {
@@ -341,10 +438,14 @@ fun ConnectionResultsScreen(
                             ResultsEmptyReason.GENERIC_ERROR -> state.errorMessage ?: stringResource(R.string.results_error_generic)
                             ResultsEmptyReason.NO_ROUTE, null -> state.errorMessage ?: stringResource(R.string.results_empty_body)
                         }
+                        val showWithTransfers = state.query?.preferences?.maxTransfers == 0 &&
+                            state.emptyReason == ResultsEmptyReason.NO_ROUTE
                         EmptyStateCard(
                             icon = Icons.Rounded.DirectionsTransit,
                             title = stringResource(R.string.results_empty_title),
                             subtitle = subtitle,
+                            actionLabel = if (showWithTransfers) stringResource(R.string.results_show_with_transfers) else null,
+                            onAction = if (showWithTransfers) onToggleDirectOnly else null,
                         )
                     }
                 } else {

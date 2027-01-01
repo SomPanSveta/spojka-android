@@ -27,6 +27,7 @@ import dev.spojka.transit.core.routing.Itinerary
 import dev.spojka.transit.core.routing.ItineraryLeg
 import dev.spojka.transit.core.routing.RoutePlace
 import dev.spojka.transit.core.routing.RouteQuery
+import dev.spojka.transit.core.routing.RoutingPreferences
 import dev.spojka.transit.core.routing.RoutingResult
 import dev.spojka.transit.core.routing.RoutingSource
 import dev.spojka.transit.core.routing.TransferRisk
@@ -311,10 +312,21 @@ class SearchViewModelsTest {
         assertEquals(null, originCoord.label)
         assertEquals("Moje poloha", originCoord.displayLabel("Moje poloha"))
 
-        // Mode chip toggle: deselecting BUS from all-modes keeps TRAM/TROLLEYBUS/RAIL, re-selecting restores emptySet()
+        // Mode chip toggle: deselecting BUS from all-modes keeps TRAM/TROLLEYBUS/SUBWAY/RAIL, re-selecting restores emptySet()
         vm.toggleRouteType(RouteType.BUS)
-        assertEquals(setOf(RouteType.TRAM, RouteType.TROLLEYBUS, RouteType.RAIL), vm.uiState.value.preferences.allowedRouteTypes)
+        assertEquals(
+            setOf(RouteType.TRAM, RouteType.TROLLEYBUS, RouteType.SUBWAY, RouteType.RAIL),
+            vm.uiState.value.preferences.allowedRouteTypes,
+        )
         vm.toggleRouteType(RouteType.BUS)
+        assertEquals(emptySet<RouteType>(), vm.uiState.value.preferences.allowedRouteTypes)
+
+        vm.toggleRouteType(RouteType.SUBWAY)
+        assertEquals(
+            setOf(RouteType.TRAM, RouteType.TROLLEYBUS, RouteType.BUS, RouteType.RAIL),
+            vm.uiState.value.preferences.allowedRouteTypes,
+        )
+        vm.toggleRouteType(RouteType.SUBWAY)
         assertEquals(emptySet<RouteType>(), vm.uiState.value.preferences.allowedRouteTypes)
     }
 
@@ -1335,5 +1347,63 @@ class SearchViewModelsTest {
         vm.clearSearchHistory()
         advanceUntilIdle()
         assertTrue(vm.uiState.value.searchHistory.isEmpty())
+    }
+
+    @Test
+    fun `ConnectionResultsViewModel reverses direction, shifts time, updates date-time, and toggles direct-only preserving maxTransfers`() = runTest {
+        val repo = FakeSearchRepository()
+        val seenQueries = mutableListOf<RouteQuery>()
+        repo.routeHandler = { q ->
+            seenQueries.add(q)
+            RoutingResult.NoRouteFound("No transit connection found matching your criteria", RoutingSource.LOCAL_RAPTOR)
+        }
+
+        val origin = RoutePlace.StopPlace("S1", "Hlavní nádraží", 49.190, 16.612)
+        val destination = RoutePlace.StopPlace("S2", "Česká", 49.197, 16.607)
+        val baseDate = LocalDate.of(2026, 12, 30)
+        val vm = ConnectionResultsViewModel(repo, fixedClock)
+
+        vm.search(
+            RouteQuery(
+                regionId = "cz_brno_jmk",
+                origin = origin,
+                destination = destination,
+                serviceDate = baseDate,
+                departureTimeSec = 23 * 3600 + 45 * 60, // 23:45
+                isArriveBy = false,
+                preferences = RoutingPreferences(maxTransfers = 2),
+            )
+        )
+        advanceUntilIdle()
+
+        // Reverse direction swaps origin and destination
+        vm.reverseDirection()
+        advanceUntilIdle()
+        assertEquals(destination, vm.uiState.value.query?.origin)
+        assertEquals(origin, vm.uiState.value.query?.destination)
+
+        // Shift +30 min rolls past midnight onto the next day (00:15)
+        vm.shiftQueryTimeByMinutes(30)
+        advanceUntilIdle()
+        assertEquals(baseDate.plusDays(1), vm.uiState.value.query?.serviceDate)
+        assertEquals(15 * 60, vm.uiState.value.query?.departureTimeSec)
+
+        // Explicit date-time update switches to ARRIVE_BY
+        val tomorrow = baseDate.plusDays(2)
+        vm.updateQueryDateTime(isArriveBy = true, serviceDate = tomorrow, timeSec = 28_800)
+        advanceUntilIdle()
+        assertEquals(true, vm.uiState.value.query?.isArriveBy)
+        assertEquals(tomorrow, vm.uiState.value.query?.serviceDate)
+        assertEquals(28_800, vm.uiState.value.query?.departureTimeSec)
+
+        // Direct-only toggle sets maxTransfers=0, then restores previous maxTransfers=2
+        vm.toggleDirectOnly()
+        advanceUntilIdle()
+        assertEquals(0, vm.uiState.value.query?.preferences?.maxTransfers)
+
+        vm.toggleDirectOnly()
+        advanceUntilIdle()
+        assertEquals(2, vm.uiState.value.query?.preferences?.maxTransfers)
+        assertEquals(6, seenQueries.size)
     }
 }

@@ -22,6 +22,14 @@
     <string name="regions_search_empty_title">Žiadny cestovný poriadok sa nenašiel</string>
     <string name="regions_search_empty_subtitle">Skúste zadať iné mesto, kraj (napr. Plzeň, Ostrava, Nitra) alebo vymazať filter.</string>
     <string name="regions_search_reset">Vymazať filter</string>
+    <string name="regions_summary_installed_storage">Stiahnuté poriadky: %1$d • %2$s</string>
+    <string name="regions_summary_updates_available">Dostupné aktualizácie: %1$d</string>
+    <string name="regions_summary_expiring_attention">Vyžadujú aktualizáciu: %1$d</string>
+    <string name="regions_summary_all_up_to_date">Všetky poriadky sú aktuálne</string>
+    <string name="regions_summary_updating_all">Aktualizujem poriadky…</string>
+    <string name="regions_action_update_all_count">Aktualizovať všetko (%1$d)</string>
+    <string name="regions_action_update_all">Aktualizovať všetko</string>
+    <string name="regions_update_available_badge">Dostupná aktualizácia</string>
     <string name="region_stage_downloading">Sťahujem dáta…</string>
     <string name="region_stage_decompressing">Rozbaľujem databázu…</string>
     <string name="region_stage_importing">Importujem cestovné poriadky…</string>

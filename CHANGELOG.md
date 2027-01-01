@@ -5,6 +5,20 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.30.0] - 2027-01-01
+
+### Added
+- **Results quick controls (`ConnectionResultsScreen` / `ConnectionResultsViewModel`):** added a 1-tap *Otočiť smer* (reverse `B → A`) icon button in the top bar, plus a horizontal quick-controls bar with an interactive *Odchod / Príchod* date-time chip (reusing `DateTimePickerDialog`), a `+30 min` chip (`shiftQueryTimeByMinutes`), and a *Len priame* toggle (`toggleDirectOnly`, preserving the previous non-direct `maxTransfers` value) with a *Zobraziť aj s prestupmi* empty-state CTA.
+- **Bulk timetable updates & storage summary (`RegionsScreen` / `RegionsViewModel`):** added a summary card showing installed pack count, total disk usage, and update/expiry status, paired with a sequential *Aktualizovať všetko* action (`requestUpdateAll` respecting metered cellular confirmation for single or multiple packs) and wired in both `RegionsAndSettingsScreen` and `MoreHubScreen`. Added a *Dostupná aktualizácia* badge and upgraded *Aktualizovať* to `FilledTonalButton` on outdated `RegionCard`s.
+- **Metro (`RouteType.SUBWAY`) filter:** added `RouteType.SUBWAY` to `HomeSearchViewModel.SELECTABLE_ROUTE_TYPES` and `SearchParametersBottomSheet`.
+- **Unit tests:** updated `toggleRouteType` assertions for `SUBWAY` and added `ConnectionResultsViewModel` quick-controls test in `SearchViewModelsTest.kt`; added storage summary & bulk-update test in `RegionsViewModelTest.kt`.
+
+### Changed
+- **Scrollable Search Parameters sheet (`HomeSearchDialogs.kt`):** added `verticalScroll` and `navigationBarsPadding` to `SearchParametersBottomSheet` plus vertical spacing for wrapped mode and walk-speed chip rows so smaller screens never clip controls.
+
+### Fixed
+- **Propagated updated query date/region to `ConnectionDetailScreen`:** `HomeSearchScreen` now passes `resultsState.query ?: activeQuery` into `ConnectionDetailScreen` so date changes made directly on the results screen (including midnight rollovers from `+30 min`) are respected in the detail view.
+
 ## [0.29.0] - 2027-01-01
 
 ### Added

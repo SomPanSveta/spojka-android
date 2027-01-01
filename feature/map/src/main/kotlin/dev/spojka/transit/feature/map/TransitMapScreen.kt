@@ -227,6 +227,13 @@ fun TransitMapScreen(
         }
     }
 
+    // Always force-refresh live vehicles, delays, alerts & open stop departures on every Map tab click
+    LaunchedEffect(isTabActive, navArgs.recenterOnUserNonce) {
+        if (isTabActive) {
+            viewModel.refreshVehiclesOnce(forceFresh = true)
+        }
+    }
+
     // Immediately show & jump to user GPS location whenever the user opens/taps the Map tab
     LaunchedEffect(hasLocationPermission, navArgs.recenterOnUserNonce, hasExplicitMapFocus) {
         if (hasLocationPermission) {

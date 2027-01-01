@@ -83,6 +83,8 @@ interface MapDataRepository {
         routeShortNames: Set<String>? = null,
     ): Result<List<VehiclePosition>>
 
+    suspend fun clearRealtimeCache(regionId: String) = Unit
+
     suspend fun getAlerts(regionId: String): List<ServiceAlert>
 
     suspend fun getBikeshareStations(
@@ -254,6 +256,10 @@ class DefaultMapDataRepository(
             routeShortNames = routeShortNames,
             allowEstimatedFallback = true,
         )
+
+    override suspend fun clearRealtimeCache(regionId: String) {
+        realtimeRegistry.clearCacheForRegion(regionId)
+    }
 
     override suspend fun getAlerts(regionId: String): List<ServiceAlert> =
         realtimeRegistry.getAlerts(regionId).getOrDefault(emptyList())

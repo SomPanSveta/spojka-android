@@ -5,6 +5,13 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.1] - 2027-01-01
+
+### Improved
+- **Always Force-Refresh Live Transit Data on Map Tab Click (`MapViewModel`, `MapRepository`, `TransitMapScreen`):**
+  - Every tap on the **Mapa** tab now clears any short in-memory GTFS-RT cache (`clearRealtimeCache`) and immediately fetches fresh live vehicle positions, delays, alerts, and open stop departures.
+  - Parallelized alerts/elevators/bikeshare loading in `setMapActive()` and `refreshVehiclesOnce()` so live vehicle positions never wait behind alert HTTP requests.
+
 ## [0.21.0] - 2026-12-31
 
 ### Performance

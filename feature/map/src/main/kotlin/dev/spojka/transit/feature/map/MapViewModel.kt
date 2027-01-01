@@ -260,10 +260,10 @@ class MapViewModel(
         if (active) {
             if (pollingJob?.isActive == true) return
             pollingJob = viewModelScope.launch {
-                loadAlertsForActiveRegion()
-                loadElevatorOutagesForActiveRegion()
+                launch { loadAlertsForActiveRegion() }
+                launch { loadElevatorOutagesForActiveRegion() }
                 if (_uiState.value.showBikeshareLayer && _uiState.value.hasBikeshareInRegion) {
-                    loadBikeshareStationsForActiveRegion()
+                    launch { loadBikeshareStationsForActiveRegion() }
                 }
                 while (isActive) {
                     pollVehiclesInternal()
@@ -278,16 +278,25 @@ class MapViewModel(
     }
 
     /**
-     * Triggers an immediate single vehicle + alert poll (useful for manual refresh and tests).
+     * Triggers an immediate single vehicle + alert poll (useful on every Map tab click,
+     * manual refresh, and tests). When [forceFresh] is `true`, clears any short in-memory
+     * realtime cache first so newly fetched GPS positions and delays are guaranteed fresh.
      */
-    fun refreshVehiclesOnce() {
+    fun refreshVehiclesOnce(forceFresh: Boolean = false) {
         viewModelScope.launch {
-            loadAlertsForActiveRegion()
-            loadElevatorOutagesForActiveRegion()
+            val regionId = _uiState.value.activeRegionId
+            if (forceFresh) {
+                repository.clearRealtimeCache(regionId)
+            }
+            launch { loadAlertsForActiveRegion() }
+            launch { loadElevatorOutagesForActiveRegion() }
             if (_uiState.value.showBikeshareLayer && _uiState.value.hasBikeshareInRegion) {
-                loadBikeshareStationsForActiveRegion()
+                launch { loadBikeshareStationsForActiveRegion() }
             }
             pollVehiclesInternal()
+            _uiState.value.selectedStop?.stop?.stopId?.let { openStopId ->
+                onStopClicked(openStopId)
+            }
         }
     }
 

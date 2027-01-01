@@ -5,6 +5,13 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.27.4] - 2027-01-01
+
+### Changed
+- **GPS-First + System-Language Country Ordering & Conditional Language Switch (`OnboardingRegionPicker`, `RegionSearchFilter`, `LocaleHelper`, `SpojAppShell`):**
+  - Ordered first-launch timetable cards with the GPS-detected region first, followed immediately by all Czech (`cs`) or all Slovak (`sk`) regions matching the device/app language.
+  - Shown the top-right `SK | CZ` language switch on `OnboardingRegionPicker` only when the OS system language is neither Slovak nor Czech (`!LocaleHelper.isSystemLocaleSkOrCs()`).
+
 ## [0.27.3] - 2027-01-01
 
 ### Added

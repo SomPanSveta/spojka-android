@@ -63,4 +63,14 @@ object LocaleHelper {
         val tag = language.languageTag ?: Locale.getDefault().language
         return if (tag.equals("cs", ignoreCase = true)) "cs" else "sk"
     }
+
+    /**
+     * Returns true when the OS system language (ignoring per-app locale overrides) is Slovak or Czech.
+     */
+    fun isSystemLocaleSkOrCs(): Boolean {
+        val sysLang = runCatching {
+            android.content.res.Resources.getSystem().configuration.locales[0]?.language
+        }.getOrNull() ?: Locale.getDefault().language
+        return sysLang.equals("sk", ignoreCase = true) || sysLang.equals("cs", ignoreCase = true)
+    }
 }

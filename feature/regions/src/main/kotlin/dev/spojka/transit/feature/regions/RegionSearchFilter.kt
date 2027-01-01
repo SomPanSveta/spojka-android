@@ -118,6 +118,7 @@ object RegionSearchMatcher {
         query: String,
         filter: RegionQuickFilter,
         detectedRegionId: String? = null,
+        preferredCountry: CountryCode? = null,
     ): List<RegionCardUiModel> {
         val normalizedQuery = normalize(query)
         val filtered = regions.filter { matches(it, query, filter) }
@@ -134,6 +135,9 @@ object RegionSearchMatcher {
                             else -> 1
                         }
                     }
+                }
+                .thenByDescending { card ->
+                    preferredCountry != null && card.definition.country == preferredCountry
                 }
         )
     }

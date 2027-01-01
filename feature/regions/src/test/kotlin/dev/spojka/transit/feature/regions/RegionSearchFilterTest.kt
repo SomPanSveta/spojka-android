@@ -97,13 +97,27 @@ class RegionSearchFilterTest {
     }
 
     @Test
-    fun `detected GPS region stays pinned at top of onboarding list`() {
-        val sorted = RegionSearchMatcher.filterAndSort(
+    fun `detected GPS region stays pinned at top followed by preferred country regions`() {
+        val sortedCz = RegionSearchMatcher.filterAndSort(
             regions = allCards,
             query = "",
             filter = RegionQuickFilter.ALL,
             detectedRegionId = RegionRegistry.REGION_SK_NITRA_NSK,
+            preferredCountry = dev.spojka.transit.core.model.CountryCode.CZ,
         )
-        assertEquals(RegionRegistry.REGION_SK_NITRA_NSK, sorted.first().definition.id)
+        assertEquals(RegionRegistry.REGION_SK_NITRA_NSK, sortedCz.first().definition.id)
+        // Next 7 items must all be CZ regions
+        assertTrue(sortedCz.drop(1).take(7).all { it.definition.country == dev.spojka.transit.core.model.CountryCode.CZ })
+
+        val sortedSk = RegionSearchMatcher.filterAndSort(
+            regions = allCards,
+            query = "",
+            filter = RegionQuickFilter.ALL,
+            detectedRegionId = RegionRegistry.REGION_BRNO_JMK,
+            preferredCountry = dev.spojka.transit.core.model.CountryCode.SK,
+        )
+        assertEquals(RegionRegistry.REGION_BRNO_JMK, sortedSk.first().definition.id)
+        // Next 9 items must all be SK regions
+        assertTrue(sortedSk.drop(1).take(9).all { it.definition.country == dev.spojka.transit.core.model.CountryCode.SK })
     }
 }

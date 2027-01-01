@@ -51,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.spojka.transit.core.model.CountryCode
 import dev.spojka.transit.core.model.RegionCapability
 import dev.spojka.transit.core.model.RegionDataStatus
 import dev.spojka.transit.core.ui.R as CoreUiR
@@ -76,17 +77,24 @@ fun OnboardingRegionPicker(
     languageTag: String = "sk",
     onDetectLocation: (() -> Unit)? = null,
     isDetectingLocation: Boolean = false,
+    showLanguageSwitch: Boolean = false,
     onLanguageSelected: ((AppLanguage) -> Unit)? = null,
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedFilter by rememberSaveable { mutableStateOf(RegionQuickFilter.ALL) }
+    val preferredCountry = if (languageTag.lowercase().startsWith("cs")) {
+        CountryCode.CZ
+    } else {
+        CountryCode.SK
+    }
 
-    val orderedRegions = remember(enabledRegions, detectedRegionId, searchQuery, selectedFilter) {
+    val orderedRegions = remember(enabledRegions, detectedRegionId, searchQuery, selectedFilter, preferredCountry) {
         RegionSearchMatcher.filterAndSort(
             regions = enabledRegions,
             query = searchQuery,
             filter = selectedFilter,
             detectedRegionId = detectedRegionId,
+            preferredCountry = preferredCountry,
         )
     }
     val installedCount = remember(enabledRegions) { enabledRegions.count { it.isInstalled } }
@@ -103,7 +111,7 @@ fun OnboardingRegionPicker(
             contentPadding = PaddingValues(top = 12.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (onLanguageSelected != null) {
+            if (showLanguageSwitch && onLanguageSelected != null) {
                 item(key = "onboarding_language_bar") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),

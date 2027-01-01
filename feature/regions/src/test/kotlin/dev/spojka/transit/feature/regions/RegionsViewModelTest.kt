@@ -153,7 +153,7 @@ class RegionsViewModelTest {
         advanceUntilIdle()
 
         assertEquals(registry.enabledRegions().size, vm.uiState.value.enabledRegions.size)
-        assertEquals(10, vm.uiState.value.enabledRegions.size)
+        assertEquals(16, vm.uiState.value.enabledRegions.size)
         assertEquals(
             registry.allRegions().count { !it.isEnabled },
             vm.uiState.value.upcomingRegions.size,

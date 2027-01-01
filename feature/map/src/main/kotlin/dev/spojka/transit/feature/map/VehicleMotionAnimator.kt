@@ -75,6 +75,7 @@ class VehicleMotionAnimator(
         vehicles: List<VehiclePosition>,
         nowMs: Long,
         snapImmediately: Boolean = false,
+        durationOverrideMs: Long? = null,
     ) {
         val nextTracks = LinkedHashMap<String, VehicleTrack>(vehicles.size)
         for (vehicle in vehicles) {
@@ -141,7 +142,7 @@ class VehicleMotionAnimator(
                             ?: inferredBearing
                             ?: current.bearing,
                         startMs = nowMs,
-                        durationMs = transitionDurationMs,
+                        durationMs = (durationOverrideMs ?: transitionDurationMs).coerceAtLeast(0L),
                         latestVehicle = vehicle,
                     )
                 }
@@ -169,7 +170,7 @@ class VehicleMotionAnimator(
     }
 
     companion object {
-        const val DEFAULT_TRANSITION_DURATION_MS = 900L
+        const val DEFAULT_TRANSITION_DURATION_MS = 750L
         const val MAX_SMOOTH_JUMP_METERS = 2_500.0
         private const val EARTH_RADIUS_METERS = 6_371_000.0
         private const val EPSILON_DEG = 1e-7

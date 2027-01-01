@@ -246,7 +246,7 @@ fun TransitMapScreen(
                     lat = loc.lat,
                     lon = loc.lon,
                     moveCamera = shouldMove,
-                    animate = false,
+                    animate = hasAutoCenteredOnUser,
                 )
                 if (shouldMove) hasAutoCenteredOnUser = true
             }

@@ -621,6 +621,7 @@ fun MapLibreTransitHost(
         val map = mapLibreMap ?: return@LaunchedEffect
         val target = cameraTarget ?: return@LaunchedEffect
         if (target.requestId == appliedCameraRequestId) return@LaunchedEffect
+        val isInitialColdPlacement = appliedCameraRequestId == -1L
         appliedCameraRequestId = target.requestId
 
         val position = CameraPosition.Builder()
@@ -630,10 +631,10 @@ fun MapLibreTransitHost(
             .build()
         lastAppliedBottomPadPx = bottomCameraPaddingPx.toLong()
         val update = CameraUpdateFactory.newCameraPosition(position)
-        if (target.animate) {
-            map.animateCamera(update, 550)
-        } else {
+        if (isInitialColdPlacement && !target.animate) {
             map.moveCamera(update)
+        } else {
+            map.easeCamera(update, 480)
         }
     }
 
@@ -669,12 +670,12 @@ fun MapLibreTransitHost(
                     .padding(0.0, topPad, 0.0, bottomPad)
                     .build()
                 lastAppliedBottomPadPx = bottomCameraPaddingPx.toLong()
-                map.animateCamera(CameraUpdateFactory.newCameraPosition(pos), 420)
+                map.easeCamera(CameraUpdateFactory.newCameraPosition(pos), 400)
             }
         } else if (lastAppliedBottomPadPx != bottomCameraPaddingPx.toLong()) {
             // Only animate padding reset when a bottom sheet opens/closes, never cancelling an initial GPS jump
             lastAppliedBottomPadPx = bottomCameraPaddingPx.toLong()
-            map.animateCamera(CameraUpdateFactory.paddingTo(0.0, topPad, 0.0, bottomPad), 260)
+            map.easeCamera(CameraUpdateFactory.paddingTo(0.0, topPad, 0.0, bottomPad), 260)
         }
     }
 
@@ -803,10 +804,16 @@ fun MapLibreTransitHost(
     LaunchedEffect(loadedStyle, vehicles, selectedVehicleId) {
         val style = loadedStyle ?: return@LaunchedEffect
         val nowMs = System.currentTimeMillis()
-        // Snap immediately on map open / tab resume AND at zoomed-out views (zoom < 14.0 where the
-        // continuous glide loop does not run) so bubbles jump straight to their real GPS location.
-        val shouldSnap = snapNextVehiclePoll || (currentCameraZoom < 14.0 && !followSelectedVehicle)
-        motionAnimator.submitPoll(vehicles, nowMs, snapImmediately = shouldSnap)
+        // Smooth, snappy glide on every update: 480ms when returning to the Map tab, 750ms on
+        // regular live ticks (only snap at country-wide zoom < 11.0 where movements are sub-pixel).
+        val shouldSnap = currentCameraZoom < 11.0 && !followSelectedVehicle
+        val durationOverride = if (snapNextVehiclePoll) 480L else null
+        motionAnimator.submitPoll(
+            vehicles = vehicles,
+            nowMs = nowMs,
+            snapImmediately = shouldSnap,
+            durationOverrideMs = durationOverride,
+        )
         if (vehicles.isNotEmpty()) {
             snapNextVehiclePoll = false
         }
@@ -895,21 +902,22 @@ fun MapLibreTransitHost(
             if (followSelectedVehicle && selectedVehicleId != null && map != null) {
                 val current = settled.firstOrNull { it.vehicle.vehicleId == selectedVehicleId }
                 if (current != null && MapGeoJsonBuilder.isValidCoordinate(current.lat, current.lon)) {
-                    map.moveCamera(
+                    map.easeCamera(
                         CameraUpdateFactory.newLatLngPadding(
                             LatLng(current.lat, current.lon),
                             0.0,
                             topPad,
                             0.0,
                             bottomPad,
-                        )
+                        ),
+                        240,
                     )
                 }
             }
         }
 
-        // Only run continuous interpolation frames at street zoom (>= 14.0) or when tracking a vehicle
-        if (currentCameraZoom < 14.0 && !followSelectedVehicle) {
+        // Smooth ~30 FPS glide loop across all city & street zoom levels (>= 11.0) or when tracking
+        if (currentCameraZoom < 11.0 && !followSelectedVehicle) {
             return@LaunchedEffect
         }
 
@@ -918,7 +926,7 @@ fun MapLibreTransitHost(
             withFrameMillis {
                 if (isUserDraggingCamera) return@withFrameMillis
                 val nowMs = System.currentTimeMillis()
-                if (nowMs - lastPushMs < 120L) return@withFrameMillis
+                if (nowMs - lastPushMs < 33L) return@withFrameMillis
                 lastPushMs = nowMs
 
                 val interpolated = filterVehiclesForCamera(
@@ -935,18 +943,34 @@ fun MapLibreTransitHost(
                 if (followSelectedVehicle && selectedVehicleId != null && map != null) {
                     val tracked = interpolated.firstOrNull { it.vehicle.vehicleId == selectedVehicleId }
                     if (tracked != null && MapGeoJsonBuilder.isValidCoordinate(tracked.lat, tracked.lon)) {
-                        map.moveCamera(
+                        map.easeCamera(
                             CameraUpdateFactory.newLatLngPadding(
                                 LatLng(tracked.lat, tracked.lon),
                                 0.0,
                                 topPad,
                                 0.0,
                                 bottomPad,
-                            )
+                            ),
+                            120,
                         )
                     }
                 }
             }
+        }
+
+        // Push final exact target frame once the short glide completes
+        if (latestIsTabActive && !isUserDraggingCamera) {
+            val finalSnapshot = filterVehiclesForCamera(
+                vehicles = motionAnimator.sampleAt(System.currentTimeMillis()),
+                cameraBounds = currentCameraBounds,
+                selectedVehicleId = selectedVehicleId,
+            )
+            source.setGeoJson(
+                MapGeoJsonBuilder.buildVehiclesFeatureCollection(
+                    vehicles = finalSnapshot,
+                    selectedVehicleId = selectedVehicleId,
+                )
+            )
         }
     }
 

@@ -100,10 +100,8 @@
 
     <string name="backup_card_title">Záloha a prenos nastavení</string>
     <string name="backup_card_subtitle">Obľúbené zastávky, Domov/Práca, trasy, lístky aj nastavenia • Automatická záloha do Google Drive je zapnutá</string>
-    <string name="backup_action_save">Uložiť zálohu (Google Drive / súbor)</string>
-    <string name="backup_action_share">Zdieľať na Google Drive / inam</string>
-    <string name="backup_action_restore">Obnoviť zo zálohy (Google Drive / súbor)</string>
-    <string name="backup_share_chooser_title">Odoslať zálohu Spojky</string>
+    <string name="backup_action_save">Uložiť zálohu (Drive / súbor)</string>
+    <string name="backup_action_restore">Obnoviť zálohu (Drive / súbor)</string>
     <string name="backup_status_saved">Záloha uložená (%1$d položiek).</string>
     <string name="backup_status_restored">Obnovené: %1$d zastávok, %2$d skratiek, %3$d trás, %4$d spojov, %5$d lístkov.</string>
     <string name="backup_status_error">Operácia zálohy zlyhala: %1$s</string>

@@ -1,6 +1,5 @@
 package dev.spojka.transit.backup
 
-import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -20,7 +19,6 @@ import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Restore
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -41,14 +39,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
 import dev.spojka.transit.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
-import java.io.File
 
 /**
  * 1-tap backup & transfer card wired into Settings (*Viac → Nastavenia*).
@@ -188,63 +185,12 @@ fun SpojkaBackupCard(
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text(text = stringResource(R.string.backup_action_save))
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            scope.launch {
-                                isBusy = true
-                                runCatching {
-                                    val (shareFile, exported) = withContext(Dispatchers.IO) {
-                                        val result = backupManager.exportJson()
-                                        val backupsDir = File(context.cacheDir, "backups").apply { mkdirs() }
-                                        val file = File(backupsDir, SpojkaBackupManager.defaultBackupFileName())
-                                        file.writeText(result.json, Charsets.UTF_8)
-                                        file to result
-                                    }
-                                    val uri = FileProvider.getUriForFile(
-                                        context,
-                                        "${context.packageName}.fileprovider",
-                                        shareFile,
-                                    )
-                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                        type = "application/json"
-                                        putExtra(Intent.EXTRA_STREAM, uri)
-                                        putExtra(Intent.EXTRA_SUBJECT, shareFile.name)
-                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    }
-                                    context.startActivity(
-                                        Intent.createChooser(
-                                            shareIntent,
-                                            context.getString(R.string.backup_share_chooser_title),
-                                        ),
-                                    )
-                                    statusIsError = false
-                                    statusMessage = context.getString(
-                                        R.string.backup_status_saved,
-                                        exported.totalItemCount,
-                                    )
-                                }.onFailure { err ->
-                                    statusIsError = true
-                                    statusMessage = context.getString(
-                                        R.string.backup_status_error,
-                                        err.message ?: err.javaClass.simpleName,
-                                    )
-                                }
-                                isBusy = false
-                            }
-                        },
-                        enabled = !isBusy,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Share,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
+                        Text(
+                            text = stringResource(R.string.backup_action_save),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        Spacer(Modifier.width(8.dp))
-                        Text(text = stringResource(R.string.backup_action_share))
                     }
 
                     OutlinedButton(
@@ -262,7 +208,12 @@ fun SpojkaBackupCard(
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text(text = stringResource(R.string.backup_action_restore))
+                        Text(
+                            text = stringResource(R.string.backup_action_restore),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }

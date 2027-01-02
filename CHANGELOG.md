@@ -5,6 +5,11 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.37.2] - 2027-01-02
+
+### Changed
+- **Cleaner Backup card UI (`SpojkaBackupCard`, `strings.xml`):** removed the redundant Share backup button and tightened Save/Restore labels to fit cleanly on a single line (`Uložiť zálohu (Drive / súbor)` / `Obnoviť zálohu (Drive / súbor)`).
+
 ## [0.37.1] - 2027-01-02
 
 ### Fixed

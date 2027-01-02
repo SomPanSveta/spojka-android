@@ -37,6 +37,7 @@ import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.Directions
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Navigation
+import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
@@ -88,6 +89,7 @@ import dev.spojka.transit.core.model.GtfsTime
 import dev.spojka.transit.core.model.FareEstimateEngine
 import dev.spojka.transit.core.model.RouteType
 import dev.spojka.transit.core.model.SmsTicketOption
+import dev.spojka.transit.core.routing.BrnoNightHubHelper
 import dev.spojka.transit.core.routing.Itinerary
 import dev.spojka.transit.core.routing.ItineraryLeg
 import dev.spojka.transit.core.routing.ItineraryTextFormatter
@@ -402,16 +404,38 @@ fun ConnectionDetailScreen(
                         WalkLegCard(leg)
                     }
                     is ItineraryLeg.TransferLeg -> Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        val prevTransit = (idx - 1 downTo 0)
+                            .firstNotNullOfOrNull { itinerary.legs[it] as? ItineraryLeg.TransitLeg }
+                        val nextTransit = ((idx + 1) until itinerary.legs.size)
+                            .firstNotNullOfOrNull { itinerary.legs[it] as? ItineraryLeg.TransitLeg }
+                        val isBrnoNightSync = prevTransit != null &&
+                            nextTransit != null &&
+                            BrnoNightHubHelper.isSynchronizedBrnoNightTransfer(
+                                prevLeg = prevTransit,
+                                nextLeg = nextTransit,
+                                regionId = regionId,
+                            )
                         TransferLegCard(
                             leg = leg,
+                            isSynchronizedNightHub = isBrnoNightSync,
                             onNavigateToStop = { lat, lon, name ->
                                 openExternalMapsForStop(context, lat, lon, name)
                             },
                         )
                     }
                     is ItineraryLeg.TransitLeg -> {
-                        val isDirectSameStopTransfer = idx > 0 &&
-                            itinerary.legs[idx - 1] is ItineraryLeg.TransitLeg
+                        val prevDirectTransit = if (idx > 0) {
+                            itinerary.legs[idx - 1] as? ItineraryLeg.TransitLeg
+                        } else {
+                            null
+                        }
+                        val isDirectSameStopTransfer = prevDirectTransit != null
+                        val isDirectBrnoNightSync = prevDirectTransit != null &&
+                            BrnoNightHubHelper.isSynchronizedBrnoNightTransfer(
+                                prevLeg = prevDirectTransit,
+                                nextLeg = leg,
+                                regionId = regionId,
+                            )
                         val showBoardingCompass = (idx == firstTransitIdx || idx > firstTransitIdx) &&
                             leg.fromLat > 1.0 && leg.fromLon > 1.0
                         val noticeForThisLeg = legShiftNotice?.takeIf { it.legIndex == idx }
@@ -425,6 +449,7 @@ fun ConnectionDetailScreen(
                             isShifting = shiftingLegIndex == idx,
                             showSwipeHint = hasTransfers,
                             showSameStopTransferBanner = isDirectSameStopTransfer && leg.transferMarginSec != null,
+                            isSynchronizedNightHub = isDirectBrnoNightSync,
                             showBoardingCompass = showBoardingCompass,
                             shiftNotice = noticeForThisLeg,
                             onSelectCarouselLeg = { chosen -> onSelectCarouselLeg(idx, chosen) },
@@ -917,6 +942,7 @@ private fun WalkLegCard(leg: ItineraryLeg.WalkLeg) {
 @Composable
 private fun TransferLegCard(
     leg: ItineraryLeg.TransferLeg,
+    isSynchronizedNightHub: Boolean = false,
     onNavigateToStop: (lat: Double, lon: Double, stopName: String) -> Unit,
 ) {
     val waitMin = ((leg.waitDurationSec + 30) / 60).coerceAtLeast(0)
@@ -979,11 +1005,14 @@ private fun TransferLegCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (leg.distanceMeters > 0 || leg.transferRisk != TransferRisk.SAFE) {
+                if (leg.distanceMeters > 0 || leg.transferRisk != TransferRisk.SAFE || isSynchronizedNightHub) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
+                        if (isSynchronizedNightHub && leg.transferRisk != TransferRisk.MISSED) {
+                            BrnoNightHubPill()
+                        }
                         if (leg.transferRisk != TransferRisk.SAFE) {
                             TransferRiskMicroPill(
                                 risk = leg.transferRisk,
@@ -1070,4 +1099,31 @@ private fun shareEta(context: Context, itinerary: Itinerary, locale: SummaryLoca
         putExtra(Intent.EXTRA_TEXT, text)
     }
     context.startActivity(Intent.createChooser(intent, null))
+}
+
+@Composable
+internal fun BrnoNightHubPill(modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(999.dp),
+        color = Color(0xFF1E3A8A),
+        contentColor = Color(0xFFE0E7FF),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.NightsStay,
+                contentDescription = null,
+                modifier = Modifier.size(13.dp),
+            )
+            Text(
+                text = stringResource(R.string.detail_brno_night_hub_pill),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+    }
 }

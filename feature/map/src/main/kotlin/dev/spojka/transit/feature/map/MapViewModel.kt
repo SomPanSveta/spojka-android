@@ -488,6 +488,7 @@ class MapViewModel(
                     routePolyline = emptyList(),
                     stops = emptyList(),
                     alerts = routeAlerts,
+                    hasAirConditioning = dev.spojka.transit.core.model.BrnoFleetClassifier.classify(vehicle)?.hasAirConditioning == true,
                     isLoading = true,
                 ),
                 cameraTarget = if (focusCamera && MapGeoJsonBuilder.isValidCoordinate(vehicle.lat, vehicle.lon)) {
@@ -522,6 +523,7 @@ class MapViewModel(
                         routeColorHex = context.routeColorHex,
                         stops = stopEtas,
                         alerts = routeAlerts,
+                        hasAirConditioning = dev.spojka.transit.core.model.BrnoFleetClassifier.classify(currentVehicle)?.hasAirConditioning == true,
                         isLoading = false,
                     ),
                     highlightedPolyline = context.polyline,

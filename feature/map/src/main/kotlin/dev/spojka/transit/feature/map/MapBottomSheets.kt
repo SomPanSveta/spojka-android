@@ -79,6 +79,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.spojka.transit.core.model.BikeshareStation
+import dev.spojka.transit.core.model.BrnoFleetClassifier
 import dev.spojka.transit.core.model.Departure
 import dev.spojka.transit.core.model.ElevatorOutage
 import dev.spojka.transit.core.model.GtfsTime
@@ -623,16 +624,21 @@ fun VehicleDetailBottomSheet(
                 ) {
                     verifiedVehicleDisplayLabel(vehicle)
                 }
+                val fleetInfo = remember(vehicle) { BrnoFleetClassifier.classify(vehicle) }
                 if (verifiedVehicleLabel != null) {
                     Text(
-                        text = stringResource(R.string.map_vehicle_number, verifiedVehicleLabel),
+                        text = if (fleetInfo != null) {
+                            "${fleetInfo.modelName} · #$verifiedVehicleLabel"
+                        } else {
+                            stringResource(R.string.map_vehicle_number, verifiedVehicleLabel)
+                        },
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 VehicleAttributeRow(
                     wheelchairAccessible = vehicle.isLowFloor == true,
-                    hasAirConditioning = detail.hasAirConditioning,
+                    hasAirConditioning = detail.hasAirConditioning || fleetInfo?.hasAirConditioning == true,
                     bikesAllowed = detail.bikesAllowed,
                 )
             }

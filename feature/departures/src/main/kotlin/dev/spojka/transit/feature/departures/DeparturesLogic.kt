@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import dev.spojka.transit.core.model.associateByTripId
 import dev.spojka.transit.core.database.region.StopTimetableGrid
 import dev.spojka.transit.core.database.region.TripTimelineStop
+import dev.spojka.transit.core.model.BrnoFleetClassifier
 import dev.spojka.transit.core.model.Departure
 import dev.spojka.transit.core.model.ElevatorOutage
 import dev.spojka.transit.core.model.GtfsStopIdNormalizer
@@ -162,6 +163,7 @@ object DeparturesLogic {
                     vehicleId = matchedVehicle?.vehicleId,
                     vehicleSource = matchedVehicle?.source,
                     isLowFloor = matchedVehicle?.isLowFloor ?: dep.wheelchairAccessible,
+                    hasAirConditioning = matchedVehicle?.let { BrnoFleetClassifier.classify(it)?.hasAirConditioning } == true,
                     bikesAllowed = dep.bikesAllowed,
                     occupancyStatus = resolvedOccupancy,
                     isCanceled = isCanceled,

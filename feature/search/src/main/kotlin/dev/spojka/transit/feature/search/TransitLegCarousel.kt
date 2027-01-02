@@ -51,6 +51,7 @@ internal fun TransitLegCarousel(
     isShifting: Boolean,
     showSwipeHint: Boolean,
     showSameStopTransferBanner: Boolean,
+    isSynchronizedNightHub: Boolean = false,
     showBoardingCompass: Boolean = false,
     shiftNotice: LegShiftNotice?,
     onSelectCarouselLeg: (ItineraryLeg.TransitLeg) -> Unit,
@@ -129,6 +130,7 @@ internal fun TransitLegCarousel(
         if (showSameStopTransferBanner) {
             SameStopTransferConnectorRow(
                 activeLeg = activeLeg,
+                isSynchronizedNightHub = isSynchronizedNightHub,
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
         }
@@ -232,6 +234,7 @@ internal fun TransitLegCarousel(
 @Composable
 private fun SameStopTransferConnectorRow(
     activeLeg: ItineraryLeg.TransitLeg,
+    isSynchronizedNightHub: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val marginSec = activeLeg.transferMarginSec ?: 0
@@ -269,6 +272,9 @@ private fun SameStopTransferConnectorRow(
                     MaterialTheme.colorScheme.onSurface
                 },
             )
+            if (isSynchronizedNightHub && effectiveRisk != TransferRisk.MISSED) {
+                BrnoNightHubPill()
+            }
             if (effectiveRisk != TransferRisk.SAFE) {
                 TransferRiskMicroPill(
                     risk = effectiveRisk,

@@ -49,6 +49,14 @@ class RegionRegistryAndExpiryTest {
         assertEquals("https://kordis-jmk.cz/gtfs/gtfsReal.dat", brno.definition.realtimeSource?.gtfsRtVehiclePositionsUrl)
         assertEquals(listOf("BRNO20", "BRNO", "BRNOD"), brno.definition.smsTickets.map { it.smsCode })
         assertTrue(brno.definition.smsTickets.all { it.phoneNumber == "90206" })
+        assertNotNull(brno.definition.ticketPaymentHint)
+        assertTrue(brno.definition.ticketPaymentHint!!.cs.contains("Beep & Go"))
+        assertTrue(brno.definition.ticketPaymentHint!!.sk.contains("Beep & Go"))
+        val brnoIdPortal = brno.definition.carrierApps.firstOrNull { it.isWebPortal }
+        assertNotNull(brnoIdPortal)
+        assertEquals("https://www.brnoid.cz/cs/koupit-jizdenku-brno", brnoIdPortal!!.playStoreUrl)
+        assertEquals("Brno iD (Šalinkarta / e-shop)", brnoIdPortal.displayName("sk"))
+        assertEquals("Brno iD (Šalinkarta / e-shop)", brnoIdPortal.displayName("cs"))
 
         val trencin = registry.getById(RegionRegistry.REGION_TRENCIN_TSK)
         assertNotNull(trencin)
@@ -168,7 +176,10 @@ class RegionRegistryAndExpiryTest {
             }
         }
 
-        assertEquals(listOf("cz.kordis.poseidon"), brno.definition.carrierApps.map { it.packageName })
+        assertEquals(
+            listOf("cz.kordis.poseidon"),
+            brno.definition.carrierApps.filterNot { it.isWebPortal }.map { it.packageName },
+        )
         assertEquals(listOf("cz.dpp.pidlitacka"), praha.definition.carrierApps.map { it.packageName })
         assertEquals(listOf("sk.idsbk.mobileapp"), bratislava.definition.carrierApps.map { it.packageName })
         assertEquals(listOf("cz.cd.mujvlak.an"), czRail.definition.carrierApps.map { it.packageName })

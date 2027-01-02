@@ -162,9 +162,12 @@ object RealtimeItineraryOverlay {
             val nextInvalid = nextLeg.realtimeStatus == RealtimeTripStatus.CANCELED ||
                 nextLeg.realtimeStatus == RealtimeTripStatus.SKIPPED
 
+            val isBrnoNightSync = BrnoNightHubHelper.isSynchronizedBrnoNightTransfer(prevLeg, nextLeg)
+
             val risk = when {
                 prevInvalid || nextInvalid -> TransferRisk.MISSED
                 availableAfterWalkSec < 0 -> TransferRisk.MISSED
+                isBrnoNightSync -> TransferRisk.SAFE
                 totalGapSec < requiredSafeGapSec -> TransferRisk.TIGHT
                 else -> TransferRisk.SAFE
             }

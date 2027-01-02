@@ -5,6 +5,14 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.38.0] - 2027-01-02
+
+### Added
+- **Brno Beep & Go contactless tip & 1-tap Brno iD portal (`RegionRegistry`):** added a contactless card (*Beep & Go* — 15 min / 20 Kč, 60 min / 25 Kč, daily cap 90 Kč) payment tip and a 1-tap *Brno iD (Šalinkarta / e-shop)* web portal link (`https://www.brnoid.cz/cs/koupit-jizdenku-brno`) to Brno's ticket sheet, alongside verified live DPMB SMS tariffs (`BRNO20` 20 Kč, `BRNO` 29 Kč, `BRNOD` 99 Kč).
+- **Brno synchronized night departures (*Nočné rozjazdy*, `BrnoNightHubHelper`, `RealtimeItineraryOverlay`, `ConnectionDetailScreen`, `TransitLegCarousel`):** recognizes transfers between Brno night lines `N89–N99` at `Hlavní nádraží`, avoids false *tight transfer* warnings on synchronized 2–3 min transfers, and displays a *Nočný rozjazd · spoje na seba čakajú* / *Noční rozjezd · spoje na sebe čekají* badge.
+- **Official Brno transfer hub PDF schematics (`TransitSchemasCatalog`):** added 6 verified IDS JMK / DPMB transfer hub PDF maps (*Hlavní nádraží — denní*, *Hlavní nádraží — noční rozjezdy*, *Česká*, *Mendlovo náměstí*, *Stará osada*, *ÚAN Zvonařka*) under *Viac → Schémy* while keeping *Brno Denné* first and *Brno Nočné* second.
+- **Brno DPMB fleet model & air-conditioning detection (`BrnoFleetClassifier`, `MapViewModel`, `MapBottomSheets`, `DeparturesLogic`):** classifies live `gis.brno.cz` vehicle fleet numbers into exact DPMB tram, trolleybus, and bus models (e.g. *Škoda 45T ForCity Smart*, *EVO2 Drak*, *Škoda 13T*, *Škoda 26Tr/27Tr/32Tr*, *Iveco Urbanway*, *Solaris Urbino 18*) and displays verified passenger-saloon air-conditioning icons on the live map and departure board.
+
 ## [0.37.4] - 2027-01-02
 
 ### Improved

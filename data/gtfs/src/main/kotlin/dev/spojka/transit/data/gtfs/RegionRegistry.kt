@@ -169,6 +169,22 @@ class RegionRegistry(
                             packageName = "cz.kordis.poseidon",
                             playStoreUrl = "https://play.google.com/store/apps/details?id=cz.kordis.poseidon",
                         ),
+                        CarrierAppLink(
+                            name = "Brno iD (Šalinkarta web)",
+                            packageName = "",
+                            playStoreUrl = "https://www.brnoid.cz/cs/koupit-jizdenku-brno",
+                            isWebPortal = true,
+                            localizedName = LocalizedName(
+                                cs = "Brno iD (Šalinkarta / e-shop)",
+                                sk = "Brno iD (Šalinkarta / e-shop)",
+                                en = "Brno iD (Šalinkarta / e-shop)",
+                            ),
+                        ),
+                    ),
+                    ticketPaymentHint = LocalizedName(
+                        cs = "Tip: V MHD Brno stačí přiložit platební kartu (Beep & Go) — 15 min za 20 Kč (při výstupu pípnout znovu), 60 min za 25 Kč, denní strop 90 Kč.",
+                        sk = "Tip: V MHD Brno stačí priložiť platobnú kartu (Beep & Go) — 15 min za 20 Kč (pri výstupe pípnuť znova), 60 min za 25 Kč, denný strop 90 Kč.",
+                        en = "Tip: In Brno MHD tap a contactless card (Beep & Go) — 20 CZK / 15 min (tap out), 25 CZK / 60 min, 90 CZK daily cap.",
                     ),
                 )
             ),

@@ -9,15 +9,21 @@ import org.junit.Test
 class TransitSchemasCatalogTest {
 
     @Test
-    fun `catalog exposes all 10 verified official carrier PDF schemas with unique IDs`() {
+    fun `catalog exposes all 16 verified official carrier PDF schemas with unique IDs`() {
         val schemas = TransitSchemasCatalog.allSchemas
-        assertEquals(10, schemas.size)
+        assertEquals(16, schemas.size)
 
         val ids = schemas.map { it.id }.toSet()
         assertEquals(schemas.size, ids.size)
         assertTrue(TransitSchemasCatalog.SCHEMA_BRNO_NIGHT in ids)
         assertTrue(TransitSchemasCatalog.SCHEMA_BRNO_DAY in ids)
         assertTrue(TransitSchemasCatalog.SCHEMA_JMK_FULL in ids)
+        assertTrue(TransitSchemasCatalog.SCHEMA_BRNO_HUB_HLAVNI_DAY in ids)
+        assertTrue(TransitSchemasCatalog.SCHEMA_BRNO_HUB_HLAVNI_NIGHT in ids)
+        assertTrue(TransitSchemasCatalog.SCHEMA_BRNO_HUB_CESKA in ids)
+        assertTrue(TransitSchemasCatalog.SCHEMA_BRNO_HUB_MENDLOVO in ids)
+        assertTrue(TransitSchemasCatalog.SCHEMA_BRNO_HUB_STARA_OSADA in ids)
+        assertTrue(TransitSchemasCatalog.SCHEMA_BRNO_HUB_ZVONARKA in ids)
         assertTrue(TransitSchemasCatalog.SCHEMA_PRAHA_METRO in ids)
         assertTrue(TransitSchemasCatalog.SCHEMA_BRATISLAVA_DAY in ids)
         assertTrue(TransitSchemasCatalog.SCHEMA_TRENCIN_MHD in ids)
@@ -27,7 +33,9 @@ class TransitSchemasCatalogTest {
     fun `every schema has valid HTTPS PDF URL, attribution, and localized SK CS strings`() {
         TransitSchemasCatalog.allSchemas.forEach { schema ->
             assertTrue("${schema.id} URL must be HTTPS", schema.pdfUrl.startsWith("https://"))
-            assertTrue("${schema.id} URL must end with .pdf", schema.pdfUrl.endsWith(".pdf"))
+            val isDirectPdf = schema.pdfUrl.endsWith(".pdf") ||
+                schema.pdfUrl.startsWith("https://www.idsjmk.cz/api/document-download/")
+            assertTrue("${schema.id} URL must serve a verified PDF", isDirectPdf)
             assertTrue("${schema.id} attribution blank", schema.carrierAttribution.isNotBlank())
             assertTrue("${schema.id} size label blank", schema.approximateSizeLabel.isNotBlank())
             assertTrue("${schema.id} sk title blank", schema.title.forLocale("sk").isNotBlank())
@@ -46,7 +54,7 @@ class TransitSchemasCatalogTest {
             TransitSchemasCatalog.defaultSchemaForRegion(RegionRegistry.REGION_BRNO_JMK).id,
         )
         val brnoSchemas = TransitSchemasCatalog.schemasForRegion(RegionRegistry.REGION_BRNO_JMK)
-        assertEquals(3, brnoSchemas.size)
+        assertEquals(9, brnoSchemas.size)
         assertTrue(
             brnoSchemas.indexOfFirst { it.id == TransitSchemasCatalog.SCHEMA_BRNO_DAY } <
                 brnoSchemas.indexOfFirst { it.id == TransitSchemasCatalog.SCHEMA_BRNO_NIGHT },
@@ -71,7 +79,7 @@ class TransitSchemasCatalogTest {
         assertEquals(1, TransitSchemasCatalog.schemasForRegion(RegionRegistry.REGION_TRENCIN_TSK).size)
 
         val orderedPraha = TransitSchemasCatalog.orderedForRegion(RegionRegistry.REGION_CZ_PRAHA_PID)
-        assertEquals(10, orderedPraha.size)
+        assertEquals(16, orderedPraha.size)
         assertEquals(RegionRegistry.REGION_CZ_PRAHA_PID, orderedPraha.first().regionId)
 
         assertNotNull(TransitSchemasCatalog.defaultSchemaForRegion(null))

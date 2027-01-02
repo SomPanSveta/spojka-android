@@ -102,7 +102,12 @@ class RegionDatabaseManager(
 
     /**
      * Validates a candidate staging database file BEFORE swapping it live:
-     * checks PRAGMA integrity_check == "ok", PRAGMA user_version == 1, and non-empty core tables.
+     * checks PRAGMA quick_check == "ok", PRAGMA user_version == 1, and non-empty core tables.
+     *
+     * Note: Uses `PRAGMA quick_check` instead of `PRAGMA integrity_check` because Android's
+     * SQLite (3.42+) invokes virtual-table `xIntegrity` on FTS4 `stops_fts` tables inside
+     * read-only connections and fails with "unable to validate the inverted index for FTS4 table"
+     * on valid Linux-built prebuilt region databases.
      */
     fun validateRegionDatabaseFile(candidateFile: File): RegionDbValidationResult {
         if (!candidateFile.exists() || candidateFile.length() == 0L) {
@@ -114,11 +119,11 @@ class RegionDatabaseManager(
 
         return try {
             sqlOpener.openReadOnly(candidateFile).use { db ->
-                val integrity = querySingleString(db, "PRAGMA integrity_check")
-                if (!integrity.equals("ok", ignoreCase = true)) {
+                val quickCheck = querySingleString(db, "PRAGMA quick_check")
+                if (!quickCheck.equals("ok", ignoreCase = true)) {
                     return RegionDbValidationResult(
                         isValid = false,
-                        errorMessage = "SQLite integrity_check failed: $integrity",
+                        errorMessage = "SQLite quick_check failed: $quickCheck",
                     )
                 }
 

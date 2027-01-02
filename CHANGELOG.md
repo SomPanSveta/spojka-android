@@ -5,6 +5,11 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.40.1] - 2027-01-02
+
+### Removed
+- **MHD Trenčín official PDF schematics (`TransitSchemasCatalog`):** removed the Trenčín PDF schematic entries from *Viac → Schémy*.
+
 ## [0.40.0] - 2027-01-02
 
 ### Improved

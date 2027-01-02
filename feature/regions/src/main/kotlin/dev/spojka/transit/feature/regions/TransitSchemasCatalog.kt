@@ -39,9 +39,6 @@ object TransitSchemasCatalog {
     const val SCHEMA_BRATISLAVA_DAY = "ba_day_dpb"
     const val SCHEMA_BRATISLAVA_TRAMS = "ba_trams_dpb"
     const val SCHEMA_BRATISLAVA_NIGHT = "ba_night_dpb"
-    const val SCHEMA_TRENCIN_MHD_2027 = "tn_mhd_2027_transdev"
-    const val SCHEMA_TRENCIN_MHD = "tn_mhd_transdev"
-    const val SCHEMA_TRENCIN_GUARANTEED_TRANSFERS = "tn_guaranteed_transfers_transdev"
 
     val brnoNight: OfficialTransitSchema = OfficialTransitSchema(
         id = SCHEMA_BRNO_NIGHT,
@@ -388,75 +385,6 @@ object TransitSchemasCatalog {
         approximateSizeLabel = "2,8 MB",
     )
 
-    val trencinMhd2027: OfficialTransitSchema = OfficialTransitSchema(
-        id = SCHEMA_TRENCIN_MHD_2027,
-        regionId = RegionRegistry.REGION_TRENCIN_TSK,
-        title = LocalizedName(
-            cs = "Trenčín — Síť linek MHD 2027 (Transdev)",
-            sk = "Trenčín — Sieť liniek MHD 2027 (Transdev)",
-            en = "Trenčín — Urban Transit Network 2027 (Transdev)",
-        ),
-        shortTitle = LocalizedName(
-            cs = "Trenčín 2027",
-            sk = "Trenčín 2027",
-            en = "Trenčín 2027",
-        ),
-        subtitle = LocalizedName(
-            cs = "Kompletní aktuální mapa denních a nočních linek MHD Trenčín (platná od 12/2026)",
-            sk = "Kompletná aktuálna mapa denných a nočných liniek MHD Trenčín (platná od 12/2026)",
-            en = "Complete official MHD Trenčín day & night network map (effective 12/2026)",
-        ),
-        carrierAttribution = "TD Transport / Transdev (trencin.transdev.sk)",
-        pdfUrl = "https://trencin.transdev.sk/wp-content/uploads/2026/12/Trencin-2027.pdf",
-        approximateSizeLabel = "5,4 MB",
-    )
-
-    val trencinMhd: OfficialTransitSchema = OfficialTransitSchema(
-        id = SCHEMA_TRENCIN_MHD,
-        regionId = RegionRegistry.REGION_TRENCIN_TSK,
-        title = LocalizedName(
-            cs = "Trenčín — Přestupní uzly IDS & MHD (Transdev)",
-            sk = "Trenčín — Prestupné uzly IDS & MHD (Transdev)",
-            en = "Trenčín — IDS & MHD Transfer Hubs (Transdev)",
-        ),
-        shortTitle = LocalizedName(
-            cs = "Trenčín Prestupy",
-            sk = "Trenčín Prestupy",
-            en = "Trenčín Hubs",
-        ),
-        subtitle = LocalizedName(
-            cs = "Oficiální schéma přestupních uzlů MHD Trenčín s regionální dopravou",
-            sk = "Oficiálna schéma prestupných uzlov MHD Trenčín s regionálnou dopravou",
-            en = "Official MHD Trenčín & regional interchange hubs schematic",
-        ),
-        carrierAttribution = "TD Transport / Transdev (trencin.transdev.sk)",
-        pdfUrl = "https://trencin.transdev.sk/wp-content/uploads/2026/07/IDS_MHD-TN-prestupy-12-2025.pdf",
-        approximateSizeLabel = "0,2 MB",
-    )
-
-    val trencinGuaranteedTransfers: OfficialTransitSchema = OfficialTransitSchema(
-        id = SCHEMA_TRENCIN_GUARANTEED_TRANSFERS,
-        regionId = RegionRegistry.REGION_TRENCIN_TSK,
-        title = LocalizedName(
-            cs = "Trenčín — Garantované přestupy MHD (Transdev)",
-            sk = "Trenčín — Garantované prestupy MHD (Transdev)",
-            en = "Trenčín — Guaranteed MHD Transfers (Transdev)",
-        ),
-        shortTitle = LocalizedName(
-            cs = "Garant. přestupy",
-            sk = "Garant. prestupy",
-            en = "Guaranteed",
-        ),
-        subtitle = LocalizedName(
-            cs = "Oficiální přehled garantovaných přestupních návazností mezi linkami MHD Trenčín",
-            sk = "Oficiálny prehľad garantovaných prestupných nadväzností medzi linkami MHD Trenčín",
-            en = "Official table of guaranteed transfer connections between MHD Trenčín lines",
-        ),
-        carrierAttribution = "TD Transport / Transdev (trencin.transdev.sk)",
-        pdfUrl = "https://trencin.transdev.sk/wp-content/uploads/2025/09/DnP_TD-garantovane-prestupy-pre-verejnost-ver.-09-2025.pdf",
-        approximateSizeLabel = "0,2 MB",
-    )
-
     val allSchemas: List<OfficialTransitSchema> = listOf(
         brnoDay,
         brnoNight,
@@ -473,9 +401,6 @@ object TransitSchemasCatalog {
         bratislavaDay,
         bratislavaTrams,
         bratislavaNight,
-        trencinMhd2027,
-        trencinMhd,
-        trencinGuaranteedTransfers,
     )
 
     fun findById(id: String): OfficialTransitSchema? = allSchemas.firstOrNull { it.id == id }

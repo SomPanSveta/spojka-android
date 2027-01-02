@@ -5,7 +5,13 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.33.2] - 2027-01-02
+
+### Fixed
+- **Android SQLite read-only locale error (`AndroidReadOnlySqlOpener`):** added `SQLiteDatabase.NO_LOCALIZED_COLLATORS` alongside `OPEN_READONLY` so Linux-built prebuilt region databases (without an `android_metadata` table) never fail validation with `SQLiteException: Failed to change locale` on Android devices.
+- **Persistent region downloads & cancellation safety (`DefaultRegionsRepository`, `RegionUpdater`):** moved region downloads to an application-scoped `CoroutineScope` with per-region in-flight deduplication so screen navigation or activity recreation cannot abort an active download; stopped swallowing `CancellationException` and combined prebuilt + ZIP fallback error messages when both fail.
+- **Visible download errors & clear size labels (`OnboardingRegionPicker`, `RegionsScreen`):** surfaced `RegionDataStatus.ERROR` with an explicit error banner and Retry CTA instead of silently reverting to Download, and replaced misleading `"Na disku"` text on uninstalled region cards with `"Stiahnutie: X (po rozbalení Y)"`.
+- **Stale active region fallback & Home download progress (`DefaultSearchRepository`, `SpojApplication`, `HomeSearchScreen`, `SpojAppShell`):** fell back to any installed region when `user_preferences.activeRegionId` is stale, cleared stale `activeRegionId` during startup reconciliation, activated regions on both `Updated` and `UpToDate` outcomes, and added a live download progress card on Home while a first region is downloading.
 
 ### Added
 - **3D Pixel 11 Pro screenshot gallery (`docs/screenshots/01-spojenie.png` – `06-schemy.png`), `README.md` & GitHub Pages website (`docs/index.html`, `.github/workflows/pages.yml`):** generated 6 angled 3D Pixel 11 Pro mockups (`1080×1920` PNG) for Google Play Store, embedded a 3×2 showcase gallery in `README.md`, and added an interactive click-to-zoom screenshot gallery to `https://sompansveta.github.io/spojka/`.

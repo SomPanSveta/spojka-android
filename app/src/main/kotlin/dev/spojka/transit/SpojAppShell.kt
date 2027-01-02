@@ -110,6 +110,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.spojka.transit.core.database.meta.AppSettings
+import dev.spojka.transit.core.model.RegionDataStatus
 import dev.spojka.transit.core.model.ShortcutType
 import dev.spojka.transit.core.routing.RoutePlace
 import dev.spojka.transit.core.ui.components.QuickRegionChipOption
@@ -141,6 +142,7 @@ import dev.spojka.transit.billing.SpojkaPlusEntryCard
 import dev.spojka.transit.core.model.EntitlementSnapshot
 import dev.spojka.transit.update.AppAutoUpdateController
 import dev.spojka.transit.update.AppUpdateDialog
+import dev.spojka.transit.feature.search.ActiveRegionDownloadUi
 import dev.spojka.transit.feature.search.ConnectionResultsViewModel
 import dev.spojka.transit.feature.search.HomeSearchScreen
 import dev.spojka.transit.feature.search.HomeSearchViewModel
@@ -246,6 +248,18 @@ fun SpojAppShell(
     }
     val activeRegionDisplayName = homeState.activeRegion?.regionId?.let(regionDisplayName)
         ?: regionsState.enabledRegions.firstOrNull { it.isActive }?.definition?.name?.forLocale(languageTag)
+    val activeRegionDownload = remember(regionsState.progressMap, regionDisplayName) {
+        regionsState.progressMap.values
+            .firstOrNull {
+                it.status == RegionDataStatus.DOWNLOADING || it.status == RegionDataStatus.IMPORTING
+            }
+            ?.let { p ->
+                ActiveRegionDownloadUi(
+                    regionName = regionDisplayName(p.regionId),
+                    progressPercent = p.progressPercent,
+                )
+            }
+    }
 
     LaunchedEffect(selectedTab) {
         if (selectedTab == SpojRootTab.MAP) {
@@ -670,6 +684,7 @@ fun SpojAppShell(
                             activeRegionDisplayName = activeRegionDisplayName,
                             installedRegionOptions = installedRegionOptions,
                             onSwitchRegion = regionsViewModel::setActiveRegion,
+                            activeDownload = activeRegionDownload,
                             onOpenRegions = {
                                 moreSubTab = MoreSubTab.REGIONS
                                 selectedTab = SpojRootTab.MORE

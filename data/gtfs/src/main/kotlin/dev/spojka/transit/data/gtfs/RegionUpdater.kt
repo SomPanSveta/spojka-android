@@ -11,6 +11,7 @@ import dev.spojka.transit.core.model.RegionManifest
 import dev.spojka.transit.core.model.RegionManifestEntry
 import dev.spojka.transit.core.network.ManifestClient
 import dev.spojka.transit.core.network.RemoteChangeDetector
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,6 +25,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.GZIPInputStream
 
 data class RegionUpdateProgress(
@@ -79,6 +81,7 @@ class RegionUpdater(
     val progress: StateFlow<Map<String, RegionUpdateProgress>> = _progress.asStateFlow()
 
     private val manifestCacheMutex = Mutex()
+    private val regionDownloadMutexes = ConcurrentHashMap<String, Mutex>()
     private var cachedManifestAtMs: Long = 0L
     private var cachedManifest: RegionManifest? = null
 
@@ -169,18 +172,29 @@ class RegionUpdater(
         val provider = regionRegistry.getById(regionId)
             ?: return RegionUpdateOutcome.Failed(regionId, "Unknown region: $regionId")
 
-        if (!preferDirectZip) {
-            val manifestResult = fetchManifestCached(ttlMs = 15_000L)
-            val entry = manifestResult?.regions?.get(provider.definition.gtfsSource.prebuiltRegionKey)
-            if (entry != null && manifestResult.schemaVersion == RegionSchema.SCHEMA_VERSION) {
-                val prebuiltOutcome = installOrUpdateFromManifestEntry(regionId, entry, force)
-                if (prebuiltOutcome !is RegionUpdateOutcome.Failed) {
-                    return prebuiltOutcome
+        val regionMutex = regionDownloadMutexes.computeIfAbsent(regionId) { Mutex() }
+        return regionMutex.withLock {
+            var prebuiltError: String? = null
+            if (!preferDirectZip) {
+                val manifestResult = fetchManifestCached(ttlMs = 15_000L)
+                val entry = manifestResult?.regions?.get(provider.definition.gtfsSource.prebuiltRegionKey)
+                if (entry != null && manifestResult.schemaVersion == RegionSchema.SCHEMA_VERSION) {
+                    val prebuiltOutcome = installOrUpdateFromManifestEntry(regionId, entry, force)
+                    if (prebuiltOutcome !is RegionUpdateOutcome.Failed) {
+                        return@withLock prebuiltOutcome
+                    }
+                    prebuiltError = prebuiltOutcome.message
                 }
             }
-        }
 
-        return installOrUpdateFromDirectGtfs(regionId, force)
+            val directOutcome = installOrUpdateFromDirectGtfs(regionId, force)
+            if (directOutcome is RegionUpdateOutcome.Failed && !prebuiltError.isNullOrBlank()) {
+                val combined = "Prebuilt: $prebuiltError | ZIP: ${directOutcome.message}"
+                emitProgress(regionId, RegionDataStatus.ERROR, "failed", 0, combined)
+                return@withLock directOutcome.copy(message = combined)
+            }
+            directOutcome
+        }
     }
 
     /**
@@ -250,6 +264,7 @@ class RegionUpdater(
             emitProgress(regionId, RegionDataStatus.READY, "complete", 100)
             RegionUpdateOutcome.Updated(regionId, installedInfo, UpdateSourceMode.PREBUILT_DB_GZ)
         } catch (t: Throwable) {
+            if (t is CancellationException) throw t
             emitProgress(regionId, RegionDataStatus.ERROR, "failed", 0, t.message)
             RegionUpdateOutcome.Failed(regionId, t.message ?: "Prebuilt update failed", t)
         } finally {
@@ -333,6 +348,7 @@ class RegionUpdater(
             emitProgress(regionId, RegionDataStatus.READY, "complete", 100)
             RegionUpdateOutcome.Updated(regionId, installedInfo, UpdateSourceMode.DIRECT_GTFS_ZIP)
         } catch (t: Throwable) {
+            if (t is CancellationException) throw t
             emitProgress(regionId, RegionDataStatus.ERROR, "failed", 0, t.message)
             RegionUpdateOutcome.Failed(regionId, t.message ?: "Direct GTFS import failed", t)
         } finally {

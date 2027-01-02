@@ -24,6 +24,8 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DirectionsTransit
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
@@ -457,6 +459,43 @@ private fun OnboardingRegionCard(
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
+            } else if (progress?.status == RegionDataStatus.ERROR && !card.isInstalled) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WarningAmber,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = stringResource(R.string.region_stage_failed),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                            progress.errorMessage?.takeIf { it.isNotBlank() }?.let { err ->
+                                Text(
+                                    text = err,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             if (card.isInstalled) {
@@ -478,6 +517,7 @@ private fun OnboardingRegionCard(
                     )
                 }
             } else {
+                val isRetry = progress?.status == RegionDataStatus.ERROR
                 Button(
                     onClick = onDownload,
                     enabled = !isBusy,
@@ -485,16 +525,20 @@ private fun OnboardingRegionCard(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.CloudDownload,
+                        imageVector = if (isRetry) Icons.Rounded.Refresh else Icons.Rounded.CloudDownload,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(8.dp))
                     val sizeSuffix = card.downloadSizeBytes
-                        .takeIf { it > 0L }
+                        .takeIf { it > 0L && !isRetry }
                         ?.let { " (${RegionFormatters.formatBytes(it)})" }
                         .orEmpty()
-                    Text(text = stringResource(CoreUiR.string.regions_action_download) + sizeSuffix)
+                    Text(
+                        text = stringResource(
+                            if (isRetry) CoreUiR.string.regions_action_retry else CoreUiR.string.regions_action_download
+                        ) + sizeSuffix
+                    )
                 }
             }
         }

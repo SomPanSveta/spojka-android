@@ -28,6 +28,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -35,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -143,9 +145,16 @@ internal fun SuggestedUninstalledRegionBanner(
     }
 }
 
+@Immutable
+data class ActiveRegionDownloadUi(
+    val regionName: String,
+    val progressPercent: Int,
+)
+
 @Composable
 internal fun NoInstalledRegionCard(
     onOpenRegions: () -> Unit,
+    activeDownload: ActiveRegionDownloadUi? = null,
 ) {
     Surface(
         shape = RoundedCornerShape(20.dp),
@@ -169,16 +178,37 @@ internal fun NoInstalledRegionCard(
                     modifier = Modifier.size(24.dp),
                 )
                 Text(
-                    text = stringResource(R.string.home_empty_region_title),
+                    text = if (activeDownload != null) {
+                        stringResource(R.string.home_downloading_region_title)
+                    } else {
+                        stringResource(R.string.home_empty_region_title)
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
             }
-            Text(
-                text = stringResource(R.string.home_empty_region_subtitle),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (activeDownload != null) {
+                val pct = activeDownload.progressPercent.coerceIn(0, 100)
+                Text(
+                    text = stringResource(
+                        R.string.home_downloading_region_subtitle,
+                        activeDownload.regionName,
+                        pct,
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                LinearProgressIndicator(
+                    progress = { pct / 100f },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                Text(
+                    text = stringResource(R.string.home_empty_region_subtitle),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Spacer(Modifier.height(2.dp))
             Button(
                 onClick = onOpenRegions,

@@ -15,11 +15,16 @@ import dev.spojka.transit.data.gtfs.RegionRegistry
 import dev.spojka.transit.data.gtfs.RegionUpdateOutcome
 import dev.spojka.transit.data.gtfs.RegionUpdateProgress
 import dev.spojka.transit.data.gtfs.RegionUpdater
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 
 interface RegionConnectivityChecker {
     fun isMeteredConnection(): Boolean
@@ -59,7 +64,10 @@ class DefaultRegionsRepository(
     private val regionUpdater: RegionUpdater,
     private val manifestClient: ManifestClient,
     private val manifestUrl: String = RegionRegistry.DEFAULT_MANIFEST_URL,
+    private val downloadScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) : RegionsRepository {
+
+    private val inFlightDownloads = ConcurrentHashMap<String, Deferred<RegionUpdateOutcome>>()
 
     override fun observeInstalledRegions(): Flow<List<InstalledRegionInfo>> =
         installedRegionDao.observeAll().map { list -> list.map { it.toModel() } }
@@ -74,14 +82,32 @@ class DefaultRegionsRepository(
         runCatching { manifestClient.fetchManifest(manifestUrl) }
 
     override suspend fun installOrUpdate(regionId: String, force: Boolean): RegionUpdateOutcome {
-        val outcome = regionUpdater.installOrUpdate(regionId = regionId, force = force)
-        if (outcome is RegionUpdateOutcome.Updated) {
-            val currentActive = userPreferencesDao.get()?.activeRegionId
-            if (currentActive == null || outcome.installedInfo.isActive) {
-                userPreferencesDao.updateActiveRegion(regionId)
+        val deferred = inFlightDownloads.compute(regionId) { _, existing ->
+            if (existing != null && existing.isActive) {
+                existing
+            } else {
+                downloadScope.async {
+                    try {
+                        val outcome = regionUpdater.installOrUpdate(regionId = regionId, force = force)
+                        if (outcome is RegionUpdateOutcome.Updated || outcome is RegionUpdateOutcome.UpToDate) {
+                            val currentActive = userPreferencesDao.get()?.activeRegionId
+                            val installedIds = installedRegionDao.getAll().map { it.regionId }.toSet()
+                            val shouldActivate = currentActive == null ||
+                                currentActive !in installedIds ||
+                                (outcome is RegionUpdateOutcome.Updated && outcome.installedInfo.isActive)
+                            if (shouldActivate && regionId in installedIds) {
+                                installedRegionDao.setActiveRegion(regionId)
+                                userPreferencesDao.updateActiveRegion(regionId)
+                            }
+                        }
+                        outcome
+                    } finally {
+                        inFlightDownloads.remove(regionId)
+                    }
+                }
             }
-        }
-        return outcome
+        }!!
+        return deferred.await()
     }
 
     override suspend fun setActiveRegion(regionId: String) {

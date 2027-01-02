@@ -50,11 +50,14 @@
     <string name="regions_validity">Platnost: %1$s – %2$s</string>
     <string name="regions_size_info">Stažení: %1$s • Na disku: %2$s</string>
     <string name="regions_size_disk_only">Na disku: %1$s</string>
+    <string name="regions_size_download_unpacked">Stažení: %1$s (po rozbalení %2$s)</string>
+    <string name="regions_size_download_only">Stažení: %1$s</string>
     <string name="regions_last_updated">Aktualizováno: %1$s</string>
     <string name="regions_expiry_soon">Platnost jízdního řádu končí za %1$d dny — doporučujeme aktualizaci.</string>
     <string name="regions_expiry_today">Platnost jízdního řádu končí dnes — aktualizujte data.</string>
     <string name="regions_expired">Jízdní řád vypršel — stáhněte novou verzi.</string>
     <string name="regions_action_download">Stáhnout</string>
+    <string name="regions_action_retry">Zkusit znovu</string>
     <string name="regions_action_update">Aktualizovat</string>
     <string name="regions_action_activate">Nastavit aktivní</string>
     <string name="regions_action_delete">Odstranit</string>

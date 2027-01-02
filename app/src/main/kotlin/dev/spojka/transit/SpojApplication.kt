@@ -45,9 +45,20 @@ class SpojApplication : Application() {
         appScope.launch {
             runCatching {
                 val dao = get<InstalledRegionDao>()
+                val prefsDao = get<UserPreferencesDao>()
                 dao.getAll().forEach { region ->
                     if (!java.io.File(region.dbPath).exists()) {
                         dao.deleteById(region.regionId)
+                    }
+                }
+                val remaining = dao.getAll()
+                val storedActive = prefsDao.get()?.activeRegionId
+                if (storedActive != null && remaining.none { it.regionId == storedActive }) {
+                    val fallbackId = remaining.firstOrNull { it.isActive }?.regionId
+                        ?: remaining.firstOrNull()?.regionId
+                    prefsDao.updateActiveRegion(fallbackId)
+                    if (fallbackId != null) {
+                        dao.setActiveRegion(fallbackId)
                     }
                 }
             }

@@ -760,4 +760,41 @@ class RegionsViewModelTest {
 
         job.cancel()
     }
+
+    @Test
+    fun `failed region download surfaces ERROR status and errorMessage on uninstalled RegionCardUiModel`() = runTest {
+        val repo = FakeRegionsRepository()
+        val vm = RegionsViewModel(
+            regionRegistry = RegionRegistry(),
+            repository = repo,
+            connectivityChecker = object : RegionConnectivityChecker {
+                override fun isMeteredConnection(): Boolean = false
+            },
+            autoFetchManifestOnInit = false,
+        )
+
+        val job = launch { vm.uiState.collect() }
+        advanceUntilIdle()
+
+        repo.progressFlow.value = mapOf(
+            RegionRegistry.REGION_TRENCIN_TSK to RegionUpdateProgress(
+                regionId = RegionRegistry.REGION_TRENCIN_TSK,
+                status = RegionDataStatus.ERROR,
+                stage = "failed",
+                progressPercent = 0,
+                errorMessage = "Staging DB validation failed: locale mismatch",
+            )
+        )
+        advanceUntilIdle()
+
+        val trencinCard = vm.uiState.value.enabledRegions.first {
+            it.definition.id == RegionRegistry.REGION_TRENCIN_TSK
+        }
+        assertFalse(trencinCard.isInstalled)
+        assertFalse(trencinCard.isBusy)
+        assertEquals(RegionDataStatus.ERROR, trencinCard.status)
+        assertEquals("Staging DB validation failed: locale mismatch", trencinCard.progress?.errorMessage)
+
+        job.cancel()
+    }
 }

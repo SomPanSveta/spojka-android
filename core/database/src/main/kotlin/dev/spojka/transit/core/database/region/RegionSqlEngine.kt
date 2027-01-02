@@ -29,15 +29,16 @@ interface ReadOnlySqlOpener {
 }
 
 /**
- * Production Android implementation using native SQLiteDatabase.openDatabase(..., OPEN_READONLY).
- * Guarantees zero Room hash checks and full support for prebuilt FTS5 + WITHOUT ROWID databases.
+ * Production Android implementation using native SQLiteDatabase.openDatabase(..., OPEN_READONLY | NO_LOCALIZED_COLLATORS).
+ * Guarantees zero Room hash checks, prevents SQLiteException ("Failed to change locale") on Linux-built
+ * prebuilt databases that lack an `android_metadata` table, and supports FTS4 + WITHOUT ROWID databases.
  */
 object AndroidReadOnlySqlOpener : ReadOnlySqlOpener {
     override fun openReadOnly(dbFile: File): ReadOnlySqlDatabase {
         val db = SQLiteDatabase.openDatabase(
             dbFile.absolutePath,
             null,
-            SQLiteDatabase.OPEN_READONLY,
+            SQLiteDatabase.OPEN_READONLY or SQLiteDatabase.NO_LOCALIZED_COLLATORS,
         )
         return AndroidReadOnlySqlDatabase(db)
     }

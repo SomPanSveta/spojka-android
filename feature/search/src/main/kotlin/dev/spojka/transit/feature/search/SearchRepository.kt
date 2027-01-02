@@ -195,6 +195,8 @@ class DefaultSearchRepository(
         val preferred = prefs?.activeRegionId
         val entity = when {
             preferred != null -> installed.firstOrNull { it.regionId == preferred }
+                ?: installed.firstOrNull { it.isActive }
+                ?: installed.firstOrNull()
             else -> installed.firstOrNull { it.isActive } ?: installed.firstOrNull()
         }
         entity?.toModel()

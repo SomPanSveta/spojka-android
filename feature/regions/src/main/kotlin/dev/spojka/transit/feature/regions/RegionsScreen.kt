@@ -684,17 +684,32 @@ private fun RegionCard(
             }
 
             if (card.downloadSizeBytes > 0L || card.diskSizeBytes > 0L) {
-                val sizeText = if (card.downloadSizeBytes > 0L && card.diskSizeBytes > 0L) {
-                    stringResource(
-                        R.string.regions_size_info,
-                        RegionFormatters.formatBytes(card.downloadSizeBytes),
-                        RegionFormatters.formatBytes(card.diskSizeBytes),
-                    )
+                val sizeText = if (card.isInstalled) {
+                    if (card.hasRemoteUpdate && card.downloadSizeBytes > 0L && card.diskSizeBytes > 0L) {
+                        stringResource(
+                            R.string.regions_size_info,
+                            RegionFormatters.formatBytes(card.downloadSizeBytes),
+                            RegionFormatters.formatBytes(card.diskSizeBytes),
+                        )
+                    } else {
+                        stringResource(
+                            R.string.regions_size_disk_only,
+                            RegionFormatters.formatBytes(maxOf(card.diskSizeBytes, card.downloadSizeBytes)),
+                        )
+                    }
                 } else {
-                    stringResource(
-                        R.string.regions_size_disk_only,
-                        RegionFormatters.formatBytes(maxOf(card.downloadSizeBytes, card.diskSizeBytes)),
-                    )
+                    if (card.downloadSizeBytes > 0L && card.diskSizeBytes > 0L) {
+                        stringResource(
+                            R.string.regions_size_download_unpacked,
+                            RegionFormatters.formatBytes(card.downloadSizeBytes),
+                            RegionFormatters.formatBytes(card.diskSizeBytes),
+                        )
+                    } else {
+                        stringResource(
+                            R.string.regions_size_download_only,
+                            RegionFormatters.formatBytes(maxOf(card.downloadSizeBytes, card.diskSizeBytes)),
+                        )
+                    }
                 }
                 Text(
                     text = sizeText,
@@ -717,6 +732,42 @@ private fun RegionCard(
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
+            } else if (card.progress?.status == RegionDataStatus.ERROR) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.WarningAmber,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = stringResource(RegionsR.string.region_stage_failed),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                            card.progress.errorMessage?.takeIf { it.isNotBlank() }?.let { err ->
+                                Text(
+                                    text = err,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    maxLines = 3,
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             // Action row
@@ -726,13 +777,22 @@ private fun RegionCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (!card.isInstalled) {
+                    val isRetry = card.progress?.status == RegionDataStatus.ERROR
                     Button(
                         onClick = { onDownloadOrUpdate(true) },
                         enabled = !card.isBusy,
                     ) {
-                        Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(
+                            if (isRetry) Icons.Rounded.Refresh else Icons.Rounded.CloudDownload,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
                         Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.regions_action_download))
+                        Text(
+                            stringResource(
+                                if (isRetry) R.string.regions_action_retry else R.string.regions_action_download
+                            )
+                        )
                     }
                 } else {
                     if (!card.isActive) {

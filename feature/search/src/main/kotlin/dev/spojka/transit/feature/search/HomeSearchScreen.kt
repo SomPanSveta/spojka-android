@@ -99,6 +99,7 @@ fun HomeSearchScreen(
     activeRegionDisplayName: String? = null,
     installedRegionOptions: List<QuickRegionChipOption> = emptyList(),
     onSwitchRegion: (String) -> Unit = {},
+    activeDownload: ActiveRegionDownloadUi? = null,
     modifier: Modifier = Modifier,
 ) {
     val homeState by homeViewModel.uiState.collectAsStateWithLifecycle()
@@ -187,6 +188,7 @@ fun HomeSearchScreen(
                 activeRegionDisplayName = activeRegionDisplayName,
                 installedRegionOptions = installedRegionOptions,
                 onSwitchRegion = onSwitchRegion,
+                activeDownload = activeDownload,
                 onRequestLocationRefresh = homeViewModel::refreshNearbyAndFavorites,
                 onSelectInlineOrigin = { homeViewModel.selectOriginAndSearchIfReady(it) },
                 onSelectInlineDestination = { homeViewModel.selectDestinationAndSearch(it) },
@@ -310,6 +312,7 @@ private fun HomeQuickStartContent(
     activeRegionDisplayName: String? = null,
     installedRegionOptions: List<QuickRegionChipOption> = emptyList(),
     onSwitchRegion: (String) -> Unit = {},
+    activeDownload: ActiveRegionDownloadUi? = null,
     onRequestLocationRefresh: () -> Unit = {},
     onSelectInlineOrigin: (RoutePlace) -> Unit,
     onSelectInlineDestination: (RoutePlace) -> Unit,
@@ -522,7 +525,10 @@ private fun HomeQuickStartContent(
             // 0c. Prompt to download a timetable pack if user skipped onboarding with 0 regions
             if (activeRegionId == null) {
                 item(key = "no_installed_region_card") {
-                    NoInstalledRegionCard(onOpenRegions = onOpenRegions)
+                    NoInstalledRegionCard(
+                        onOpenRegions = onOpenRegions,
+                        activeDownload = activeDownload,
+                    )
                 }
                 return@LazyColumn
             }

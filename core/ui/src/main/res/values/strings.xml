@@ -50,11 +50,14 @@
     <string name="regions_validity">Platnosť: %1$s – %2$s</string>
     <string name="regions_size_info">Stiahnutie: %1$s • Na disku: %2$s</string>
     <string name="regions_size_disk_only">Na disku: %1$s</string>
+    <string name="regions_size_download_unpacked">Stiahnutie: %1$s (po rozbalení %2$s)</string>
+    <string name="regions_size_download_only">Stiahnutie: %1$s</string>
     <string name="regions_last_updated">Aktualizované: %1$s</string>
     <string name="regions_expiry_soon">Platnosť cestovného poriadku končí o %1$d dni — odporúčame aktualizáciu.</string>
     <string name="regions_expiry_today">Platnosť cestovného poriadku končí dnes — aktualizujte dáta.</string>
     <string name="regions_expired">Cestovný poriadok vypršal — stiahnite novú verziu.</string>
     <string name="regions_action_download">Stiahnuť</string>
+    <string name="regions_action_retry">Skúsiť znova</string>
     <string name="regions_action_update">Aktualizovať</string>
     <string name="regions_action_activate">Nastaviť aktívny</string>
     <string name="regions_action_delete">Odstrániť</string>

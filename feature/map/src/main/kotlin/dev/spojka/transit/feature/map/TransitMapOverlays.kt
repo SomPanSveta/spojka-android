@@ -236,6 +236,7 @@ internal fun MapFilterChipStrip(
     showStopsLayer: Boolean,
     hasBikeshareInRegion: Boolean,
     showBikeshareLayer: Boolean,
+    availableCategories: Set<MapFilterCategory> = MapFilterCategory.entries.toSet(),
     onOpenSearch: () -> Unit,
     onSelectCategory: (MapFilterCategory) -> Unit,
     onClearRouteFilter: () -> Unit,
@@ -309,7 +310,7 @@ internal fun MapFilterChipStrip(
             Triple(MapFilterCategory.TROLLEYBUS, R.string.map_filter_trolleybus, Icons.Rounded.ElectricCar),
             Triple(MapFilterCategory.RAIL, R.string.map_filter_rail, Icons.Rounded.Train),
             Triple(MapFilterCategory.FAVORITES, R.string.map_filter_favorites, Icons.Rounded.Star),
-        )
+        ).filter { (category, _, _) -> category in availableCategories }
 
         chips.forEach { (category, labelRes, icon) ->
             item(key = category.name) {

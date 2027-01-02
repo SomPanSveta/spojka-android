@@ -1092,11 +1092,14 @@ class HomeSearchViewModel(
             }
 
             val rawNearby = repository.loadNearbyStops(regionId, loc.lat, loc.lon, radiusMeters = 800.0, limit = 24)
-            // Group sibling platforms of the same station (e.g. U1664Z1..Z4 "Česká") so nearby stops
-            // and quick suggestions never show duplicate station names.
+            // Group sibling platforms & overlapping MHD/regional stops of the same physical place
+            // (e.g. "Trenčín, Hasičská", "Trenčín,, Hasičská", "Hasičská") into one clean card.
             val groupedNearby = rawNearby
                 .groupBy { ns ->
-                    QuickSuggestionsBuilder.stationDedupeKey(ns.stop.stopName, ns.stop.parentStation)
+                    dev.spojka.transit.core.model.StopNameSanitizer.nearbyStopKey(ns.stop.stopName)
+                        .ifEmpty {
+                            QuickSuggestionsBuilder.stationDedupeKey(ns.stop.stopName, ns.stop.parentStation)
+                        }
                         .ifEmpty { ns.stop.stopId }
                 }
                 .values

@@ -43,6 +43,29 @@ object MapVehicleFilter {
         }
     }
 
+    /**
+     * Returns the set of [MapFilterCategory] chips that actually apply to [vehicles] in the
+     * active region (hiding e.g. TRAM / TROLLEYBUS / RAIL in bus-only cities like Trenčín).
+     * Always includes [MapFilterCategory.ALL], [MapFilterCategory.FAVORITES], and [currentSelection].
+     */
+    fun availableCategories(
+        vehicles: List<VehiclePosition>,
+        currentSelection: MapFilterCategory = MapFilterCategory.ALL,
+    ): Set<MapFilterCategory> {
+        if (vehicles.isEmpty()) return MapFilterCategory.entries.toSet()
+        val result = linkedSetOf(MapFilterCategory.ALL, MapFilterCategory.FAVORITES, currentSelection)
+        for (v in vehicles) {
+            when (v.routeType) {
+                RouteType.TRAM, RouteType.CABLE_TRAM -> result.add(MapFilterCategory.TRAM)
+                RouteType.BUS -> result.add(MapFilterCategory.BUS)
+                RouteType.TROLLEYBUS -> result.add(MapFilterCategory.TROLLEYBUS)
+                RouteType.RAIL, RouteType.SUBWAY -> result.add(MapFilterCategory.RAIL)
+                else -> {}
+            }
+        }
+        return result
+    }
+
     fun filterStops(
         stops: List<Stop>,
         filterState: MapFilterState,

@@ -67,7 +67,7 @@ fun SmsTicketSheet(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    val languageTag = Locale.getDefault().language
+    val languageTag = if (Locale.getDefault().language.startsWith("cs", ignoreCase = true)) "cs" else "sk"
     val recommendedTicket = remember(smsTickets, itineraryDurationSec) {
         if (itineraryDurationSec != null && smsTickets.isNotEmpty()) {
             SmartTariffRecommender.recommend(

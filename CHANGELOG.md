@@ -5,6 +5,15 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.37.4] - 2027-01-02
+
+### Improved
+- **Clean stop & headsign names + nearby stop deduplication (`StopNameSanitizer`, `RegionDao`, `HomeSearchViewModel`):** strips double commas and stray whitespace from regional GTFS feeds (e.g. `Trenčín,, Hasičská` → `Trenčín, Hasičská`, `Bánovce nad Bebravou,, AS` → `Bánovce nad Bebravou, AS`) and merges overlapping MHD/regional nearby stops (`Trenčín, Hasičská` + `Hasičská`) into a single card.
+- **Dynamic Map transport mode filters (`MapVehicleFilter.availableCategories`, `TransitMapOverlays`, `TransitMapScreen`):** hides irrelevant mode chips (e.g. Trams / Trolleybuses / Rail in bus-only cities like Trenčín) based on vehicles running in the active region, and tightens country filter chips in `RegionSearchFilter`.
+
+### Fixed
+- **Ticket sheet locale fallback (`SmsTicketSheet`):** defaults non-Czech system locales (e.g. `en-US`) to Slovak instead of English so Trenčín's contactless payment tip and Transdev portal label always match the Slovak app UI.
+
 ## [0.37.3] - 2027-01-02
 
 ### Fixed

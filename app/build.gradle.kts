@@ -12,8 +12,8 @@ android {
         applicationId = "dev.spojka.transit"
         minSdk = 26
         targetSdk = 36
-        versionCode = 113
-        versionName = "0.37.3"
+        versionCode = 114
+        versionName = "0.37.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

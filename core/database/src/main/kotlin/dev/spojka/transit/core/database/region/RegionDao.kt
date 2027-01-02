@@ -13,6 +13,7 @@ import dev.spojka.transit.core.model.ServiceCalendar
 import dev.spojka.transit.core.model.ServiceCalendarResolver
 import dev.spojka.transit.core.model.ShapePoint
 import dev.spojka.transit.core.model.Stop
+import dev.spojka.transit.core.model.StopNameSanitizer
 import dev.spojka.transit.core.model.StopTime
 import dev.spojka.transit.core.model.TextNormalizer
 import dev.spojka.transit.core.model.Transfer
@@ -1309,7 +1310,7 @@ class RegionDao(
                             routeType = RouteType.fromGtfsCode(cursor.getInt(3)),
                             routeColor = cursor.getString(4),
                             routeTextColor = cursor.getString(5),
-                            headsign = cursor.getString(6).orEmpty(),
+                            headsign = StopNameSanitizer.cleanDisplayName(cursor.getString(6).orEmpty()),
                             stopId = cursor.getString(7).orEmpty(),
                             platformCode = cursor.getString(8),
                             scheduledDepartureSec = depSec,
@@ -1476,18 +1477,23 @@ class RegionDao(
         return haversineMeters(a.lat, a.lon, b.lat, b.lon) <= GROUP_PROXIMITY_METERS
     }
 
-    private fun SqlRowCursor.readStop(): Stop = Stop(
-        stopId = getString(0).orEmpty(),
-        stopName = getString(1).orEmpty(),
-        stopNameAscii = getString(2).orEmpty(),
-        lat = getDouble(3),
-        lon = getDouble(4),
-        locationType = getInt(5),
-        parentStation = getString(6),
-        platformCode = getString(7),
-        zoneId = getString(8),
-        wheelchairBoarding = getInt(9),
-    )
+    private fun SqlRowCursor.readStop(): Stop {
+        val cleanedName = StopNameSanitizer.cleanDisplayName(getString(1).orEmpty())
+        val rawAscii = getString(2).orEmpty()
+        val cleanedAscii = if (rawAscii.isNotBlank()) StopNameSanitizer.cleanDisplayName(rawAscii) else cleanedName
+        return Stop(
+            stopId = getString(0).orEmpty(),
+            stopName = cleanedName,
+            stopNameAscii = cleanedAscii,
+            lat = getDouble(3),
+            lon = getDouble(4),
+            locationType = getInt(5),
+            parentStation = getString(6),
+            platformCode = getString(7),
+            zoneId = getString(8),
+            wheelchairBoarding = getInt(9),
+        )
+    }
 
     companion object {
         private const val GROUP_PROXIMITY_METERS = 250.0

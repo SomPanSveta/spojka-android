@@ -110,4 +110,14 @@ class MapVehicleFilterTest {
         val favOnly = MapVehicleFilter.filterStops(stops, MapFilterState(MapFilterCategory.FAVORITES), setOf("s2"))
         assertEquals(listOf("s2"), favOnly.map { it.stopId })
     }
+
+    @Test
+    fun `availableCategories hides tram, trolleybus, and rail in bus-only regions`() {
+        val busOnly = vehicles.filter { it.routeType == RouteType.BUS }
+        val cats = MapVehicleFilter.availableCategories(busOnly)
+        assertEquals(
+            setOf(MapFilterCategory.ALL, MapFilterCategory.BUS, MapFilterCategory.FAVORITES),
+            cats,
+        )
+    }
 }

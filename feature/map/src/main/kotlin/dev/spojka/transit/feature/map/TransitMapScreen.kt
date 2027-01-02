@@ -394,11 +394,18 @@ fun TransitMapScreen(
                     modifier = Modifier.padding(horizontal = 12.dp),
                 )
             } else {
+                val availableCategories = remember(uiState.allVehicles, uiState.filter.category) {
+                    MapVehicleFilter.availableCategories(
+                        vehicles = uiState.allVehicles,
+                        currentSelection = uiState.filter.category,
+                    )
+                }
                 MapFilterChipStrip(
                     filter = uiState.filter,
                     showStopsLayer = uiState.showStopsLayer,
                     hasBikeshareInRegion = uiState.hasBikeshareInRegion,
                     showBikeshareLayer = uiState.showBikeshareLayer,
+                    availableCategories = availableCategories,
                     onOpenSearch = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         viewModel.onOpenMapSearch()

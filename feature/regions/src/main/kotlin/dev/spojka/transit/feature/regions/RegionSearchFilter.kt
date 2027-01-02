@@ -205,29 +205,29 @@ fun RegionSearchBarAndFilters(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             FilterChip(
                 selected = selectedFilter == RegionQuickFilter.ALL,
                 onClick = { onFilterSelected(RegionQuickFilter.ALL) },
-                label = { Text(stringResource(R.string.regions_filter_all, allRegions.size)) },
+                label = { Text(stringResource(R.string.regions_filter_all, allRegions.size), maxLines = 1, softWrap = false) },
             )
             if (showInstalledFilter && installedCount > 0) {
                 FilterChip(
                     selected = selectedFilter == RegionQuickFilter.INSTALLED,
                     onClick = { onFilterSelected(RegionQuickFilter.INSTALLED) },
-                    label = { Text(stringResource(R.string.regions_filter_installed, installedCount)) },
+                    label = { Text(stringResource(R.string.regions_filter_installed, installedCount), maxLines = 1, softWrap = false) },
                 )
             }
             FilterChip(
                 selected = selectedFilter == RegionQuickFilter.CZ,
                 onClick = { onFilterSelected(RegionQuickFilter.CZ) },
-                label = { Text(stringResource(R.string.regions_filter_cz, czCount)) },
+                label = { Text(stringResource(R.string.regions_filter_cz, czCount), maxLines = 1, softWrap = false) },
             )
             FilterChip(
                 selected = selectedFilter == RegionQuickFilter.SK,
                 onClick = { onFilterSelected(RegionQuickFilter.SK) },
-                label = { Text(stringResource(R.string.regions_filter_sk, skCount)) },
+                label = { Text(stringResource(R.string.regions_filter_sk, skCount), maxLines = 1, softWrap = false) },
             )
             FilterChip(
                 selected = selectedFilter == RegionQuickFilter.LIVE_GPS,

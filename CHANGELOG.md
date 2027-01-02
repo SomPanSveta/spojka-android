@@ -5,6 +5,11 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.35.1] - 2027-01-02
+
+### Added
+- **Trenčín ticket payment tip & 1-tap Transdev card balance web link (`RegionModels`, `RegionRegistry`, `SmsTicketSheet`, `ConnectionDetailScreen`):** added a declarative `ticketPaymentHint` banner (*"Tip: Lístok kúpite aj priložením platobnej karty alebo mobilu priamo pri nástupe v autobuse."*) and a 1-tap web portal link (*"Stav dopravnej karty (Transdev web)"* → `https://eshoptrencin.transdev.sk/#/`) directly inside the Trenčín ticket bottom sheet alongside *BUS Trenčín* and *UBIAN*.
+
 ## [0.35.0] - 2027-01-02
 
 ### Added

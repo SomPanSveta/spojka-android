@@ -55,6 +55,13 @@ class RegionRegistryAndExpiryTest {
         assertFalse(trencin!!.supports(RegionCapability.LIVE_GPS))
         assertTrue(trencin.supports(RegionCapability.SCHEDULE_INTERPOLATION))
         assertTrue(trencin.definition.smsTickets.isEmpty())
+        assertNotNull(trencin.definition.ticketPaymentHint)
+        assertTrue(trencin.definition.ticketPaymentHint!!.sk.contains("platobnej karty"))
+        val transdevWebPortal = trencin.definition.carrierApps.firstOrNull { it.isWebPortal }
+        assertNotNull(transdevWebPortal)
+        assertEquals("https://eshoptrencin.transdev.sk/#/", transdevWebPortal!!.playStoreUrl)
+        assertEquals("Stav dopravnej karty (Transdev web)", transdevWebPortal.displayName("sk"))
+        assertEquals("Stav dopravní karty (Transdev web)", transdevWebPortal.displayName("cs"))
 
         val praha = registry.getById(RegionRegistry.REGION_CZ_PRAHA_PID)!!
         assertTrue(praha.supports(RegionCapability.LIVE_GPS))
@@ -166,7 +173,10 @@ class RegionRegistryAndExpiryTest {
         assertEquals(listOf("sk.idsbk.mobileapp"), bratislava.definition.carrierApps.map { it.packageName })
         assertEquals(listOf("cz.cd.mujvlak.an"), czRail.definition.carrierApps.map { it.packageName })
         assertEquals(listOf("sk.zssk.idemevlakom"), skRail.definition.carrierApps.map { it.packageName })
-        assertEquals(listOf("eu.telmax.bustrencin.app", "sk.emtest.ubian"), trencin.definition.carrierApps.map { it.packageName })
+        assertEquals(
+            listOf("eu.telmax.bustrencin.app", "sk.emtest.ubian"),
+            trencin.definition.carrierApps.filterNot { it.isWebPortal }.map { it.packageName },
+        )
 
         // Verified GBFS bikeshare discovery URLs and PID elevator outage feed
         assertEquals(

@@ -115,6 +115,7 @@ fun ConnectionDetailScreen(
     onRefreshRealtime: () -> Unit = {},
     smsTickets: List<SmsTicketOption> = emptyList(),
     carrierApps: List<CarrierAppLink> = emptyList(),
+    ticketPaymentHint: dev.spojka.transit.core.model.LocalizedName? = null,
     elevatorOutages: List<ElevatorOutage> = emptyList(),
     liveVehicleStops: Map<String, LiveVehicleStopInfo> = emptyMap(),
     legCarouselOptions: Map<Int, List<ItineraryLeg.TransitLeg>> = emptyMap(),
@@ -609,6 +610,7 @@ fun ConnectionDetailScreen(
             smsTickets = smsTickets,
             itineraryDurationSec = itinerary.totalDurationSec,
             carrierApps = carrierApps,
+            ticketPaymentHint = ticketPaymentHint,
             fareEstimate = sheetFareEstimate,
             onDismiss = { showSmsSheet = false },
         )

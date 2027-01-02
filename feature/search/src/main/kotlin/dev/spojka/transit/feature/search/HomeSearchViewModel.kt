@@ -566,6 +566,9 @@ class HomeSearchViewModel(
     fun getSmsTickets(regionId: String): List<SmsTicketOption> =
         repository.getSmsTickets(regionId)
 
+    fun getTicketPaymentHint(regionId: String): dev.spojka.transit.core.model.LocalizedName? =
+        repository.getTicketPaymentHint(regionId)
+
     fun toggleRouteType(routeType: RouteType) {
         updatePreferences { prefs ->
             val effective = if (prefs.allowedRouteTypes.isEmpty()) {

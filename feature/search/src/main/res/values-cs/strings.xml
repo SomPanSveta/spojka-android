@@ -198,6 +198,8 @@
     <string name="carrier_apps_section_title">Oficiální aplikace dopravce</string>
     <string name="carrier_apps_open_installed">Otevřít aplikaci</string>
     <string name="carrier_apps_open_store">Google Play</string>
+    <string name="carrier_apps_open_web">Otevřít web</string>
+    <string name="carrier_apps_open_web_subtitle">Oficiální web dopravce (stav a dobití karty)</string>
 
     <!-- Platform Orientation Compass -->
     <string name="compass_toggle_label">Směr k nástupišti</string>

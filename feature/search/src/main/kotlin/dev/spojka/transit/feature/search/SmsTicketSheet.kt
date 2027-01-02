@@ -20,6 +20,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CreditCard
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material3.Card
@@ -44,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.spojka.transit.core.model.CarrierAppLink
 import dev.spojka.transit.core.model.FareEstimate
+import dev.spojka.transit.core.model.LocalizedName
 import dev.spojka.transit.core.model.SmartTariffRecommender
 import dev.spojka.transit.core.model.SmsTicketOption
 import java.util.Locale
@@ -59,6 +62,7 @@ fun SmsTicketSheet(
     smsTickets: List<SmsTicketOption>,
     itineraryDurationSec: Int? = null,
     carrierApps: List<CarrierAppLink> = emptyList(),
+    ticketPaymentHint: LocalizedName? = null,
     fareEstimate: FareEstimate? = null,
     onDismiss: () -> Unit,
 ) {
@@ -233,6 +237,35 @@ fun SmsTicketSheet(
                 }
             }
 
+            if (ticketPaymentHint != null) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CreditCard,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = ticketPaymentHint.forLocale(languageTag),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+
             if (carrierApps.isNotEmpty()) {
                 if (smsTickets.isNotEmpty()) {
                     HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
@@ -244,10 +277,24 @@ fun SmsTicketSheet(
                 )
 
                 carrierApps.forEach { app ->
-                    val isInstalled = remember(app.packageName) {
-                        runCatching {
-                            context.packageManager.getLaunchIntentForPackage(app.packageName) != null
-                        }.getOrDefault(false)
+                    val isInstalled = remember(app.packageName, app.isWebPortal) {
+                        if (app.isWebPortal || app.packageName.isBlank()) {
+                            false
+                        } else {
+                            runCatching {
+                                context.packageManager.getLaunchIntentForPackage(app.packageName) != null
+                            }.getOrDefault(false)
+                        }
+                    }
+                    val subtitleRes = when {
+                        app.isWebPortal -> R.string.carrier_apps_open_web_subtitle
+                        isInstalled -> R.string.carrier_apps_open_installed
+                        else -> R.string.carrier_apps_open_store
+                    }
+                    val buttonRes = when {
+                        app.isWebPortal -> R.string.carrier_apps_open_web
+                        isInstalled -> R.string.carrier_apps_open_installed
+                        else -> R.string.carrier_apps_open_store
                     }
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -265,24 +312,21 @@ fun SmsTicketSheet(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.PhoneAndroid,
+                                imageVector = if (app.isWebPortal) Icons.Rounded.Language else Icons.Rounded.PhoneAndroid,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(22.dp),
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = app.name,
+                                    text = app.displayName(languageTag),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = stringResource(
-                                        if (isInstalled) R.string.carrier_apps_open_installed
-                                        else R.string.carrier_apps_open_store
-                                    ),
+                                    text = stringResource(subtitleRes),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -301,10 +345,7 @@ fun SmsTicketSheet(
                                 )
                                 Spacer(Modifier.width(4.dp))
                                 Text(
-                                    text = stringResource(
-                                        if (isInstalled) R.string.carrier_apps_open_installed
-                                        else R.string.carrier_apps_open_store
-                                    ),
+                                    text = stringResource(buttonRes),
                                     maxLines = 1,
                                     softWrap = false,
                                 )
@@ -328,9 +369,13 @@ internal fun openSmsComposer(context: Context, option: SmsTicketOption) {
 }
 
 internal fun openCarrierApp(context: Context, app: CarrierAppLink) {
-    val launchIntent = runCatching {
-        context.packageManager.getLaunchIntentForPackage(app.packageName)
-    }.getOrNull()
+    val launchIntent = if (app.isWebPortal || app.packageName.isBlank()) {
+        null
+    } else {
+        runCatching {
+            context.packageManager.getLaunchIntentForPackage(app.packageName)
+        }.getOrNull()
+    }
 
     val intent = if (launchIntent != null) {
         launchIntent.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }

@@ -90,7 +90,12 @@ data class CarrierAppLink(
     val name: String,
     val packageName: String,
     val playStoreUrl: String,
-)
+    val isWebPortal: Boolean = false,
+    val localizedName: LocalizedName? = null,
+) {
+    fun displayName(languageTag: String): String =
+        localizedName?.forLocale(languageTag) ?: name
+}
 
 @Serializable
 data class AppReleaseInfo(
@@ -117,6 +122,7 @@ data class RegionDefinition(
     val smokeTestStop: String,
     val smsTickets: List<SmsTicketOption> = emptyList(),
     val carrierApps: List<CarrierAppLink> = emptyList(),
+    val ticketPaymentHint: LocalizedName? = null,
 )
 
 @Serializable

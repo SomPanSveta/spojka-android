@@ -26,6 +26,7 @@ import dev.spojka.transit.core.model.ElevatorOutage
 import dev.spojka.transit.core.model.FavoriteStop
 import dev.spojka.transit.core.model.GtfsDate
 import dev.spojka.transit.core.model.InstalledRegionInfo
+import dev.spojka.transit.core.model.LocalizedName
 import dev.spojka.transit.core.model.NearbyStop
 import dev.spojka.transit.core.model.PinnedRoute
 import dev.spojka.transit.core.model.PinnedShortcut
@@ -172,6 +173,7 @@ interface SearchRepository {
     suspend fun loadElevatorOutages(regionId: String): List<ElevatorOutage> = emptyList()
     fun getCarrierApps(regionId: String): List<CarrierAppLink> = emptyList()
     fun getSmsTickets(regionId: String): List<SmsTicketOption> = emptyList()
+    fun getTicketPaymentHint(regionId: String): LocalizedName? = null
 }
 
 class DefaultSearchRepository(
@@ -504,4 +506,7 @@ class DefaultSearchRepository(
 
     override fun getSmsTickets(regionId: String): List<SmsTicketOption> =
         regionRegistry.getById(regionId)?.definition?.smsTickets.orEmpty()
+
+    override fun getTicketPaymentHint(regionId: String): LocalizedName? =
+        regionRegistry.getById(regionId)?.definition?.ticketPaymentHint
 }

@@ -226,6 +226,22 @@ class RegionRegistry(
                             packageName = "sk.emtest.ubian",
                             playStoreUrl = "https://play.google.com/store/apps/details?id=sk.emtest.ubian",
                         ),
+                        CarrierAppLink(
+                            name = "Stav dopravnej karty (Transdev web)",
+                            packageName = "",
+                            playStoreUrl = "https://eshoptrencin.transdev.sk/#/",
+                            isWebPortal = true,
+                            localizedName = LocalizedName(
+                                cs = "Stav dopravní karty (Transdev web)",
+                                sk = "Stav dopravnej karty (Transdev web)",
+                                en = "Transit card balance (Transdev web)",
+                            ),
+                        ),
+                    ),
+                    ticketPaymentHint = LocalizedName(
+                        cs = "Tip: Jízdenku koupíte i přiložením platební karty nebo mobilu přímo při nástupu v autobusu.",
+                        sk = "Tip: Lístok kúpite aj priložením platobnej karty alebo mobilu priamo pri nástupe v autobuse.",
+                        en = "Tip: You can also buy a ticket by tapping a contactless bank card or phone directly when boarding.",
                     ),
                 )
             ),

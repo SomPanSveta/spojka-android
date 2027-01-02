@@ -5,6 +5,11 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.40.2] - 2027-01-02
+
+### Improved
+- **Redesigned Spojka+ paywall sheet (`SpojkaPlusSheet`):** replaced the cramped `AlertDialog` with a full-width Material 3 `ModalBottomSheet` featuring a gradient hero header, green active-supporter pill, 2×2 colored benefit grid, selectable plan cards (*Doživotná licencia* with *Najvýhodnejšie* badge + *Ročné predplatné*) with clean single-line pricing, a single primary CTA, and a compact coffee-support / restore footer.
+
 ## [0.40.1] - 2027-01-02
 
 ### Removed

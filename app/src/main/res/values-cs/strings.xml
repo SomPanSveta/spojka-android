@@ -56,6 +56,18 @@
     <string name="spojka_plus_active_badge">Spojka+ je aktivní</string>
     <string name="spojka_plus_restore">Obnovit nákupy</string>
     <string name="spojka_plus_close">Zavřít</string>
+    <string name="spojka_plus_tagline">Bez reklam navždy. Volitelné funkce a podpora nezávislého vývoje.</string>
+    <string name="spojka_plus_tile_widgets">Widgety a dlaždice</string>
+    <string name="spojka_plus_tile_alerts">Živá upozornění</string>
+    <string name="spojka_plus_tile_favorites">Neomezené oblíbené</string>
+    <string name="spojka_plus_tile_themes">Vlastní témata</string>
+    <string name="spojka_plus_plan_lifetime_title">Doživotní licence</string>
+    <string name="spojka_plus_plan_lifetime_sub">Zaplatíš jednou, platí navždy</string>
+    <string name="spojka_plus_plan_annual_title">Roční předplatné</string>
+    <string name="spojka_plus_plan_annual_sub">Zrušíš kdykoliv</string>
+    <string name="spojka_plus_price_per_year">%1$s / rok</string>
+    <string name="spojka_plus_best_value">Nejvýhodnější</string>
+    <string name="spojka_plus_cta_continue">Pokračovat · %1$s</string>
 
     <string name="pass_card_title">Předplatné / Šalinkarta</string>
     <string name="pass_card_subtitle">Upozornění 3 dny před koncem platnosti • 100 % offline</string>

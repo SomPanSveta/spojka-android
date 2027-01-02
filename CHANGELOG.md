@@ -5,6 +5,15 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.39.0] - 2027-01-02
+
+### Added
+- **SAD Trenčín regional bus alerts (`TrencinServiceAlertProvider`):** merges official regional bus service announcements from `sadtn.sk/aktuality/` alongside MHD Trenčín alerts from `trencin.transdev.sk`, with resilient partial-failure fallback and `SAD Trenčín:` labeling.
+- **1-tap "Živé vlaky (ZSSK)" jump on Trenčín station stops (`DeparturesScreen`, `DeparturesViewModel`):** when viewing *Železničná stanica* or *Autobusová stanica* in `sk_trencin_tsk`, shows a 1-tap `Živé vlaky (ZSSK)` chip that switches straight to live ZSSK rail departures at Trenčín (or opens Regions if `sk_national_rail` is not installed yet).
+- **New official Trenčín 2027 & Guaranteed Transfers PDF schematics (`TransitSchemasCatalog`):** added the official *Trenčín — Sieť liniek MHD 2027* (`Trencin-2027.pdf`) and *Trenčín — Garantované prestupy MHD* PDF maps under *Viac → Schémy*.
+- **Trenčín station corridor transfer pill (`TrencinStationTransferHelper`, `ConnectionDetailScreen`):** displays a clear *Stanica Trenčín · pešo 2–3 min medzi ŽS a AS* / *Stanice Trenčín · pěšky 2–3 min mezi ŽS a AS* badge on transfers between Železničná stanica and Autobusová stanica.
+- **CYRIL app link & updated post-12/2026 MHD Trenčín tariff (`RegionRegistry`, `FareEstimateEngine`):** added official Slovak national transit app **CYRIL** (`sk.cyril`) alongside *BUS Trenčín*, *UBIAN*, and *Transdev web*, and updated the 60-min transfer ticket tariff (`0,80 €` transit card/app · `1,00 €` contactless bank card · `2,00 €` cash).
+
 ## [0.38.0] - 2027-01-02
 
 ### Added

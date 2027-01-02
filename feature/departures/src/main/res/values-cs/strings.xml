@@ -71,4 +71,5 @@
     <string name="dep_elevator_outage_title_one">Výpadek výtahu ve stanici</string>
     <string name="dep_elevator_outage_title_many">Výpadky výtahů ve stanici (%1$d)</string>
     <string name="dep_elevator_outage_valid_until">Do: %1$s</string>
+    <string name="dep_action_live_trains_zssk">Živé vlaky (ZSSK)</string>
 </resources>

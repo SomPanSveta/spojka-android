@@ -206,11 +206,11 @@ object FareEstimateEngine {
         durationMin: Int,
         recommendedSms: SmsTicketOption?,
     ): FareEstimate {
-        val isCityMhd = durationMin <= 45
+        val isCityMhd = durationMin <= 60
         return FareEstimate(
             priceLabel = if (isCityMhd) "od 0,80 €" else "od 1,20 €",
-            tariffLabelSk = if (isCityMhd) "MHD Trenčín (karta 0,80 € / hotovosť 1,20 €)" else "Regionálny tarif TSK / SAD",
-            tariffLabelCs = if (isCityMhd) "MHD Trenčín (karta 0,80 € / hotovost 1,20 €)" else "Regionální tarif TSK / SAD",
+            tariffLabelSk = if (isCityMhd) "MHD Trenčín 60 min (app/DK 0,80 € · karta 1,00 € · hotovosť 2,00 €)" else "Regionálny tarif TSK / SAD",
+            tariffLabelCs = if (isCityMhd) "MHD Trenčín 60 min (app/DK 0,80 € · karta 1,00 € · hotovost 2,00 €)" else "Regionální tarif TSK / SAD",
             recommendedSmsCode = recommendedSms?.smsCode,
             recommendedSmsPrice = recommendedSms?.priceLabel,
         )

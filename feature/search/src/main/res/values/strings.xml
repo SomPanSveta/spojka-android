@@ -248,6 +248,7 @@
     <string name="detail_ticket_cta_with_price">%1$s • %2$s</string>
     <string name="fare_estimate_sheet_title">Orientačná cena tejto cesty</string>
     <string name="detail_brno_night_hub_pill">Nočný rozjazd · spoje na seba čakajú</string>
+    <string name="detail_trencin_station_corridor_pill">Stanica Trenčín · pešo 2–3 min medzi ŽS a AS</string>
 
     <!-- #8 Rail Track Label -->
     <string name="detail_track_short">Koľaj %1$s</string>

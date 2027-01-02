@@ -8,6 +8,7 @@ import dev.spojka.transit.core.model.Departure
 import dev.spojka.transit.core.model.ElevatorOutage
 import dev.spojka.transit.core.model.FavoriteStop
 import dev.spojka.transit.core.model.ServiceAlert
+import dev.spojka.transit.core.model.TextNormalizer
 import dev.spojka.transit.core.model.VehiclePosition
 import dev.spojka.transit.core.model.liveGpsCanceledTripIds
 import kotlinx.coroutines.CancellationException
@@ -187,6 +188,30 @@ class DeparturesViewModel(
             val group = repository.loadStopGroup(regionId, stopId)
             if (group != null) {
                 selectStopGroupInternal(regionId, group)
+            } else {
+                _uiState.update { it.copy(isLoadingInitial = false) }
+            }
+        }
+    }
+
+    /**
+     * Switches to [regionId] and selects the best stop matching [stationQuery] (e.g. 1-tap
+     * "Živé vlaky (ZSSK)" jump from Trenčín Železničná stanica to `sk_national_rail`).
+     */
+    fun openStationByName(regionId: String, stationQuery: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(activeRegionId = regionId, isLoadingInitial = true) }
+            observeFavoritesForRegion(regionId)
+            val matches = runCatching {
+                repository.searchStopGroups(regionId, stationQuery, limit = 10)
+            }.getOrDefault(emptyList())
+            val normalizedQuery = TextNormalizer.toAsciiLowercase(stationQuery)
+            val best = matches.firstOrNull {
+                TextNormalizer.toAsciiLowercase(it.primaryStop.stopName) == normalizedQuery
+            } ?: matches.firstOrNull()
+            if (best != null) {
+                explicitStopSelection = regionId to best.primaryStop.stopId
+                selectStopGroupInternal(regionId, best)
             } else {
                 _uiState.update { it.copy(isLoadingInitial = false) }
             }

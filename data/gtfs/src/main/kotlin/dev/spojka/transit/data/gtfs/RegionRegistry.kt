@@ -238,6 +238,11 @@ class RegionRegistry(
                             playStoreUrl = "https://play.google.com/store/apps/details?id=eu.telmax.bustrencin.app",
                         ),
                         CarrierAppLink(
+                            name = "CYRIL",
+                            packageName = "sk.cyril",
+                            playStoreUrl = "https://play.google.com/store/apps/details?id=sk.cyril",
+                        ),
+                        CarrierAppLink(
                             name = "UBIAN",
                             packageName = "sk.emtest.ubian",
                             playStoreUrl = "https://play.google.com/store/apps/details?id=sk.emtest.ubian",
@@ -255,9 +260,9 @@ class RegionRegistry(
                         ),
                     ),
                     ticketPaymentHint = LocalizedName(
-                        cs = "Tip: Jízdenku koupíte i přiložením platební karty nebo mobilu přímo při nástupu v autobusu.",
-                        sk = "Tip: Lístok kúpite aj priložením platobnej karty alebo mobilu priamo pri nástupe v autobuse.",
-                        en = "Tip: You can also buy a ticket by tapping a contactless bank card or phone directly when boarding.",
+                        cs = "Tip: 60 min přestupní jízdenka v MHD Trenčín stojí 0,80 € (dopravní karta / appka), 1,00 € (platební karta ve vozidle) nebo 2,00 € v hotovosti u řidiče.",
+                        sk = "Tip: 60 min prestupný lístok v MHD Trenčín stojí 0,80 € (dopravná karta / appka), 1,00 € (platobná karta vo vozidle) alebo 2,00 € v hotovosti u vodiča.",
+                        en = "Tip: A 60-min transfer ticket in MHD Trenčín costs 0.80 € (transit card/app), 1.00 € (contactless bank card), or 2.00 € cash from the driver.",
                     ),
                 )
             ),

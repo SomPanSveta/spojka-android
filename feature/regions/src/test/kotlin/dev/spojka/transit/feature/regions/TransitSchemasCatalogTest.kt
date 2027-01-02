@@ -9,9 +9,9 @@ import org.junit.Test
 class TransitSchemasCatalogTest {
 
     @Test
-    fun `catalog exposes all 16 verified official carrier PDF schemas with unique IDs`() {
+    fun `catalog exposes all 18 verified official carrier PDF schemas with unique IDs`() {
         val schemas = TransitSchemasCatalog.allSchemas
-        assertEquals(16, schemas.size)
+        assertEquals(18, schemas.size)
 
         val ids = schemas.map { it.id }.toSet()
         assertEquals(schemas.size, ids.size)
@@ -26,7 +26,9 @@ class TransitSchemasCatalogTest {
         assertTrue(TransitSchemasCatalog.SCHEMA_BRNO_HUB_ZVONARKA in ids)
         assertTrue(TransitSchemasCatalog.SCHEMA_PRAHA_METRO in ids)
         assertTrue(TransitSchemasCatalog.SCHEMA_BRATISLAVA_DAY in ids)
+        assertTrue(TransitSchemasCatalog.SCHEMA_TRENCIN_MHD_2027 in ids)
         assertTrue(TransitSchemasCatalog.SCHEMA_TRENCIN_MHD in ids)
+        assertTrue(TransitSchemasCatalog.SCHEMA_TRENCIN_GUARANTEED_TRANSFERS in ids)
     }
 
     @Test
@@ -73,13 +75,13 @@ class TransitSchemasCatalogTest {
         assertEquals(3, TransitSchemasCatalog.schemasForRegion(RegionRegistry.REGION_SK_BRATISLAVA_IDSBK).size)
 
         assertEquals(
-            TransitSchemasCatalog.SCHEMA_TRENCIN_MHD,
+            TransitSchemasCatalog.SCHEMA_TRENCIN_MHD_2027,
             TransitSchemasCatalog.defaultSchemaForRegion(RegionRegistry.REGION_TRENCIN_TSK).id,
         )
-        assertEquals(1, TransitSchemasCatalog.schemasForRegion(RegionRegistry.REGION_TRENCIN_TSK).size)
+        assertEquals(3, TransitSchemasCatalog.schemasForRegion(RegionRegistry.REGION_TRENCIN_TSK).size)
 
         val orderedPraha = TransitSchemasCatalog.orderedForRegion(RegionRegistry.REGION_CZ_PRAHA_PID)
-        assertEquals(16, orderedPraha.size)
+        assertEquals(18, orderedPraha.size)
         assertEquals(RegionRegistry.REGION_CZ_PRAHA_PID, orderedPraha.first().regionId)
 
         assertNotNull(TransitSchemasCatalog.defaultSchemaForRegion(null))

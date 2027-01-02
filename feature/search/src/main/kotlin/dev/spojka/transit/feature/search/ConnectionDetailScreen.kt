@@ -96,6 +96,7 @@ import dev.spojka.transit.core.routing.ItineraryTextFormatter
 import dev.spojka.transit.core.routing.ShareEtaFormatter
 import dev.spojka.transit.core.routing.SummaryLocale
 import dev.spojka.transit.core.routing.TransferRisk
+import dev.spojka.transit.core.routing.TrencinStationTransferHelper
 import dev.spojka.transit.core.ui.theme.ContrastUtils
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -415,9 +416,15 @@ fun ConnectionDetailScreen(
                                 nextLeg = nextTransit,
                                 regionId = regionId,
                             )
+                        val isTrencinStationCorridor = TrencinStationTransferHelper.isTrencinStationCorridorTransfer(
+                            fromStopName = leg.fromStopName.ifBlank { prevTransit?.toStopName.orEmpty() },
+                            toStopName = leg.toStopName.ifBlank { nextTransit?.fromStopName.orEmpty() },
+                            regionId = regionId,
+                        )
                         TransferLegCard(
                             leg = leg,
                             isSynchronizedNightHub = isBrnoNightSync,
+                            isTrencinStationCorridor = isTrencinStationCorridor,
                             onNavigateToStop = { lat, lon, name ->
                                 openExternalMapsForStop(context, lat, lon, name)
                             },
@@ -943,6 +950,7 @@ private fun WalkLegCard(leg: ItineraryLeg.WalkLeg) {
 private fun TransferLegCard(
     leg: ItineraryLeg.TransferLeg,
     isSynchronizedNightHub: Boolean = false,
+    isTrencinStationCorridor: Boolean = false,
     onNavigateToStop: (lat: Double, lon: Double, stopName: String) -> Unit,
 ) {
     val waitMin = ((leg.waitDurationSec + 30) / 60).coerceAtLeast(0)
@@ -1005,13 +1013,20 @@ private fun TransferLegCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (leg.distanceMeters > 0 || leg.transferRisk != TransferRisk.SAFE || isSynchronizedNightHub) {
+                if (leg.distanceMeters > 0 ||
+                    leg.transferRisk != TransferRisk.SAFE ||
+                    isSynchronizedNightHub ||
+                    isTrencinStationCorridor
+                ) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         if (isSynchronizedNightHub && leg.transferRisk != TransferRisk.MISSED) {
                             BrnoNightHubPill()
+                        }
+                        if (isTrencinStationCorridor && leg.transferRisk != TransferRisk.MISSED) {
+                            TrencinStationCorridorPill()
                         }
                         if (leg.transferRisk != TransferRisk.SAFE) {
                             TransferRiskMicroPill(
@@ -1121,6 +1136,33 @@ internal fun BrnoNightHubPill(modifier: Modifier = Modifier) {
             )
             Text(
                 text = stringResource(R.string.detail_brno_night_hub_pill),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TrencinStationCorridorPill(modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(999.dp),
+        color = Color(0xFF0F766E),
+        contentColor = Color(0xFFCCFBF1),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.DirectionsWalk,
+                contentDescription = null,
+                modifier = Modifier.size(13.dp),
+            )
+            Text(
+                text = stringResource(R.string.detail_trencin_station_corridor_pill),
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
             )

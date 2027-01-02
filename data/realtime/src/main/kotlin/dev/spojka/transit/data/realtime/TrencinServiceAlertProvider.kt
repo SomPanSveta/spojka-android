@@ -6,9 +6,11 @@ import dev.spojka.transit.core.model.ServiceAlert
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
 import kotlinx.serialization.Serializable
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -29,28 +31,60 @@ data class TrencinWpPostDto(
 )
 
 /**
- * Live service alerts & operational announcements provider for MHD Trenčín using the official
- * public WordPress REST API on `trencin.transdev.sk/wp-json/wp/v2/posts`.
+ * Live service alerts & operational announcements provider for Trenčín & Trenčín Region (`sk_trencin_tsk`):
+ *  1. MHD Trenčín via the public WordPress REST API on `trencin.transdev.sk/wp-json/wp/v2/posts`
+ *  2. Regional buses (SAD Trenčín / IDS TSK) via `sadtn.sk/aktuality/`
  */
 class TrencinServiceAlertProvider(
     private val httpClient: HttpClient,
     private val feedUrl: String = DEFAULT_FEED_URL,
+    private val sadTrencinAlertsUrl: String? = DEFAULT_SAD_TN_ALERTS_URL,
     override val regionId: String = "sk_trencin_tsk",
     private val nowProvider: () -> Instant = { Instant.now() },
 ) : ServiceAlertProvider {
 
     override suspend fun fetchAlerts(): Result<List<ServiceAlert>> = runCatching {
-        val response = httpClient.get(feedUrl)
-        check(response.status.isSuccess()) {
-            "Trenčín alerts feed returned HTTP ${response.status.value}"
+        val now = nowProvider()
+        val mhdResult = runCatching {
+            val response = httpClient.get(feedUrl)
+            check(response.status.isSuccess()) {
+                "Trenčín MHD alerts feed returned HTTP ${response.status.value}"
+            }
+            val posts: List<TrencinWpPostDto> = response.body()
+            mapPostsToAlerts(posts, regionId, now)
         }
-        val posts: List<TrencinWpPostDto> = response.body()
-        mapPostsToAlerts(posts, regionId, nowProvider())
+
+        val sadUrl = sadTrencinAlertsUrl?.takeIf { it.isNotBlank() }
+        val sadResult = if (sadUrl != null) {
+            runCatching {
+                val response = httpClient.get(sadUrl)
+                check(response.status.isSuccess()) {
+                    "SAD Trenčín alerts feed returned HTTP ${response.status.value}"
+                }
+                parseSadTrencinHtmlToAlerts(response.bodyAsText(), regionId, now)
+            }
+        } else {
+            Result.success(emptyList())
+        }
+
+        if (mhdResult.isFailure && sadResult.isFailure) {
+            throw mhdResult.exceptionOrNull()!!
+        }
+
+        (mhdResult.getOrDefault(emptyList()) + sadResult.getOrDefault(emptyList()))
+            .sortedByDescending { it.activeFromEpochMs ?: 0L }
     }
 
     companion object {
         const val DEFAULT_FEED_URL =
             "https://trencin.transdev.sk/wp-json/wp/v2/posts?per_page=10&_fields=id,date,modified,link,title,excerpt"
+        const val DEFAULT_SAD_TN_ALERTS_URL = "https://sadtn.sk/aktuality/"
+        private const val SAD_TN_BASE_URL = "https://sadtn.sk"
+
+        private val SAD_POST_REGEX = Regex(
+            "<article\\s+class=\"post\"[^>]*>[\\s\\S]*?<a\\s+href=\"([^\"]+)\"[^>]*>[\\s\\S]*?<div\\s+class=\"post__published-date\">\\s*<span>([^<]*?)(?:<br\\s*/?>\\s*([^<]*?))?</span>[\\s\\S]*?<h3\\s+class=\"post__title\">([\\s\\S]*?)</h3>[\\s\\S]*?(?:<p\\s+class=\"post__description\">([\\s\\S]*?)</p>)?[\\s\\S]*?</article>",
+            RegexOption.IGNORE_CASE,
+        )
 
         private const val MAX_ALERT_AGE_DAYS = 35L
         private val BRATISLAVA_ZONE: ZoneId = ZoneId.of("Europe/Bratislava")
@@ -102,6 +136,66 @@ class TrencinServiceAlertProvider(
                     url = post.link.takeIf { it.isNotBlank() },
                 )
             }
+        }
+
+        fun parseSadTrencinHtmlToAlerts(
+            html: String,
+            regionId: String,
+            now: Instant = Instant.now(),
+        ): List<ServiceAlert> {
+            if (html.isBlank()) return emptyList()
+            val cutoffEpochMs = now.minus(MAX_ALERT_AGE_DAYS, ChronoUnit.DAYS).toEpochMilli()
+            return SAD_POST_REGEX.findAll(html)
+                .take(10)
+                .mapNotNull { match ->
+                    val rawHref = match.groupValues[1].trim()
+                    val dayMonth = cleanHtml(match.groupValues[2])
+                    val year = cleanHtml(match.groupValues[3])
+                    val rawTitle = cleanHtml(match.groupValues[4])
+                    val description = cleanHtml(match.groupValues[5])
+                    if (rawTitle.isBlank()) return@mapNotNull null
+
+                    val combinedLower = "$rawTitle $description".lowercase()
+                    if (EXCLUDED_KEYWORDS.any { it in combinedLower }) return@mapNotNull null
+
+                    val publishedMs = parseSadDate(dayMonth, year)
+                    if (publishedMs != null && publishedMs < cutoffEpochMs) return@mapNotNull null
+
+                    val fullUrl = when {
+                        rawHref.startsWith("http", ignoreCase = true) -> rawHref
+                        rawHref.startsWith("/") -> "$SAD_TN_BASE_URL$rawHref"
+                        rawHref.isNotBlank() -> "$SAD_TN_BASE_URL/$rawHref"
+                        else -> null
+                    }
+                    val slugId = rawHref.trim('/').substringAfterLast('/').take(40).ifBlank { rawTitle.hashCode().toString() }
+                    ServiceAlert(
+                        id = "tn_sadtn_$slugId",
+                        regionId = regionId,
+                        title = "SAD Trenčín: $rawTitle",
+                        description = description,
+                        severity = classifySeverity(combinedLower),
+                        effect = classifyEffect(combinedLower),
+                        affectedRouteShortNames = extractAffectedLines("$rawTitle $description"),
+                        activeFromEpochMs = publishedMs,
+                        activeUntilEpochMs = null,
+                        url = fullUrl,
+                    )
+                }
+                .toList()
+        }
+
+        private fun parseSadDate(dayMonth: String, year: String): Long? {
+            val parts = dayMonth.trim().split('.')
+            if (parts.size < 2) return null
+            val day = parts[0].trim().toIntOrNull() ?: return null
+            val month = parts[1].trim().toIntOrNull() ?: return null
+            val yearInt = year.trim().toIntOrNull() ?: return null
+            return runCatching {
+                LocalDate.of(yearInt, month, day)
+                    .atStartOfDay(BRATISLAVA_ZONE)
+                    .toInstant()
+                    .toEpochMilli()
+            }.getOrNull()
         }
 
         internal fun cleanHtml(raw: String): String {

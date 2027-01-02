@@ -64,7 +64,8 @@ class RegionRegistryAndExpiryTest {
         assertTrue(trencin.supports(RegionCapability.SCHEDULE_INTERPOLATION))
         assertTrue(trencin.definition.smsTickets.isEmpty())
         assertNotNull(trencin.definition.ticketPaymentHint)
-        assertTrue(trencin.definition.ticketPaymentHint!!.sk.contains("platobnej karty"))
+        assertTrue(trencin.definition.ticketPaymentHint!!.sk.contains("platobná karta"))
+        assertTrue(trencin.definition.ticketPaymentHint!!.sk.contains("1,00 €"))
         val transdevWebPortal = trencin.definition.carrierApps.firstOrNull { it.isWebPortal }
         assertNotNull(transdevWebPortal)
         assertEquals("https://eshoptrencin.transdev.sk/#/", transdevWebPortal!!.playStoreUrl)
@@ -185,7 +186,7 @@ class RegionRegistryAndExpiryTest {
         assertEquals(listOf("cz.cd.mujvlak.an"), czRail.definition.carrierApps.map { it.packageName })
         assertEquals(listOf("sk.zssk.idemevlakom"), skRail.definition.carrierApps.map { it.packageName })
         assertEquals(
-            listOf("eu.telmax.bustrencin.app", "sk.emtest.ubian"),
+            listOf("eu.telmax.bustrencin.app", "sk.cyril", "sk.emtest.ubian"),
             trencin.definition.carrierApps.filterNot { it.isWebPortal }.map { it.packageName },
         )
 

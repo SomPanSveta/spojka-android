@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.rounded.Train
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -102,6 +103,7 @@ import dev.spojka.transit.core.model.ElevatorOutage
 import dev.spojka.transit.core.model.GtfsTime
 import dev.spojka.transit.core.model.OccupancyStatus
 import dev.spojka.transit.core.model.Stop
+import dev.spojka.transit.core.model.TextNormalizer
 import dev.spojka.transit.core.ui.components.ActiveRegionSwitcherBar
 import dev.spojka.transit.core.ui.components.DelayBadge
 import dev.spojka.transit.core.ui.components.EmptyStateCard
@@ -139,6 +141,7 @@ fun DeparturesScreen(
     activeRegionDisplayName: String? = null,
     installedRegionOptions: List<QuickRegionChipOption> = emptyList(),
     onSwitchRegion: (String) -> Unit = {},
+    onOpenLiveTrains: (regionId: String, stationQuery: String) -> Unit = { _, _ -> },
     onOpenRegions: (() -> Unit)? = null,
     largeDepartureTimes: Boolean = false,
     modifier: Modifier = Modifier,
@@ -216,6 +219,10 @@ fun DeparturesScreen(
                 activeRegionDisplayName = activeRegionDisplayName,
                 installedRegionOptions = installedRegionOptions,
                 onSwitchRegion = onSwitchRegion,
+                onOpenLiveTrains = { railRegionId, stationQuery ->
+                    onSwitchRegion(railRegionId)
+                    departuresViewModel.openStationByName(railRegionId, stationQuery)
+                },
                 onOpenRegions = onOpenRegions,
                 largeDepartureTimes = largeDepartureTimes,
             )
@@ -263,6 +270,7 @@ fun DeparturesBoardContent(
     activeRegionDisplayName: String? = null,
     installedRegionOptions: List<QuickRegionChipOption> = emptyList(),
     onSwitchRegion: (String) -> Unit = {},
+    onOpenLiveTrains: (regionId: String, stationQuery: String) -> Unit = { _, _ -> },
     onOpenRegions: (() -> Unit)? = null,
     largeDepartureTimes: Boolean = false,
     modifier: Modifier = Modifier,
@@ -557,6 +565,28 @@ fun DeparturesBoardContent(
                                     )
                                 },
                                 label = { Text(stringResource(R.string.dep_time_reset_now)) },
+                            )
+                        }
+                        if (activeRegionIdForActions == "sk_trencin_tsk" &&
+                            isTrencinStationStop(activePrimaryStop.stopName)
+                        ) {
+                            val hasSkRail = installedRegionOptions.any { it.regionId == "sk_national_rail" }
+                            AssistChip(
+                                onClick = {
+                                    if (hasSkRail) {
+                                        onOpenLiveTrains("sk_national_rail", "Trenčín")
+                                    } else {
+                                        onOpenRegions?.invoke()
+                                    }
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Train,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                },
+                                label = { Text(stringResource(R.string.dep_action_live_trains_zssk)) },
                             )
                         }
                         if (onShowStopOnMap != null) {
@@ -1165,4 +1195,13 @@ private fun DeparturesDateTimeDialog(
             DatePicker(state = datePickerState)
         }
     }
+}
+
+private fun isTrencinStationStop(stopName: String): Boolean {
+    val norm = TextNormalizer.toAsciiLowercase(stopName)
+    return norm.contains("zeleznicna stanica") ||
+        norm.contains("autobusova stanica") ||
+        norm == "trencin, as" ||
+        norm == "trencin, zs" ||
+        (norm.contains("trencin") && (norm.endsWith(", as") || norm.endsWith(", zs")))
 }

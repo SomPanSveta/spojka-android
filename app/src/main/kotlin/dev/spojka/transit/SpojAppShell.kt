@@ -1142,37 +1142,33 @@ private fun MoreHubScreen(
                 onDismissDelete = regionsViewModel::dismissDeleteRegion,
             )
 
-            MoreSubTab.SETTINGS -> Column(modifier = Modifier.fillMaxSize()) {
-                SpojkaBackupCard(
-                    modifier = Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 4.dp),
-                )
-                SettingsScreen(
-                    settings = regionsState.settings,
-                    onThemeModeChange = regionsViewModel::updateThemeMode,
-                    onDynamicColorChange = regionsViewModel::updateDynamicColor,
-                    onSearchBarAtBottomChange = regionsViewModel::updateSearchBarAtBottom,
-                    onLargeDepartureTimesChange = regionsViewModel::updateLargeDepartureTimes,
-                    onLanguageChange = { newLang ->
-                        regionsViewModel.updateAppLanguage(newLang)
-                        LocaleHelper.applyLanguage(context, newLang)
-                    },
-                    onAutoUpdateChange = regionsViewModel::updateAutoUpdateEnabled,
-                    onWifiOnlyChange = regionsViewModel::updateWifiOnlyUpdates,
-                    onIncludeWalkingTimeChange = regionsViewModel::updateIncludeWalkingTime,
-                    onWheelchairOnlyChange = regionsViewModel::updateWheelchairOnly,
-                    onMaxTransfersChange = regionsViewModel::updateMaxTransfers,
-                    onMinTransferTimeChange = regionsViewModel::updateMinTransferTimeSec,
-                    onWalkingSpeedChange = regionsViewModel::updateWalkingSpeedMps,
-                    currentVersionName = regionsState.currentVersionName,
-                    appUpdateState = regionsState.appUpdateState,
-                    onCheckAppUpdate = regionsViewModel::checkForAppUpdate,
-                    apkDownloadState = regionsState.apkDownloadState,
-                    onDownloadApk = regionsViewModel::downloadAppUpdate,
-                    onResetApkDownload = regionsViewModel::resetApkDownload,
-                    showAppUpdateSection = BuildConfig.ENABLE_SELF_UPDATE,
-                    modifier = Modifier.weight(1f),
-                )
-            }
+            MoreSubTab.SETTINGS -> SettingsScreen(
+                settings = regionsState.settings,
+                onThemeModeChange = regionsViewModel::updateThemeMode,
+                onDynamicColorChange = regionsViewModel::updateDynamicColor,
+                onSearchBarAtBottomChange = regionsViewModel::updateSearchBarAtBottom,
+                onLargeDepartureTimesChange = regionsViewModel::updateLargeDepartureTimes,
+                onLanguageChange = { newLang ->
+                    regionsViewModel.updateAppLanguage(newLang)
+                    LocaleHelper.applyLanguage(context, newLang)
+                },
+                onAutoUpdateChange = regionsViewModel::updateAutoUpdateEnabled,
+                onWifiOnlyChange = regionsViewModel::updateWifiOnlyUpdates,
+                onIncludeWalkingTimeChange = regionsViewModel::updateIncludeWalkingTime,
+                onWheelchairOnlyChange = regionsViewModel::updateWheelchairOnly,
+                onMaxTransfersChange = regionsViewModel::updateMaxTransfers,
+                onMinTransferTimeChange = regionsViewModel::updateMinTransferTimeSec,
+                onWalkingSpeedChange = regionsViewModel::updateWalkingSpeedMps,
+                currentVersionName = regionsState.currentVersionName,
+                appUpdateState = regionsState.appUpdateState,
+                onCheckAppUpdate = regionsViewModel::checkForAppUpdate,
+                apkDownloadState = regionsState.apkDownloadState,
+                onDownloadApk = regionsViewModel::downloadAppUpdate,
+                onResetApkDownload = regionsViewModel::resetApkDownload,
+                showAppUpdateSection = BuildConfig.ENABLE_SELF_UPDATE,
+                backupContent = { SpojkaBackupCard() },
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
 }

@@ -904,6 +904,7 @@ fun SettingsScreen(
     onInstallApk: ((File) -> Unit)? = null,
     onResetApkDownload: () -> Unit = {},
     showAppUpdateSection: Boolean = true,
+    backupContent: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -932,6 +933,12 @@ fun SettingsScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        if (backupContent != null) {
+            item(key = "settings_backup_card") {
+                backupContent()
+            }
+        }
+
         // Appearance section
         item {
             SectionHeader(stringResource(R.string.settings_section_appearance))

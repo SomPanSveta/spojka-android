@@ -77,5 +77,5 @@
     <string name="schemas_download_error_fallback">Zkontrolujte připojení k internetu a zkuste to znovu.</string>
     <string name="schemas_download_button">Stáhnout offline (%1$s)</string>
     <string name="settings_section_advanced">Pokročilá nastavení</string>
-    <string name="settings_section_advanced_subtitle">Jazyk, větší časy odjezdů, Wi-Fi a parametry vyhledávání</string>
+    <string name="settings_section_advanced_subtitle">Jazyk, větší časy odjezdů, Wi-Fi a záloha nastavení</string>
 </resources>

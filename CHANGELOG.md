@@ -5,6 +5,12 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.41.1] - 2027-01-02
+
+### Improved
+- **More → Overview alerts (`SpojAppShell`, `strings.xml`):** renamed the alerts section to *Mimoriadne udalosti a výluky* / *Mimořádné události a výluky* and collapsed `ServiceAlertBanner` by default (`initiallyExpanded = false`).
+- **Settings organization (`RegionsScreen`):** promoted *Predvolené vyhľadávanie spojení* into its own standalone section above *Pokročilé nastavenia*, and moved *Záloha a prenos nastavení* inside *Pokročilé nastavenia*.
+
 ## [0.41.0] - 2027-01-02
 
 ### Added

@@ -1048,7 +1048,7 @@ private fun MoreHubScreen(
                     }
                 } else {
                     item(key = "alerts_banner") {
-                        ServiceAlertBanner(alerts = overviewState.alerts, initiallyExpanded = true)
+                        ServiceAlertBanner(alerts = overviewState.alerts, initiallyExpanded = false)
                     }
                 }
 

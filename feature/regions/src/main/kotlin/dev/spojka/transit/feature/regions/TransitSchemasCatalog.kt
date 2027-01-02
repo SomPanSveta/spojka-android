@@ -33,6 +33,7 @@ object TransitSchemasCatalog {
     const val SCHEMA_BRATISLAVA_DAY = "ba_day_dpb"
     const val SCHEMA_BRATISLAVA_TRAMS = "ba_trams_dpb"
     const val SCHEMA_BRATISLAVA_NIGHT = "ba_night_dpb"
+    const val SCHEMA_TRENCIN_MHD = "tn_mhd_transdev"
 
     val brnoNight: OfficialTransitSchema = OfficialTransitSchema(
         id = SCHEMA_BRNO_NIGHT,
@@ -241,6 +242,29 @@ object TransitSchemasCatalog {
         approximateSizeLabel = "2,8 MB",
     )
 
+    val trencinMhd: OfficialTransitSchema = OfficialTransitSchema(
+        id = SCHEMA_TRENCIN_MHD,
+        regionId = RegionRegistry.REGION_TRENCIN_TSK,
+        title = LocalizedName(
+            cs = "Trenčín — Schéma MHD a přestupů (Transdev)",
+            sk = "Trenčín — Schéma MHD a prestupov (Transdev)",
+            en = "Trenčín — Urban Transit & Transfers Map (Transdev)",
+        ),
+        shortTitle = LocalizedName(
+            cs = "Trenčín MHD",
+            sk = "Trenčín MHD",
+            en = "Trenčín MHD",
+        ),
+        subtitle = LocalizedName(
+            cs = "Oficiální schéma linek MHD Trenčín a přestupních uzlů s regionální dopravou",
+            sk = "Oficiálna schéma liniek MHD Trenčín a prestupných uzlov s regionálnou dopravou",
+            en = "Official MHD Trenčín network & regional interchange schematic",
+        ),
+        carrierAttribution = "TD Transport / Transdev (trencin.transdev.sk)",
+        pdfUrl = "https://trencin.transdev.sk/wp-content/uploads/2026/07/IDS_MHD-TN-prestupy-12-2025.pdf",
+        approximateSizeLabel = "0,2 MB",
+    )
+
     val allSchemas: List<OfficialTransitSchema> = listOf(
         brnoDay,
         brnoNight,
@@ -251,6 +275,7 @@ object TransitSchemasCatalog {
         bratislavaDay,
         bratislavaTrams,
         bratislavaNight,
+        trencinMhd,
     )
 
     fun findById(id: String): OfficialTransitSchema? = allSchemas.firstOrNull { it.id == id }

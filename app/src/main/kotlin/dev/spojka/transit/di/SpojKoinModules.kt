@@ -23,6 +23,7 @@ import dev.spojka.transit.data.realtime.RealtimeRegistry
 import dev.spojka.transit.data.realtime.RealtimeVehicleProvider
 import dev.spojka.transit.data.realtime.ScheduleInterpolatedVehicleProvider
 import dev.spojka.transit.data.realtime.ServiceAlertProvider
+import dev.spojka.transit.data.realtime.TrencinServiceAlertProvider
 import dev.spojka.transit.data.realtime.TripInterpolationInput
 import dev.spojka.transit.feature.departures.featureDeparturesModule
 import dev.spojka.transit.feature.map.featureMapModule
@@ -197,6 +198,7 @@ val dataRealtimeModule = module {
         }
         val alertProviders: List<ServiceAlertProvider> = buildList {
             add(BrnoServiceAlertProvider(httpClient = httpClient))
+            add(TrencinServiceAlertProvider(httpClient = httpClient))
             addAll(gtfsRtProviders)
         }
 

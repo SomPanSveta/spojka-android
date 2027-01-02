@@ -5,6 +5,12 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.34.0] - 2027-01-02
+
+### Added
+- **Live MHD Trenčín service alerts (`TrencinServiceAlertProvider`, `RegionRegistry`, `SpojKoinModules`):** added live operational announcements and detour banners for `sk_trencin_tsk` sourced from the official `trencin.transdev.sk` WordPress REST API with HTML cleanup, affected-line extraction, and career/stale-post filtering.
+- **Official offline MHD Trenčín PDF schema (`TransitSchemasCatalog.SCHEMA_TRENCIN_MHD`):** added the official Transdev Trenčín network & regional transfer schematic (`IDS_MHD-TN-prestupy-12-2025.pdf`, `0,2 MB`) to *Viac → Schémy*, prioritized automatically whenever Trenčín is the active region.
+
 ## [0.33.2] - 2027-01-02
 
 ### Fixed

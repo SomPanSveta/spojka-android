@@ -199,6 +199,7 @@ class RegionRegistry(
                     capabilities = setOf(
                         RegionCapability.OFFLINE_SCHEDULE,
                         RegionCapability.SCHEDULE_INTERPOLATION,
+                        RegionCapability.SERVICE_ALERTS,
                         RegionCapability.LOCAL_ROUTING,
                     ),
                     gtfsSource = GtfsSourceConfig(
@@ -209,7 +210,10 @@ class RegionRegistry(
                             "https://raw.githubusercontent.com/xhyrom/transiq/gtfs/gtfs/sk/sad-trencin-as.zip",
                         ),
                     ),
-                    realtimeSource = null,
+                    realtimeSource = RealtimeSourceConfig(
+                        serviceAlertsUrl = "https://trencin.transdev.sk/wp-json/wp/v2/posts?per_page=10&_fields=id,date,modified,link,title,excerpt",
+                        attribution = "TD Transport / Transdev Trenčín",
+                    ),
                     smokeTestStop = "Legionarska",
                     carrierApps = listOf(
                         CarrierAppLink(

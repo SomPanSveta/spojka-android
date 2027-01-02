@@ -112,6 +112,7 @@ data class RoutingPreferences(
     val walkSpeedMps: Double = 1.35,
     val wheelchairOnly: Boolean = false,
     val bikesOnly: Boolean = false,
+    val lessWalking: Boolean = false,
     /**
      * When `false` (default), access/egress walking legs from GPS/address to the boarding stop
      * and from the alighting stop to the destination are excluded so itinerary departure/arrival

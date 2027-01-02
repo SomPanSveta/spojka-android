@@ -23,7 +23,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         UserPreferencesEntity::class,
         CommuteWatchEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = false,
 )
 abstract class AppMetaDatabase : RoomDatabase() {
@@ -87,6 +87,12 @@ abstract class AppMetaDatabase : RoomDatabase() {
         internal const val ADD_BIKES_ONLY_SQL =
             "ALTER TABLE `user_preferences` ADD COLUMN `bikes_only` INTEGER NOT NULL DEFAULT 0"
 
+        internal const val ADD_LESS_WALKING_SQL =
+            "ALTER TABLE `user_preferences` ADD COLUMN `less_walking` INTEGER NOT NULL DEFAULT 0"
+
+        internal const val ADD_LARGE_DEPARTURE_TIMES_SQL =
+            "ALTER TABLE `user_preferences` ADD COLUMN `large_departure_times` INTEGER NOT NULL DEFAULT 0"
+
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(CREATE_PINNED_ROUTES_TABLE_SQL)
@@ -125,13 +131,28 @@ abstract class AppMetaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8: Migration = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(ADD_LESS_WALKING_SQL)
+                db.execSQL(ADD_LARGE_DEPARTURE_TIMES_SQL)
+            }
+        }
+
         fun create(context: Context): AppMetaDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 AppMetaDatabase::class.java,
                 DATABASE_NAME,
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(
+                    MIGRATION_1_2,
+                    MIGRATION_2_3,
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6,
+                    MIGRATION_6_7,
+                    MIGRATION_7_8,
+                )
                 .build()
     }
 }

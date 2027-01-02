@@ -576,9 +576,15 @@ internal fun pruneParetoDominated(candidates: List<Itinerary>): List<Itinerary> 
     return result
 }
 
-internal fun RoutingPreferences.sanitized(): RoutingPreferences = copy(
-    maxTransfers = maxTransfers.coerceIn(0, 8),
-    minTransferTimeSec = minTransferTimeSec.coerceAtLeast(0),
-    maxWalkDistanceMeters = maxWalkDistanceMeters.coerceAtLeast(0),
-    walkSpeedMps = walkSpeedMps.coerceIn(0.3, 3.0),
-)
+internal const val LESS_WALKING_MAX_METERS: Int = 250
+
+internal fun RoutingPreferences.sanitized(): RoutingPreferences {
+    val baseWalk = maxWalkDistanceMeters.coerceAtLeast(0)
+    val effectiveWalk = if (lessWalking) minOf(baseWalk, LESS_WALKING_MAX_METERS) else baseWalk
+    return copy(
+        maxTransfers = maxTransfers.coerceIn(0, 8),
+        minTransferTimeSec = minTransferTimeSec.coerceAtLeast(0),
+        maxWalkDistanceMeters = effectiveWalk,
+        walkSpeedMps = walkSpeedMps.coerceIn(0.3, 3.0),
+    )
+}

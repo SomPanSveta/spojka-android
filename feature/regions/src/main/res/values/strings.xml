@@ -53,6 +53,8 @@
     <string name="settings_app_update_retry">Skúsiť znova</string>
     <string name="settings_app_update_open_browser">Otvoriť v prehliadači</string>
     <string name="settings_app_update_error">Nepodarilo sa skontrolovať: %1$s</string>
+    <string name="settings_large_departure_times">Väčšie časy odchodov</string>
+    <string name="settings_large_departure_times_desc">Zväčší a zvýrazní časy odchodov pre lepšiu čitateľnosť za chôdze a na slnku</string>
 
     <string name="schemas_screen_title">Oficiálne schémy MHD</string>
     <string name="schemas_offline_badge">Oficiálne PDF schémy dopravcov (offline cache)</string>

@@ -887,6 +887,7 @@ fun SettingsScreen(
     onThemeModeChange: (SpojThemeMode) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
     onSearchBarAtBottomChange: (Boolean) -> Unit = {},
+    onLargeDepartureTimesChange: (Boolean) -> Unit = {},
     onLanguageChange: (AppLanguage) -> Unit,
     onAutoUpdateChange: (Boolean) -> Unit,
     onWifiOnlyChange: (Boolean) -> Unit,
@@ -962,6 +963,13 @@ fun SettingsScreen(
                 subtitle = stringResource(R.string.settings_search_bar_bottom_desc),
                 checked = settings.searchBarAtBottom,
                 onCheckedChange = onSearchBarAtBottomChange,
+            )
+
+            SettingSwitchRow(
+                title = stringResource(dev.spojka.transit.feature.regions.R.string.settings_large_departure_times),
+                subtitle = stringResource(dev.spojka.transit.feature.regions.R.string.settings_large_departure_times_desc),
+                checked = settings.largeDepartureTimes,
+                onCheckedChange = onLargeDepartureTimesChange,
             )
 
             Spacer(Modifier.height(8.dp))

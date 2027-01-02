@@ -262,6 +262,12 @@
     <string name="picker_section_other_regions">Nájdené v iných poriadkoch</string>
     <string name="picker_switch_region_hint">%1$s · Prepnúť a použiť</string>
 
+    <!-- Rain-safe / Less walking, Last connection & 1-Tap Share ETA -->
+    <string name="search_chip_less_walking">Menej chôdze</string>
+    <string name="search_param_less_walking">Menej chôdze / v daždi (max. 250 m)</string>
+    <string name="search_chip_last_connection">Posledný spoj</string>
+    <string name="detail_share_eta_cta">Zdieľať príchod (%1$s)</string>
+
     <!-- Starred / Pinned Specific Trips -->
     <string name="home_starred_trips_title">Pripnuté spoje</string>
     <string name="detail_star_trip_cd">Pripnúť tento spoj</string>

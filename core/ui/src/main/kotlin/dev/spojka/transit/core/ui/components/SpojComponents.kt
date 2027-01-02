@@ -301,15 +301,26 @@ fun VehicleAttributeRow(
 }
 
 /**
- * Honest indicator distinguishing LIVE_GPS telemetry (green pulsing dot)
- * from SCHEDULE_ESTIMATED interpolation (muted outlined badge).
+ * Honest indicator distinguishing fresh LIVE_GPS telemetry (green pulsing dot),
+ * stale / ghost-bus GPS warnings (amber/red), and SCHEDULE_ESTIMATED interpolation.
  */
 @Composable
 fun VehicleSourceBadge(
     source: VehiclePositionSource,
     modifier: Modifier = Modifier,
+    timestampEpochMs: Long? = null,
+    nowEpochMs: Long = System.currentTimeMillis(),
 ) {
     val isLive = source == VehiclePositionSource.LIVE_GPS
+    val freshness = if (isLive) {
+        GpsFreshnessEvaluator.evaluate(timestampEpochMs = timestampEpochMs, nowEpochMs = nowEpochMs)
+    } else {
+        null
+    }
+    val isFreshLive = isLive && (freshness == null || freshness.status == GpsFreshnessStatus.FRESH)
+    val isStale = freshness?.status == GpsFreshnessStatus.STALE
+    val isVeryStale = freshness?.status == GpsFreshnessStatus.VERY_STALE
+
     val infiniteTransition = rememberInfiniteTransition(label = "live_gps_pulse")
     val pulseAlpha by infiniteTransition.animateFloat(
         initialValue = 0.35f,
@@ -324,11 +335,33 @@ fun VehicleSourceBadge(
     val surface = MaterialTheme.colorScheme.surface
     val liveFg = ContrastUtils.liveGreenForeground(surface)
     val liveBg = ContrastUtils.liveGreenContainer(surface)
+    val bgColor = when {
+        isVeryStale -> MaterialTheme.colorScheme.errorContainer
+        isStale -> MaterialTheme.colorScheme.tertiaryContainer
+        isFreshLive -> liveBg
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val fgColor = when {
+        isVeryStale -> MaterialTheme.colorScheme.onErrorContainer
+        isStale -> MaterialTheme.colorScheme.onTertiaryContainer
+        isFreshLive -> liveFg
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val labelText = when {
+        !isLive -> stringResource(R.string.vehicle_source_estimated)
+        isVeryStale -> stringResource(R.string.vehicle_source_very_stale_gps, freshness!!.ageMinutes)
+        isStale -> stringResource(R.string.vehicle_source_stale_gps, freshness!!.ageMinutes)
+        freshness != null && freshness.ageSeconds >= 60L ->
+            stringResource(R.string.vehicle_source_live_gps_age_min, freshness.ageMinutes)
+        freshness != null && freshness.ageSeconds >= GpsFreshnessEvaluator.SHOW_AGE_THRESHOLD_SEC ->
+            stringResource(R.string.vehicle_source_live_gps_age_sec, freshness.ageSeconds)
+        else -> stringResource(R.string.vehicle_source_live_gps)
+    }
 
     Surface(
         modifier = modifier.semantics(mergeDescendants = true) {},
         shape = RoundedCornerShape(999.dp),
-        color = if (isLive) liveBg else MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = bgColor,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
@@ -338,17 +371,15 @@ fun VehicleSourceBadge(
             Box(
                 modifier = Modifier
                     .size(8.dp)
-                    .alpha(if (isLive) pulseAlpha else 0.85f)
+                    .alpha(if (isFreshLive) pulseAlpha else 0.9f)
                     .clip(CircleShape)
-                    .background(if (isLive) liveFg else MaterialTheme.colorScheme.onSurfaceVariant)
+                    .background(fgColor)
             )
             Text(
-                text = stringResource(
-                    if (isLive) R.string.vehicle_source_live_gps else R.string.vehicle_source_estimated
-                ),
+                text = labelText,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = if (isLive) liveFg else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = fgColor,
             )
         }
     }

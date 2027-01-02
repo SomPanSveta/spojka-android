@@ -295,6 +295,8 @@ data class AppSettings(
     val showEstimatedVehicles: Boolean = true,
     val wheelchairAccessibleOnly: Boolean = false,
     val bikesOnly: Boolean = false,
+    val lessWalking: Boolean = false,
+    val largeDepartureTimes: Boolean = false,
     val expiryWarningDays: Int = 3,
     val themeMode: String = "SYSTEM",
     val dynamicColor: Boolean = false,
@@ -340,6 +342,10 @@ data class UserPreferencesEntity(
     val includeWalkingTime: Boolean = false,
     @ColumnInfo(name = "bikes_only", defaultValue = "0")
     val bikesOnly: Boolean = false,
+    @ColumnInfo(name = "less_walking", defaultValue = "0")
+    val lessWalking: Boolean = false,
+    @ColumnInfo(name = "large_departure_times", defaultValue = "0")
+    val largeDepartureTimes: Boolean = false,
 ) {
     fun toModel(): UserPreferences = UserPreferences(
         activeRegionId = activeRegionId,
@@ -348,6 +354,8 @@ data class UserPreferencesEntity(
         showEstimatedVehicles = showEstimatedVehicles,
         wheelchairAccessibleOnly = wheelchairAccessibleOnly,
         bikesOnly = bikesOnly,
+        lessWalking = lessWalking,
+        largeDepartureTimes = largeDepartureTimes,
         expiryWarningDays = expiryWarningDays,
     )
 
@@ -358,6 +366,8 @@ data class UserPreferencesEntity(
         showEstimatedVehicles = showEstimatedVehicles,
         wheelchairAccessibleOnly = wheelchairAccessibleOnly,
         bikesOnly = bikesOnly,
+        lessWalking = lessWalking,
+        largeDepartureTimes = largeDepartureTimes,
         expiryWarningDays = expiryWarningDays,
         themeMode = themeMode,
         dynamicColor = dynamicColor,
@@ -380,6 +390,8 @@ data class UserPreferencesEntity(
             showEstimatedVehicles = model.showEstimatedVehicles,
             wheelchairAccessibleOnly = model.wheelchairAccessibleOnly,
             bikesOnly = model.bikesOnly,
+            lessWalking = model.lessWalking,
+            largeDepartureTimes = model.largeDepartureTimes,
             expiryWarningDays = model.expiryWarningDays,
         )
 
@@ -391,6 +403,8 @@ data class UserPreferencesEntity(
             showEstimatedVehicles = settings.showEstimatedVehicles,
             wheelchairAccessibleOnly = settings.wheelchairAccessibleOnly,
             bikesOnly = settings.bikesOnly,
+            lessWalking = settings.lessWalking,
+            largeDepartureTimes = settings.largeDepartureTimes,
             expiryWarningDays = settings.expiryWarningDays,
             themeMode = settings.themeMode,
             dynamicColor = settings.dynamicColor,

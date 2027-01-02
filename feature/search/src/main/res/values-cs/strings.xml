@@ -262,6 +262,12 @@
     <string name="picker_section_other_regions">Nalezeno v jiných jízdních řádech</string>
     <string name="picker_switch_region_hint">%1$s · Přepnout a použít</string>
 
+    <!-- Rain-safe / Less walking, Last connection & 1-Tap Share ETA -->
+    <string name="search_chip_less_walking">Méně chůze</string>
+    <string name="search_param_less_walking">Méně chůze / v dešti (max. 250 m)</string>
+    <string name="search_chip_last_connection">Poslední spoj</string>
+    <string name="detail_share_eta_cta">Sdílet příjezd (%1$s)</string>
+
     <!-- Starred / Pinned Specific Trips -->
     <string name="home_starred_trips_title">Připnuté spoje</string>
     <string name="detail_star_trip_cd">Připnout tento spoj</string>

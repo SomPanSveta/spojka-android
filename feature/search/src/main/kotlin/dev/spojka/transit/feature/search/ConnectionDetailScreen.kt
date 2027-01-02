@@ -53,6 +53,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -90,6 +91,7 @@ import dev.spojka.transit.core.model.SmsTicketOption
 import dev.spojka.transit.core.routing.Itinerary
 import dev.spojka.transit.core.routing.ItineraryLeg
 import dev.spojka.transit.core.routing.ItineraryTextFormatter
+import dev.spojka.transit.core.routing.ShareEtaFormatter
 import dev.spojka.transit.core.routing.SummaryLocale
 import dev.spojka.transit.core.routing.TransferRisk
 import dev.spojka.transit.core.ui.theme.ContrastUtils
@@ -554,6 +556,22 @@ fun ConnectionDetailScreen(
                             Text(stringResource(R.string.detail_companion_start))
                         }
                     }
+                }
+            }
+
+            // 1-Tap Share ETA ("Prídem o 14:32") CTA for WhatsApp / SMS / Messenger
+            item(key = "share_eta_cta") {
+                val arrivalTimeLabel = GtfsTime.formatToDisplayTime(itinerary.arrivalTimeSec)
+                OutlinedButton(
+                    onClick = { shareEta(context, itinerary, summaryLocale) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.detail_share_eta_cta, arrivalTimeLabel))
                 }
             }
 
@@ -1038,6 +1056,15 @@ private fun openExternalMapsForStop(
 
 private fun shareItinerary(context: Context, itinerary: Itinerary, locale: SummaryLocale) {
     val text = ItineraryTextFormatter.formatSummary(itinerary, locale)
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, text)
+    }
+    context.startActivity(Intent.createChooser(intent, null))
+}
+
+private fun shareEta(context: Context, itinerary: Itinerary, locale: SummaryLocale) {
+    val text = ShareEtaFormatter.format(itinerary, locale)
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
         putExtra(Intent.EXTRA_TEXT, text)

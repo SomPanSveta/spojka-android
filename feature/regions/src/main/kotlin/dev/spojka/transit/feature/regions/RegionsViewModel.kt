@@ -345,6 +345,12 @@ class RegionsViewModel(
         }
     }
 
+    fun updateLargeDepartureTimes(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updateSettings { it.copy(largeDepartureTimes = enabled) }
+        }
+    }
+
     fun updateMaxTransfers(maxTransfers: Int) {
         viewModelScope.launch {
             repository.updateSettings { it.copy(maxTransfers = maxTransfers.coerceIn(0, 5)) }

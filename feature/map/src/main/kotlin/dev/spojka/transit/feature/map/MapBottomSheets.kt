@@ -87,6 +87,8 @@ import dev.spojka.transit.core.model.Stop
 import dev.spojka.transit.core.model.VehiclePosition
 import dev.spojka.transit.core.model.VehiclePositionSource
 import dev.spojka.transit.core.ui.components.DelayBadge
+import dev.spojka.transit.core.ui.components.GpsFreshnessEvaluator
+import dev.spojka.transit.core.ui.components.GpsFreshnessStatus
 import dev.spojka.transit.core.ui.components.LineBadge
 import dev.spojka.transit.core.ui.components.RemainingStopsPill
 import dev.spojka.transit.core.ui.components.ServiceAlertBanner
@@ -581,6 +583,14 @@ fun VehicleDetailBottomSheet(
                 }
             }
 
+            val vehicleFreshness = remember(vehicle.source, vehicle.timestampEpochMs) {
+                if (vehicle.source == VehiclePositionSource.LIVE_GPS) {
+                    GpsFreshnessEvaluator.evaluate(vehicle.timestampEpochMs)
+                } else {
+                    null
+                }
+            }
+
             // Status badges + Vehicle number + Attributes row
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -588,7 +598,10 @@ fun VehicleDetailBottomSheet(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                VehicleSourceBadge(source = vehicle.source)
+                VehicleSourceBadge(
+                    source = vehicle.source,
+                    timestampEpochMs = vehicle.timestampEpochMs,
+                )
                 DelayBadge(
                     delaySeconds = vehicle.delaySeconds,
                     isRealtime = vehicle.source == VehiclePositionSource.LIVE_GPS,
@@ -622,6 +635,21 @@ fun VehicleDetailBottomSheet(
                     hasAirConditioning = detail.hasAirConditioning,
                     bikesAllowed = detail.bikesAllowed,
                 )
+            }
+
+            if (vehicleFreshness?.status == GpsFreshnessStatus.VERY_STALE) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
+                ) {
+                    Text(
+                        text = stringResource(dev.spojka.transit.core.ui.R.string.vehicle_source_ghost_warning),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
             }
 
             if (detail.alerts.isNotEmpty()) {

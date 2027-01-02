@@ -25,6 +25,11 @@
     <string name="delay_scheduled">JŘ</string>
     <string name="delay_canceled">Zrušeno</string>
     <string name="vehicle_source_live_gps">Živá GPS</string>
+    <string name="vehicle_source_live_gps_age_sec">Živá GPS · před %1$d s</string>
+    <string name="vehicle_source_live_gps_age_min">Živá GPS · před %1$d min</string>
+    <string name="vehicle_source_stale_gps">GPS staré %1$d min</string>
+    <string name="vehicle_source_very_stale_gps">Neaktuální GPS (%1$d min)</string>
+    <string name="vehicle_source_ghost_warning">Poloha vozidla se déle neaktualizovala — řiďte se plánovaným časem.</string>
     <string name="vehicle_source_estimated">Odhad dle JŘ</string>
 
     <!-- Vehicle Attributes -->

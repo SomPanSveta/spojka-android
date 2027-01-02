@@ -34,11 +34,13 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Umbrella
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -115,8 +117,10 @@ internal fun HomeSearchPanelCard(
     onOpenTimePicker: (SearchTimeMode) -> Unit,
     onQuickPlusMin: (Int) -> Unit,
     onTomorrowMorning: () -> Unit,
+    onLastConnectionToday: () -> Unit = {},
     onToggleWheelchair: () -> Unit,
     onToggleBikes: () -> Unit = {},
+    onToggleLessWalking: () -> Unit = {},
     onOpenParameters: () -> Unit,
     onSearchClick: () -> Unit,
     onCrossRegionPlacePicked: (regionId: String, place: RoutePlace) -> Unit = { _, _ -> },
@@ -617,6 +621,35 @@ internal fun HomeSearchPanelCard(
                 colors = assistChipColors,
                 label = { Text(stringResource(R.string.search_chip_tomorrow_morning)) },
             )
+            AssistChip(
+                onClick = onLastConnectionToday,
+                shape = RoundedCornerShape(50),
+                border = null,
+                colors = assistChipColors,
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.NightsStay,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                },
+                label = { Text(stringResource(R.string.search_chip_last_connection)) },
+            )
+            FilterChip(
+                selected = state.preferences.lessWalking,
+                onClick = onToggleLessWalking,
+                shape = RoundedCornerShape(50),
+                border = null,
+                colors = filterChipColors,
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Umbrella,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                },
+                label = { Text(stringResource(R.string.search_chip_less_walking)) },
+            )
             FilterChip(
                 selected = state.preferences.wheelchairOnly,
                 onClick = onToggleWheelchair,
@@ -653,6 +686,7 @@ internal fun HomeSearchPanelCard(
         val hasActiveCustomFilters = state.preferences.maxTransfers < 3 ||
             state.preferences.wheelchairOnly ||
             state.preferences.bikesOnly ||
+            state.preferences.lessWalking ||
             state.preferences.allowedRouteTypes.isNotEmpty()
         Row(
             modifier = Modifier.fillMaxWidth(),

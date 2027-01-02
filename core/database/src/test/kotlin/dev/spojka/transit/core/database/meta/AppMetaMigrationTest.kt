@@ -471,6 +471,53 @@ class AppMetaMigrationTest {
         }
     }
 
+    @Test
+    fun `MIGRATION_7_8 adds less_walking and large_departure_times defaulting to false`() {
+        DriverManager.getConnection("jdbc:sqlite::memory:").use { conn ->
+            createV1Schema(conn)
+            seedV1UserData(conn)
+
+            val proxyDb = createExecSqlProxy(conn)
+            AppMetaDatabase.MIGRATION_1_2.migrate(proxyDb)
+            AppMetaDatabase.MIGRATION_2_3.migrate(proxyDb)
+            AppMetaDatabase.MIGRATION_3_4.migrate(proxyDb)
+            AppMetaDatabase.MIGRATION_4_5.migrate(proxyDb)
+            AppMetaDatabase.MIGRATION_5_6.migrate(proxyDb)
+            AppMetaDatabase.MIGRATION_6_7.migrate(proxyDb)
+
+            assertEquals(7, AppMetaDatabase.MIGRATION_7_8.startVersion)
+            assertEquals(8, AppMetaDatabase.MIGRATION_7_8.endVersion)
+            AppMetaDatabase.MIGRATION_7_8.migrate(proxyDb)
+
+            conn.createStatement().use { st ->
+                st.executeQuery(
+                    "SELECT active_region_id, less_walking, large_departure_times FROM user_preferences WHERE id = 1"
+                ).use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals("cz_brno_jmk", rs.getString(1))
+                    assertEquals(0, rs.getInt(2))
+                    assertEquals(0, rs.getInt(3))
+                }
+                st.execute("UPDATE user_preferences SET less_walking = 1, large_departure_times = 1 WHERE id = 1")
+                st.executeQuery("SELECT less_walking, large_departure_times FROM user_preferences WHERE id = 1").use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals(1, rs.getInt(1))
+                    assertEquals(1, rs.getInt(2))
+                }
+            }
+
+            val roundTrip = UserPreferencesEntity.fromAppSettings(
+                AppSettings(lessWalking = true, largeDepartureTimes = true)
+            )
+            assertTrue(roundTrip.lessWalking)
+            assertTrue(roundTrip.largeDepartureTimes)
+            assertTrue(roundTrip.toAppSettings().lessWalking)
+            assertTrue(roundTrip.toAppSettings().largeDepartureTimes)
+            assertTrue(roundTrip.toModel().lessWalking)
+            assertTrue(roundTrip.toModel().largeDepartureTimes)
+        }
+    }
+
     private fun createV1Schema(conn: Connection) {
         conn.createStatement().use { st ->
             st.execute(

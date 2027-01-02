@@ -202,8 +202,10 @@ fun HomeSearchScreen(
                 onSetCustomDateTime = homeViewModel::setCustomDateTime,
                 onQuickPlusMin = homeViewModel::applyQuickTimePlusMinutes,
                 onTomorrowMorning = homeViewModel::applyTomorrowMorning,
+                onLastConnectionToday = homeViewModel::applyLastConnectionToday,
                 onToggleWheelchair = homeViewModel::toggleWheelchairOnly,
                 onToggleBikes = homeViewModel::toggleBikesOnly,
+                onToggleLessWalking = homeViewModel::toggleLessWalking,
                 onOpenParameters = { homeViewModel.setShowParametersSheet(true) },
                 onSearchClick = { homeViewModel.launchSearch() },
                 onTriggerShortcut = { homeViewModel.triggerPinnedShortcut(it) },
@@ -294,6 +296,9 @@ fun HomeSearchScreen(
             onBikesChange = { enabled ->
                 homeViewModel.updatePreferences { it.copy(bikesOnly = enabled) }
             },
+            onLessWalkingChange = { enabled ->
+                homeViewModel.updatePreferences { it.copy(lessWalking = enabled) }
+            },
             onMaxTransfersChange = { maxT ->
                 homeViewModel.updatePreferences { it.copy(maxTransfers = maxT) }
             },
@@ -330,8 +335,10 @@ private fun HomeQuickStartContent(
     onSetCustomDateTime: (SearchTimeMode, LocalDate, Int) -> Unit,
     onQuickPlusMin: (Int) -> Unit,
     onTomorrowMorning: () -> Unit,
+    onLastConnectionToday: () -> Unit = {},
     onToggleWheelchair: () -> Unit,
     onToggleBikes: () -> Unit = {},
+    onToggleLessWalking: () -> Unit = {},
     onOpenParameters: () -> Unit,
     onSearchClick: () -> Unit,
     onTriggerShortcut: (ShortcutType) -> Unit,
@@ -607,8 +614,10 @@ private fun HomeQuickStartContent(
                             onOpenTimePicker = { timePickerDialogMode = it },
                             onQuickPlusMin = onQuickPlusMin,
                             onTomorrowMorning = onTomorrowMorning,
+                            onLastConnectionToday = onLastConnectionToday,
                             onToggleWheelchair = onToggleWheelchair,
                             onToggleBikes = onToggleBikes,
+                            onToggleLessWalking = onToggleLessWalking,
                             onOpenParameters = onOpenParameters,
                             onSearchClick = onSearchClick,
                             onCrossRegionPlacePicked = ::handleCrossRegionPlacePicked,

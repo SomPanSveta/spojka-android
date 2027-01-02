@@ -25,6 +25,11 @@
     <string name="delay_scheduled">Plán</string>
     <string name="delay_canceled">Odrieknutý</string>
     <string name="vehicle_source_live_gps">Živá GPS</string>
+    <string name="vehicle_source_live_gps_age_sec">Živá GPS · pred %1$d s</string>
+    <string name="vehicle_source_live_gps_age_min">Živá GPS · pred %1$d min</string>
+    <string name="vehicle_source_stale_gps">GPS staré %1$d min</string>
+    <string name="vehicle_source_very_stale_gps">Neaktuálna GPS (%1$d min)</string>
+    <string name="vehicle_source_ghost_warning">Poloha vozidla sa dlhšie neaktualizovala — riaďte sa plánovaným časom.</string>
     <string name="vehicle_source_estimated">Odhad podľa CP</string>
 
     <!-- Vehicle Attributes -->

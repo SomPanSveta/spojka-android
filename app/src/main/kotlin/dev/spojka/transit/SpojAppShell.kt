@@ -774,6 +774,7 @@ fun SpojAppShell(
                                 moreSubTab = MoreSubTab.REGIONS
                                 selectedTab = SpojRootTab.MORE
                             },
+                            largeDepartureTimes = regionsState.settings.largeDepartureTimes,
                             onTrackVehicleOnMap = { regionId, tripId, _ ->
                                 mapNavArgs = MapNavArgs(
                                     regionId = regionId,
@@ -1150,6 +1151,7 @@ private fun MoreHubScreen(
                     onThemeModeChange = regionsViewModel::updateThemeMode,
                     onDynamicColorChange = regionsViewModel::updateDynamicColor,
                     onSearchBarAtBottomChange = regionsViewModel::updateSearchBarAtBottom,
+                    onLargeDepartureTimesChange = regionsViewModel::updateLargeDepartureTimes,
                     onLanguageChange = { newLang ->
                         regionsViewModel.updateAppLanguage(newLang)
                         LocaleHelper.applyLanguage(context, newLang)

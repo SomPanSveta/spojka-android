@@ -140,6 +140,7 @@ fun DeparturesScreen(
     installedRegionOptions: List<QuickRegionChipOption> = emptyList(),
     onSwitchRegion: (String) -> Unit = {},
     onOpenRegions: (() -> Unit)? = null,
+    largeDepartureTimes: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     LaunchedEffect(initialRegionId, initialStopId) {
@@ -216,6 +217,7 @@ fun DeparturesScreen(
                 installedRegionOptions = installedRegionOptions,
                 onSwitchRegion = onSwitchRegion,
                 onOpenRegions = onOpenRegions,
+                largeDepartureTimes = largeDepartureTimes,
             )
 
             DeparturesModeTab.LINES -> LineBrowserAndTimetableHost(
@@ -262,6 +264,7 @@ fun DeparturesBoardContent(
     installedRegionOptions: List<QuickRegionChipOption> = emptyList(),
     onSwitchRegion: (String) -> Unit = {},
     onOpenRegions: (() -> Unit)? = null,
+    largeDepartureTimes: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     var showStopSwitcher by rememberSaveable { mutableStateOf(false) }
@@ -674,6 +677,7 @@ fun DeparturesBoardContent(
                         DepartureRowCard(
                             row = row,
                             isCustomTime = state.isCustomTime,
+                            largeDepartureTimes = largeDepartureTimes,
                             onClick = { onClickDeparture(row) },
                         )
                     }
@@ -753,6 +757,7 @@ private fun DepartureFilterChipRow(
 private fun DepartureRowCard(
     row: DepartureRowUiModel,
     isCustomTime: Boolean = false,
+    largeDepartureTimes: Boolean = false,
     onClick: () -> Unit,
 ) {
     val dep = row.departure
@@ -825,6 +830,17 @@ private fun DepartureRowCard(
                 }
             }
 
+            val primaryTimeStyle = if (largeDepartureTimes) {
+                MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum")
+            } else {
+                MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum")
+            }
+            val secondaryTimeStyle = if (largeDepartureTimes) {
+                MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum")
+            } else {
+                MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
+            }
+
             Column(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -832,8 +848,7 @@ private fun DepartureRowCard(
                 if (row.isCanceled) {
                     Text(
                         text = row.formattedClockTime,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontFeatureSettings = "tnum",
+                        style = primaryTimeStyle.copy(
                             textDecoration = TextDecoration.LineThrough,
                         ),
                         fontWeight = FontWeight.Bold,
@@ -842,7 +857,7 @@ private fun DepartureRowCard(
                 } else if (isCustomTime) {
                     Text(
                         text = row.formattedClockTime,
-                        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                        style = primaryTimeStyle,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
@@ -854,7 +869,7 @@ private fun DepartureRowCard(
                         if (row.isRealtime && row.countdownMinutes <= 1) {
                             dev.spojka.transit.core.ui.components.PulsingLiveDot(
                                 color = MaterialTheme.colorScheme.primary,
-                                size = 8.dp,
+                                size = if (largeDepartureTimes) 10.dp else 8.dp,
                             )
                         }
                         AnimatedContent(
@@ -867,7 +882,7 @@ private fun DepartureRowCard(
                         ) { minutes ->
                             Text(
                                 text = formatCountdownText(minutes),
-                                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                                style = primaryTimeStyle,
                                 fontWeight = FontWeight.Bold,
                                 color = if (minutes <= 3) {
                                     MaterialTheme.colorScheme.primary
@@ -879,8 +894,13 @@ private fun DepartureRowCard(
                     }
                     Text(
                         text = row.formattedClockTime,
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = secondaryTimeStyle,
+                        fontWeight = if (largeDepartureTimes) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (largeDepartureTimes) {
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                     )
                 }
             }

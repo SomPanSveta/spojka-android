@@ -5,6 +5,15 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.37.0] - 2027-01-02
+
+### Added
+- **Ghost bus / GPS freshness detection (`GpsFreshnessEvaluator`, `VehicleSourceBadge`, `MapBottomSheets`):** displays live telemetry age on fresh GPS (*Živá GPS · pred X s*), amber warnings for aging GPS (*GPS staré X min*, `2–5 min`), and red ghost-bus caution badges + warning banner for stale GPS (`> 5 min`).
+- **"Menej chôdze / V daždi" rain-safe filter (`UserModels`, `AppMetaDatabase` `MIGRATION_7_8`, `RoutingModels`, `RaptorAccessAndItinerary`, `HomeSearchPanelCard`, `HomeSearchDialogs`, `SpojkaBackupManager`):** added a 1-tap quick chip and search parameter switch capping walking distance to `250 m` in RAPTOR routing.
+- **1-tap Share ETA (*Zdieľať príchod*, `ShareEtaFormatter`, `ConnectionDetailScreen`):** added a one-tap share CTA generating a concise SK/CS arrival message (*"Idem linkou 1 (smer …), na zastávke … budem o 14:32 (+3 min meškanie)."*) for WhatsApp / SMS / Messenger.
+- **"Posledný spoj" night-rescue preset (`HomeSearchViewModel.applyLastConnectionToday`, `HomeSearchPanelCard`):** added a 1-tap time chip configuring a reverse `ARRIVE_BY 23:59` search to quickly find the last departing connection of the day.
+- **Accessibility "Väčšie časy odchodov" mode (`AppSettings`, `MIGRATION_7_8`, `RegionsViewModel`, `SettingsScreen`, `DeparturesScreen`, `SpojkaBackupManager`):** added an appearance toggle in *Viac → Nastavenia* enlarging and boosting contrast on departure board countdowns and clock times for readability while walking or in sunlight.
+
 ## [0.36.0] - 2027-01-02
 
 ### Added

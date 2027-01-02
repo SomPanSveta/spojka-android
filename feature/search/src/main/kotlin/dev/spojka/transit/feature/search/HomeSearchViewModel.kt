@@ -518,6 +518,24 @@ class HomeSearchViewModel(
         }
     }
 
+    /**
+     * Night-rescue preset: configures an ARRIVE_BY search for 23:59 today so reverse RAPTOR
+     * finds the last departing connection(s) of the day.
+     */
+    fun applyLastConnectionToday() {
+        val zone = activeZone()
+        val today = clock.instant().atZone(zone).toLocalDate()
+        _uiState.update {
+            it.copy(
+                timeSelection = SearchTimeSelection(
+                    mode = SearchTimeMode.ARRIVE_BY,
+                    serviceDate = today,
+                    timeSec = 23 * 3600 + 59 * 60,
+                ),
+            )
+        }
+    }
+
     fun setCustomTime(hour: Int, minute: Int) {
         val sec = hour.coerceIn(0, 23) * 3600 + minute.coerceIn(0, 59) * 60
         _uiState.update { current ->
@@ -566,6 +584,10 @@ class HomeSearchViewModel(
 
     fun toggleBikesOnly() {
         updatePreferences { it.copy(bikesOnly = !it.bikesOnly) }
+    }
+
+    fun toggleLessWalking() {
+        updatePreferences { it.copy(lessWalking = !it.lessWalking) }
     }
 
     fun getCarrierApps(regionId: String): List<CarrierAppLink> =

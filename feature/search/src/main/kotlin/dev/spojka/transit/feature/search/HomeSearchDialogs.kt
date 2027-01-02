@@ -338,6 +338,7 @@ internal fun SearchParametersBottomSheet(
     preferences: RoutingPreferences,
     onDirectOnlyChange: (Boolean) -> Unit,
     onWheelchairChange: (Boolean) -> Unit,
+    onBikesChange: (Boolean) -> Unit = {},
     onMaxTransfersChange: (Int) -> Unit,
     onMinTransferSecChange: (Int) -> Unit,
     onToggleRouteType: (RouteType) -> Unit,
@@ -374,6 +375,15 @@ internal fun SearchParametersBottomSheet(
             ) {
                 Text(stringResource(R.string.search_param_wheelchair))
                 Switch(checked = preferences.wheelchairOnly, onCheckedChange = onWheelchairChange)
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(stringResource(R.string.search_param_bikes))
+                Switch(checked = preferences.bikesOnly, onCheckedChange = onBikesChange)
             }
 
             Text(stringResource(R.string.search_param_max_transfers, preferences.maxTransfers))

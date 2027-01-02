@@ -903,6 +903,16 @@ class SearchViewModelsTest {
         vm.toggleWheelchairOnly()
         assertFalse(vm.uiState.value.preferences.wheelchairOnly)
 
+        // 1-tap bikes chip toggles preferences.bikesOnly & uiState.bikesOnly directly
+        assertFalse(vm.uiState.value.preferences.bikesOnly)
+        assertFalse(vm.uiState.value.bikesOnly)
+        vm.toggleBikesOnly()
+        assertTrue(vm.uiState.value.preferences.bikesOnly)
+        assertTrue(vm.uiState.value.bikesOnly)
+        vm.toggleBikesOnly()
+        assertFalse(vm.uiState.value.preferences.bikesOnly)
+        assertFalse(vm.uiState.value.bikesOnly)
+
         // Pin a route and save a Commute Watch -> updates state and signals scheduler(true)
         val pinned = PinnedRoute(
             id = 7L,

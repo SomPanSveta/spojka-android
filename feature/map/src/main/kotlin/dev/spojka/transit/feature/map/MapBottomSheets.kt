@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -87,8 +88,11 @@ import dev.spojka.transit.core.model.VehiclePosition
 import dev.spojka.transit.core.model.VehiclePositionSource
 import dev.spojka.transit.core.ui.components.DelayBadge
 import dev.spojka.transit.core.ui.components.LineBadge
+import dev.spojka.transit.core.ui.components.RemainingStopsPill
 import dev.spojka.transit.core.ui.components.ServiceAlertBanner
 import dev.spojka.transit.core.ui.components.SkeletonList
+import dev.spojka.transit.core.ui.components.StopIndexBadge
+import dev.spojka.transit.core.ui.components.StopProgressFormatter
 import dev.spojka.transit.core.ui.components.VehicleAttributeRow
 import dev.spojka.transit.core.ui.components.VehicleSourceBadge
 import dev.spojka.transit.core.ui.theme.ContrastUtils
@@ -565,6 +569,18 @@ fun VehicleDetailBottomSheet(
                 }
             }
 
+            val currentOrNextStopIndex = remember(detail.stops) {
+                detail.stops.indexOfFirst { it.isNextStop }.takeIf { it >= 0 }
+                    ?: detail.stops.indexOfFirst { !it.isPassed }.takeIf { it >= 0 }
+            }
+            val remainingStops = remember(detail.stops.size, currentOrNextStopIndex) {
+                if (detail.stops.isNotEmpty() && currentOrNextStopIndex != null) {
+                    StopProgressFormatter.remainingStopsCount(detail.stops.size, currentOrNextStopIndex)
+                } else {
+                    null
+                }
+            }
+
             // Status badges + Vehicle number + Attributes row
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -577,6 +593,12 @@ fun VehicleDetailBottomSheet(
                     delaySeconds = vehicle.delaySeconds,
                     isRealtime = vehicle.source == VehiclePositionSource.LIVE_GPS,
                 )
+                if (remainingStops != null) {
+                    RemainingStopsPill(
+                        remainingStops = remainingStops,
+                        isLive = vehicle.source == VehiclePositionSource.LIVE_GPS,
+                    )
+                }
                 if (vehicle.occupancyStatus != OccupancyStatus.UNKNOWN) {
                     MapOccupancyStatusBadge(status = vehicle.occupancyStatus)
                 }
@@ -658,12 +680,13 @@ fun VehicleDetailBottomSheet(
                         },
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        items(
+                        itemsIndexed(
                             items = detail.stops,
-                            key = { "${it.stopSequence}_${it.stopId}" },
-                        ) { stopEta ->
+                            key = { _, it -> "${it.stopSequence}_${it.stopId}" },
+                        ) { index, stopEta ->
                             VehicleTimelineRow(
                                 stopEta = stopEta,
+                                stopNumber = StopProgressFormatter.stopNumber(index),
                                 lineColor = modeStyle.badgeColor,
                                 delaySeconds = if (vehicle.source == VehiclePositionSource.LIVE_GPS) {
                                     vehicle.delaySeconds
@@ -682,6 +705,7 @@ fun VehicleDetailBottomSheet(
 @Composable
 private fun VehicleTimelineRow(
     stopEta: VehicleStopEta,
+    stopNumber: Int,
     lineColor: Color,
     delaySeconds: Int?,
 ) {
@@ -721,6 +745,13 @@ private fun VehicleTimelineRow(
                         else -> lineColor.copy(alpha = 0.55f)
                     }
                 )
+        )
+
+        StopIndexBadge(
+            stopNumber = stopNumber,
+            accentColor = lineColor,
+            isHighlighted = stopEta.isNextStop,
+            isPassed = stopEta.isPassed,
         )
 
         Column(modifier = Modifier.weight(1f)) {

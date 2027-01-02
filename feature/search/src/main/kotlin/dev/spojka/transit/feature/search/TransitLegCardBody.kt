@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -61,17 +63,22 @@ import dev.spojka.transit.core.routing.ItineraryLeg
 import dev.spojka.transit.core.routing.RealtimeTripStatus
 import dev.spojka.transit.core.ui.components.DelayBadge
 import dev.spojka.transit.core.ui.components.LineBadge
+import dev.spojka.transit.core.ui.components.RemainingStopsPill
+import dev.spojka.transit.core.ui.components.StopProgressFormatter
+import dev.spojka.transit.core.ui.components.TotalStopsPill
 import dev.spojka.transit.core.ui.components.VehicleAttributeRow
 import dev.spojka.transit.core.ui.theme.ContrastUtils
 import dev.spojka.transit.core.ui.theme.TransportModeStyles
 import kotlin.math.abs
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TransitLegCardBody(
     leg: ItineraryLeg.TransitLeg,
     cardContainerColor: Color,
     isCurrentCard: Boolean,
     liveVehicleStop: LiveVehicleStopInfo?,
+    currentEffectiveNowSec: Int? = null,
     expanded: Boolean,
     isShifting: Boolean,
     showSwipeHint: Boolean,
@@ -103,6 +110,36 @@ internal fun TransitLegCardBody(
     )
     val intermediateDotColor = remember(lineColor) {
         ContrastUtils.accessibleOnColor(background = lineColor)
+    }
+    val totalStops = leg.intermediateStops.size + 2
+    val currentStopIndex = remember(
+        leg.fromStopName,
+        leg.toStopName,
+        leg.intermediateStops,
+        leg.startTimeSec,
+        leg.endTimeSec,
+        liveVehicleStop?.stopName,
+        currentEffectiveNowSec,
+    ) {
+        val stopNames = buildList(totalStops) {
+            add(leg.fromStopName)
+            leg.intermediateStops.forEach { add(it.stopName) }
+            add(leg.toStopName)
+        }
+        val stopTimes = buildList(totalStops) {
+            add(leg.startTimeSec)
+            leg.intermediateStops.forEach { add(it.departureSec) }
+            add(leg.endTimeSec)
+        }
+        val activeNowSec = currentEffectiveNowSec?.takeIf {
+            it in leg.startTimeSec..(leg.endTimeSec + 1_800)
+        }
+        StopProgressFormatter.resolveCurrentStopIndex(
+            stopNames = stopNames,
+            stopTimesSec = stopTimes,
+            liveStopName = liveVehicleStop?.stopName,
+            nowSec = activeNowSec,
+        )
     }
 
     Column(
@@ -215,6 +252,23 @@ internal fun TransitLegCardBody(
             )
         }
 
+        // Stop progress pill: "Zostáva X zastávok" when live/in-progress, or total stop count before departure
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (currentStopIndex != null) {
+                val remaining = StopProgressFormatter.remainingStopsCount(totalStops, currentStopIndex)
+                RemainingStopsPill(
+                    remainingStops = remaining,
+                    isLive = liveVehicleStop != null || leg.realtimeStatus == RealtimeTripStatus.LIVE,
+                )
+            } else {
+                TotalStopsPill(totalStops = totalStops)
+            }
+        }
+
         if (leg.realtimeStatus == RealtimeTripStatus.CANCELED) {
             val canceledColor = ContrastUtils.errorForeground(MaterialTheme.colorScheme.surface)
             Row(
@@ -253,6 +307,9 @@ internal fun TransitLegCardBody(
                 nodeFillColor = cardContainerColor,
                 isStart = true,
                 isEnd = false,
+                stopNumber = StopProgressFormatter.stopNumber(0),
+                isCurrentStop = currentStopIndex == 0,
+                isPassedStop = currentStopIndex != null && currentStopIndex > 0,
                 compassActive = compassExpanded,
                 onCompassClick = if (hasBoardingCompass) {
                     { compassExpanded = !compassExpanded }
@@ -356,11 +413,15 @@ internal fun TransitLegCardBody(
                 }
 
                 if (expanded) {
-                    leg.intermediateStops.forEach { mid ->
+                    leg.intermediateStops.forEachIndexed { idx, mid ->
+                        val stopIdx = idx + 1
                         TimelineIntermediateStopRow(
                             stop = mid,
+                            stopNumber = StopProgressFormatter.stopNumber(stopIdx),
                             lineColor = lineColor,
                             dotColor = intermediateDotColor,
+                            isCurrentStop = currentStopIndex == stopIdx,
+                            isPassedStop = currentStopIndex != null && currentStopIndex > stopIdx,
                         )
                     }
                     TimelineSpineSpacerRow(
@@ -380,6 +441,9 @@ internal fun TransitLegCardBody(
                 nodeFillColor = cardContainerColor,
                 isStart = false,
                 isEnd = true,
+                stopNumber = StopProgressFormatter.stopNumber(totalStops - 1),
+                isCurrentStop = currentStopIndex == totalStops - 1,
+                isPassedStop = false,
                 onNavigateClick = if (isCurrentCard && leg.toLat > 1.0 && leg.toLon > 1.0) {
                     { onNavigateToStop(leg.toLat, leg.toLon, leg.toStopName) }
                 } else {

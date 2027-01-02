@@ -60,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.spojka.transit.core.database.meta.CommuteWatchEntity
+import dev.spojka.transit.core.database.region.StopDisambiguationFormatter
 import dev.spojka.transit.core.model.GtfsTime
 import dev.spojka.transit.core.model.PinnedRoute
 import dev.spojka.transit.core.model.Route
@@ -376,14 +377,25 @@ internal fun InlinePlaceSuggestionsPanel(
             }
 
             if (searchState.stopGroups.isNotEmpty()) {
+                val visibleGroups = searchState.stopGroups.take(6)
+                val duplicateNames = StopDisambiguationFormatter.findDuplicateNormalizedNames(visibleGroups)
+                val platformPrefix = stringResource(R.string.stop_disambig_platform_short)
+                val directionPrefix = stringResource(R.string.stop_disambig_direction_prefix)
                 Text(
                     text = stringResource(R.string.picker_section_stops),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
-                searchState.stopGroups.take(6).forEach { group ->
+                visibleGroups.forEach { group ->
                     val isExpanded = group.primaryStop.stopId in searchState.expandedStopGroupKeys
+                    val isDuplicateName = StopDisambiguationFormatter.normalizedNameKey(group.primaryStop) in duplicateNames
+                    val disambigSubtitle = StopDisambiguationFormatter.formatGroupSubtitle(
+                        group = group,
+                        isDuplicateName = isDuplicateName,
+                        platformPrefix = platformPrefix,
+                        directionPrefix = directionPrefix,
+                    )
                     val distanceText = currentLocation?.let { loc ->
                         StopDistanceFormatter.formatDistance(
                             userLat = loc.lat,
@@ -437,6 +449,15 @@ internal fun InlinePlaceSuggestionsPanel(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                if (disambigSubtitle != null) {
+                                    Text(
+                                        text = disambigSubtitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                                 if (group.routeTypes.isNotEmpty() || group.platforms.size > 1) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -488,6 +509,12 @@ internal fun InlinePlaceSuggestionsPanel(
                             ) {
                                 group.platforms.forEach { platform ->
                                     val platLabel = platform.platformCode?.takeIf { it.isNotBlank() } ?: platform.stopId
+                                    val platText = StopDisambiguationFormatter.formatPlatformSubtitle(
+                                        platform = platform,
+                                        headsigns = group.platformHeadsigns[platform.stopId].orEmpty(),
+                                        platformPrefix = platformPrefix,
+                                        directionPrefix = directionPrefix,
+                                    )
                                     Surface(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -505,8 +532,10 @@ internal fun InlinePlaceSuggestionsPanel(
                                         color = spojCardSurfaceColor(),
                                     ) {
                                         Text(
-                                            text = stringResource(R.string.picker_platform_item, platLabel),
+                                            text = platText,
                                             style = MaterialTheme.typography.labelMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                         )
                                     }

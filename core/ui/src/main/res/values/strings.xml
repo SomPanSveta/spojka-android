@@ -112,4 +112,14 @@
     <string name="quick_region_switch_title">Aktívny cestovný poriadok</string>
     <string name="quick_region_manage_all">Pridať alebo spravovať poriadky</string>
     <string name="quick_region_switch_cd">Prepnúť aktívny región</string>
+
+    <!-- Stop Progress & Numbered Stops -->
+    <string name="stops_remaining_final">Cieľová zastávka</string>
+    <string name="stops_remaining_one">Zostáva 1 zastávka</string>
+    <string name="stops_remaining_few">Zostávajú %1$d zastávky</string>
+    <string name="stops_remaining_other">Zostáva %1$d zastávok</string>
+    <string name="stops_total_one">1 zastávka</string>
+    <string name="stops_total_few">%1$d zastávky</string>
+    <string name="stops_total_other">%1$d zastávok</string>
+    <string name="stop_index_cd">Zastávka %1$d</string>
 </resources>

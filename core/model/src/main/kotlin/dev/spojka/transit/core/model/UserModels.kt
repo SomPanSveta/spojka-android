@@ -66,5 +66,6 @@ data class UserPreferences(
     val autoUpdateEnabled: Boolean = true,
     val showEstimatedVehicles: Boolean = true,
     val wheelchairAccessibleOnly: Boolean = false,
+    val bikesOnly: Boolean = false,
     val expiryWarningDays: Int = 3,
 )

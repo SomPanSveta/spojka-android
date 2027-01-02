@@ -826,4 +826,92 @@ class LocalRaptorRoutingEngineTest {
         engine.preload("cz_brno_jmk", testDate)
         assertEquals("invalidateCache should force a fresh reload", 2, loadCount.get())
     }
+
+    @Test
+    fun `bikesOnly filters to bikesAllowed=1 when feed has bike-allowed trips in both forward and arriveBy search`() = runTest {
+        val stops = listOf(
+            stop("S1", "Hlavní nádraží", 49.1900, 16.6120),
+            stop("S2", "Královo Pole", 49.2250, 16.5950),
+        )
+        val routes = listOf(Route("R_S3", shortName = "S3", routeType = RouteType.RAIL))
+        val trips = listOf(
+            // 08:00: explicitly prohibited (bikes_allowed = 2)
+            tripSchedule("T_NO_BIKE", "R_S3", "Královo Pole", listOf("S1" to "08:00:00", "S2" to "08:15:00"), bikesAllowed = 2),
+            // 08:05: unknown (bikes_allowed = 0)
+            tripSchedule("T_UNKNOWN", "R_S3", "Královo Pole", listOf("S1" to "08:05:00", "S2" to "08:20:00"), bikesAllowed = 0),
+            // 08:10: explicitly allowed (bikes_allowed = 1)
+            tripSchedule("T_BIKE_OK", "R_S3", "Královo Pole", listOf("S1" to "08:10:00", "S2" to "08:25:00"), bikesAllowed = 1),
+        )
+        val engine = LocalRaptorRoutingEngine(
+            InMemoryRoutingDataProvider(
+                RaptorTimetableData("cz_brno_jmk", testDate, "Europe/Prague", stops, routes, trips, emptyList())
+            )
+        )
+
+        val fwdRes = engine.planRoute(
+            RouteQuery(
+                regionId = "cz_brno_jmk",
+                origin = RoutePlace.StopPlace("S1", "Hlavní nádraží", 49.1900, 16.6120),
+                destination = RoutePlace.StopPlace("S2", "Královo Pole", 49.2250, 16.5950),
+                serviceDate = testDate,
+                departureTimeSec = GtfsTime.parseToSeconds("07:55:00"),
+                preferences = RoutingPreferences(bikesOnly = true),
+            )
+        )
+        assertTrue(fwdRes is RoutingResult.Success)
+        val fwdLegs = (fwdRes as RoutingResult.Success).itineraries.map { it.transitLegs.single() }
+        assertEquals(listOf("T_BIKE_OK"), fwdLegs.map { it.tripId })
+        assertTrue(fwdLegs.single().bikesAllowed)
+        assertEquals(1, fwdLegs.single().bikesAllowedCode)
+
+        val revRes = engine.planRoute(
+            RouteQuery(
+                regionId = "cz_brno_jmk",
+                origin = RoutePlace.StopPlace("S1", "Hlavní nádraží", 49.1900, 16.6120),
+                destination = RoutePlace.StopPlace("S2", "Královo Pole", 49.2250, 16.5950),
+                serviceDate = testDate,
+                departureTimeSec = GtfsTime.parseToSeconds("08:30:00"),
+                isArriveBy = true,
+                preferences = RoutingPreferences(bikesOnly = true),
+            )
+        )
+        assertTrue(revRes is RoutingResult.Success)
+        assertEquals(
+            listOf("T_BIKE_OK"),
+            (revRes as RoutingResult.Success).itineraries.map { it.transitLegs.single().tripId },
+        )
+    }
+
+    @Test
+    fun `bikesOnly excludes bikesAllowed=2 while keeping unknown=0 when feed has no explicit bike-allowed trips`() = runTest {
+        val stops = listOf(
+            stop("S1", "Start", 49.1900, 16.6120),
+            stop("S2", "End", 49.2250, 16.5950),
+        )
+        val routes = listOf(Route("R1", shortName = "1", routeType = RouteType.BUS))
+        val trips = listOf(
+            tripSchedule("T_FORBIDDEN", "R1", "End", listOf("S1" to "08:00:00", "S2" to "08:10:00"), bikesAllowed = 2),
+            tripSchedule("T_UNKNOWN", "R1", "End", listOf("S1" to "08:15:00", "S2" to "08:25:00"), bikesAllowed = 0),
+        )
+        val engine = LocalRaptorRoutingEngine(
+            InMemoryRoutingDataProvider(
+                RaptorTimetableData("cz_brno_jmk", testDate, "Europe/Prague", stops, routes, trips, emptyList())
+            )
+        )
+
+        val res = engine.planRoute(
+            RouteQuery(
+                regionId = "cz_brno_jmk",
+                origin = RoutePlace.StopPlace("S1", "Start", 49.1900, 16.6120),
+                destination = RoutePlace.StopPlace("S2", "End", 49.2250, 16.5950),
+                serviceDate = testDate,
+                departureTimeSec = GtfsTime.parseToSeconds("07:55:00"),
+                preferences = RoutingPreferences(bikesOnly = true),
+            )
+        )
+        assertTrue(res is RoutingResult.Success)
+        val itineraries = (res as RoutingResult.Success).itineraries
+        assertEquals(listOf("T_UNKNOWN"), itineraries.map { it.transitLegs.single().tripId })
+        assertEquals(0, itineraries.single().transitLegs.single().bikesAllowedCode)
+    }
 }

@@ -203,6 +203,7 @@ fun HomeSearchScreen(
                 onQuickPlusMin = homeViewModel::applyQuickTimePlusMinutes,
                 onTomorrowMorning = homeViewModel::applyTomorrowMorning,
                 onToggleWheelchair = homeViewModel::toggleWheelchairOnly,
+                onToggleBikes = homeViewModel::toggleBikesOnly,
                 onOpenParameters = { homeViewModel.setShowParametersSheet(true) },
                 onSearchClick = { homeViewModel.launchSearch() },
                 onTriggerShortcut = { homeViewModel.triggerPinnedShortcut(it) },
@@ -290,6 +291,9 @@ fun HomeSearchScreen(
             onWheelchairChange = { enabled ->
                 homeViewModel.updatePreferences { it.copy(wheelchairOnly = enabled) }
             },
+            onBikesChange = { enabled ->
+                homeViewModel.updatePreferences { it.copy(bikesOnly = enabled) }
+            },
             onMaxTransfersChange = { maxT ->
                 homeViewModel.updatePreferences { it.copy(maxTransfers = maxT) }
             },
@@ -327,6 +331,7 @@ private fun HomeQuickStartContent(
     onQuickPlusMin: (Int) -> Unit,
     onTomorrowMorning: () -> Unit,
     onToggleWheelchair: () -> Unit,
+    onToggleBikes: () -> Unit = {},
     onOpenParameters: () -> Unit,
     onSearchClick: () -> Unit,
     onTriggerShortcut: (ShortcutType) -> Unit,
@@ -603,6 +608,7 @@ private fun HomeQuickStartContent(
                             onQuickPlusMin = onQuickPlusMin,
                             onTomorrowMorning = onTomorrowMorning,
                             onToggleWheelchair = onToggleWheelchair,
+                            onToggleBikes = onToggleBikes,
                             onOpenParameters = onOpenParameters,
                             onSearchClick = onSearchClick,
                             onCrossRegionPlacePicked = ::handleCrossRegionPlacePicked,
@@ -904,6 +910,7 @@ private fun HomeQuickStartContent(
                     onQuickPlusMin = onQuickPlusMin,
                     onTomorrowMorning = onTomorrowMorning,
                     onToggleWheelchair = onToggleWheelchair,
+                    onToggleBikes = onToggleBikes,
                     onOpenParameters = onOpenParameters,
                     onSearchClick = onSearchClick,
                     onCrossRegionPlacePicked = ::handleCrossRegionPlacePicked,

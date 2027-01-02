@@ -344,6 +344,8 @@ private fun runReverseRaptorOnce(
                             latestAlightSec = latestAllowed,
                             wheelchairOnly = prefs.wheelchairOnly,
                             minTripExclusive = lowerExcl,
+                            bikesOnly = prefs.bikesOnly,
+                            requireExplicitBikeAllowed = prefs.bikesOnly && graph.hasExplicitBikeAllowedTrips,
                         )
                         if (candidate != -1) {
                             val candArr = pattern.arrivalSec(candidate, pos)

@@ -342,6 +342,8 @@ private fun runForwardRaptorOnce(
                             earliestBoardSec = prevReady,
                             wheelchairOnly = prefs.wheelchairOnly,
                             maxTripExclusive = upper,
+                            bikesOnly = prefs.bikesOnly,
+                            requireExplicitBikeAllowed = prefs.bikesOnly && graph.hasExplicitBikeAllowedTrips,
                         )
                         if (candidate != -1) {
                             val candDep = pattern.departureSec(candidate, pos)

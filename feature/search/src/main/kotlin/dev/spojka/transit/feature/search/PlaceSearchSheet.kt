@@ -49,6 +49,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.spojka.transit.core.database.region.StopDisambiguationFormatter
 import dev.spojka.transit.core.model.Route
 import dev.spojka.transit.core.routing.RoutePlace
 import dev.spojka.transit.core.ui.components.LineBadge
@@ -214,6 +215,7 @@ fun PlaceSearchSheet(
 
                 // Grouped stops with expandable individual platforms
                 if (state.stopGroups.isNotEmpty()) {
+                    val duplicateNames = StopDisambiguationFormatter.findDuplicateNormalizedNames(state.stopGroups)
                     item(key = "section_stops") {
                         Text(
                             text = stringResource(R.string.picker_section_stops),
@@ -223,6 +225,15 @@ fun PlaceSearchSheet(
                     }
                     itemsIndexed(state.stopGroups, key = { idx, it -> "sg_${idx}_${it.primaryStop.stopId}" }) { _, group ->
                         val isExpanded = group.primaryStop.stopId in state.expandedStopGroupKeys
+                        val platformPrefix = stringResource(R.string.stop_disambig_platform_short)
+                        val directionPrefix = stringResource(R.string.stop_disambig_direction_prefix)
+                        val isDuplicateName = StopDisambiguationFormatter.normalizedNameKey(group.primaryStop) in duplicateNames
+                        val disambigSubtitle = StopDisambiguationFormatter.formatGroupSubtitle(
+                            group = group,
+                            isDuplicateName = isDuplicateName,
+                            platformPrefix = platformPrefix,
+                            directionPrefix = directionPrefix,
+                        )
                         val distanceText = currentLocation?.let { loc ->
                             StopDistanceFormatter.formatDistance(
                                 userLat = loc.lat,
@@ -274,6 +285,15 @@ fun PlaceSearchSheet(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+                                    if (disambigSubtitle != null) {
+                                        Text(
+                                            text = disambigSubtitle,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                     if (group.routeTypes.isNotEmpty() || group.platforms.size > 1) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
@@ -313,6 +333,12 @@ fun PlaceSearchSheet(
                             if (isExpanded) {
                                 group.platforms.forEach { platform ->
                                     val platLabel = platform.platformCode?.takeIf { it.isNotBlank() } ?: platform.stopId
+                                    val platText = StopDisambiguationFormatter.formatPlatformSubtitle(
+                                        platform = platform,
+                                        headsigns = group.platformHeadsigns[platform.stopId].orEmpty(),
+                                        platformPrefix = platformPrefix,
+                                        directionPrefix = directionPrefix,
+                                    )
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -326,13 +352,15 @@ fun PlaceSearchSheet(
                                                     )
                                                 )
                                             }
-                                            .padding(start = 36.dp, top = 6.dp, bottom = 6.dp),
+                                            .padding(start = 36.dp, top = 6.dp, bottom = 6.dp, end = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Text(
-                                            text = stringResource(R.string.picker_platform_item, platLabel),
+                                            text = platText,
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                 }

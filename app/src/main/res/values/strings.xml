@@ -87,4 +87,24 @@
     <string name="pass_notif_body_today">%1$s vyprší dnes.</string>
     <string name="pass_notif_body_one_day">%1$s vyprší zajtra (zostáva 1 deň).</string>
     <string name="pass_notif_body_days">%1$s vyprší o %2$d dni.</string>
+    <string name="pass_show_ticket_qr">Zobraziť lístok / QR</string>
+    <string name="pass_media_section_label">Peňaženka na lístok (QR / snímka)</string>
+    <string name="pass_media_attach_action">Priložiť obrázok / QR</string>
+    <string name="pass_media_change_action">Zmeniť obrázok</string>
+    <string name="pass_media_remove_action">Odstrániť obrázok</string>
+    <string name="pass_media_attached_hint">Obrázok uložený offline v aplikácii</string>
+    <string name="pass_media_pending_hint">Nový obrázok pripravený na uloženie</string>
+    <string name="pass_viewer_close">Zavrieť</string>
+    <string name="pass_viewer_brightness_hint">Jas obrazovky je dočasne zvýšený pre kontrolu revízorom</string>
+    <string name="pass_viewer_missing_image">Obrázok lístka sa nepodarilo načítať.</string>
+
+    <string name="backup_card_title">Záloha a prenos nastavení</string>
+    <string name="backup_card_subtitle">Obľúbené zastávky, Domov/Práca, trasy, lístky aj nastavenia • Automatická záloha do Google Drive je zapnutá</string>
+    <string name="backup_action_save">Uložiť zálohu (Google Drive / súbor)</string>
+    <string name="backup_action_share">Zdieľať na Google Drive / inam</string>
+    <string name="backup_action_restore">Obnoviť zo zálohy (Google Drive / súbor)</string>
+    <string name="backup_share_chooser_title">Odoslať zálohu Spojky</string>
+    <string name="backup_status_saved">Záloha uložená (%1$d položiek).</string>
+    <string name="backup_status_restored">Obnovené: %1$d zastávok, %2$d skratiek, %3$d trás, %4$d spojov, %5$d lístkov.</string>
+    <string name="backup_status_error">Operácia zálohy zlyhala: %1$s</string>
 </resources>

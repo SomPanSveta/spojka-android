@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import dev.spojka.transit.core.model.GtfsTime
 import dev.spojka.transit.core.routing.IntermediateStop
 import dev.spojka.transit.core.routing.TransferRisk
+import dev.spojka.transit.core.ui.components.StopIndexBadge
 import dev.spojka.transit.core.ui.theme.ContrastUtils
 
 internal val TimelineTimeColumnWidth = 48.dp
@@ -97,8 +98,11 @@ internal fun TimelineSpineSpacerRow(
 @Composable
 internal fun TimelineIntermediateStopRow(
     stop: IntermediateStop,
+    stopNumber: Int,
     lineColor: Color,
     dotColor: Color,
+    isCurrentStop: Boolean = false,
+    isPassedStop: Boolean = false,
 ) {
     Row(
         modifier = Modifier
@@ -139,10 +143,21 @@ internal fun TimelineIntermediateStopRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            StopIndexBadge(
+                stopNumber = stopNumber,
+                accentColor = lineColor,
+                isHighlighted = isCurrentStop,
+                isPassed = isPassedStop,
+            )
             Text(
                 text = stop.stopName,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = if (isCurrentStop) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (isCurrentStop) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -168,6 +183,9 @@ internal fun StopEndpointRow(
     nodeFillColor: Color,
     isStart: Boolean,
     isEnd: Boolean,
+    stopNumber: Int? = null,
+    isCurrentStop: Boolean = false,
+    isPassedStop: Boolean = false,
     compassActive: Boolean = false,
     onCompassClick: (() -> Unit)? = null,
     onNavigateClick: (() -> Unit)? = null,
@@ -239,6 +257,14 @@ internal fun StopEndpointRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            if (stopNumber != null) {
+                StopIndexBadge(
+                    stopNumber = stopNumber,
+                    accentColor = lineColor,
+                    isHighlighted = isCurrentStop,
+                    isPassed = isPassedStop,
+                )
+            }
             Text(
                 text = stopName,
                 style = MaterialTheme.typography.bodyLarge,

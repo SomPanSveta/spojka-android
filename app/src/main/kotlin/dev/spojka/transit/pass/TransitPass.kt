@@ -7,12 +7,13 @@ import java.time.temporal.ChronoUnit
 
 /**
  * Local transit pass / season ticket ("električenka", "šalinkarta", "mesačník") stored
- * offline in SharedPreferences.
+ * offline in SharedPreferences, with optional locally cached QR / ticket image attachment.
  */
 data class TransitPass(
     val id: String,
     val name: String,
     val expiryDate: LocalDate,
+    val mediaPath: String? = null,
 )
 
 enum class PassExpiryStatus {
@@ -25,6 +26,8 @@ enum class PassExpiryStatus {
 object TransitPassLogic {
 
     const val WARNING_DAYS_THRESHOLD: Long = 3L
+    const val MAX_MEDIA_DIMENSION_PX: Int = 2048
+    const val MEDIA_JPEG_QUALITY: Int = 92
 
     private val displayDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
     private val flexibleFormatters: List<DateTimeFormatter> = listOf(
@@ -87,11 +90,16 @@ object TransitPassLogic {
 
     fun serializePasses(passes: List<TransitPass>): String =
         passes.joinToString(separator = "\n") { pass ->
-            listOf(
-                escapeField(pass.id),
-                escapeField(pass.name),
-                pass.expiryDate.toString(),
-            ).joinToString(separator = "\t")
+            val fields = buildList {
+                add(escapeField(pass.id))
+                add(escapeField(pass.name))
+                add(pass.expiryDate.toString())
+                val cleanMedia = pass.mediaPath?.trim()?.takeIf { it.isNotEmpty() }
+                if (cleanMedia != null) {
+                    add(escapeField(cleanMedia))
+                }
+            }
+            fields.joinToString(separator = "\t")
         }
 
     fun deserializePasses(raw: String?): List<TransitPass> {
@@ -100,16 +108,57 @@ object TransitPassLogic {
         raw.lineSequence().forEach { line ->
             if (line.isBlank()) return@forEach
             val parts = line.split('\t')
-            if (parts.size != 3) return@forEach
+            if (parts.size < 3) return@forEach
             val id = unescapeField(parts[0]).trim()
             val name = unescapeField(parts[1]).trim()
             val date = runCatching { LocalDate.parse(parts[2].trim()) }.getOrNull()
+            val mediaPath = parts.getOrNull(3)
+                ?.let { unescapeField(it).trim() }
+                ?.takeIf { it.isNotEmpty() }
             if (id.isNotEmpty() && name.isNotEmpty() && date != null) {
-                parsed += TransitPass(id = id, name = name, expiryDate = date)
+                parsed += TransitPass(
+                    id = id,
+                    name = name,
+                    expiryDate = date,
+                    mediaPath = mediaPath,
+                )
             }
         }
         return sortByExpiry(parsed)
     }
+
+    fun computeInSampleSize(
+        width: Int,
+        height: Int,
+        maxDimension: Int = MAX_MEDIA_DIMENSION_PX,
+    ): Int {
+        if (width <= 0 || height <= 0 || maxDimension <= 0) return 1
+        var sampleSize = 1
+        val largest = maxOf(width, height)
+        while (largest / (sampleSize * 2) >= maxDimension) {
+            sampleSize *= 2
+        }
+        return sampleSize
+    }
+
+    fun computeScaledDimensions(
+        width: Int,
+        height: Int,
+        maxDimension: Int = MAX_MEDIA_DIMENSION_PX,
+    ): Pair<Int, Int> {
+        if (width <= 0 || height <= 0 || maxDimension <= 0) return width to height
+        val largest = maxOf(width, height)
+        if (largest <= maxDimension) return width to height
+        val scale = maxDimension.toDouble() / largest.toDouble()
+        val scaledWidth = (width * scale).toInt().coerceAtLeast(1)
+        val scaledHeight = (height * scale).toInt().coerceAtLeast(1)
+        return scaledWidth to scaledHeight
+    }
+
+    fun sanitizeMediaFileId(passId: String): String =
+        passId.trim()
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .ifEmpty { "pass" }
 
     private fun escapeField(value: String): String =
         value

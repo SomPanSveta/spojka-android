@@ -421,6 +421,7 @@ internal fun buildTransitLeg(
         intermediateStops = intermediates,
         wheelchairAccessible = meta.wheelchairAccessible,
         bikesAllowed = meta.bikesAllowed,
+        bikesAllowedCode = meta.bikesAllowedCode,
         scheduledStartTimeSec = startSec,
         scheduledEndTimeSec = endSec,
         delaySeconds = null,

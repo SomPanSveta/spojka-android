@@ -22,6 +22,7 @@
     <string name="search_parameters_title">Parametry hledání</string>
     <string name="search_param_direct_only">Jen přímé spoje</string>
     <string name="search_param_wheelchair">Jen bezbariérové spoje</string>
+    <string name="search_param_bikes">Přeprava kola</string>
     <string name="search_param_max_transfers">Max. přestupů: %1$d</string>
     <string name="search_param_min_transfer">Min. čas na přestup: %1$d min</string>
     <string name="search_param_modes">Dopravní prostředky</string>
@@ -160,6 +161,9 @@
 
     <!-- Quick Wheelchair Chip & Elevator Outages -->
     <string name="search_chip_wheelchair">Bezbariérové</string>
+    <string name="search_chip_bikes">S kolem</string>
+    <string name="stop_disambig_platform_short">Nást.</string>
+    <string name="stop_disambig_direction_prefix">směr</string>
     <string name="detail_elevator_outage_title">Výpadek výtahu na trase</string>
     <string name="detail_elevator_outage_item">%1$s: %2$s</string>
 

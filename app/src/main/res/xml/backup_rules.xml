@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 6–11 (API 23–30) Auto Backup rules: same exclusions as data_extraction_rules.xml. -->
+<!-- Android 6–11 (API 23–30) Auto Backup allowlist: backs up user metadata & prefs only.
+     Using explicit <include> rules automatically excludes huge regions/ & offline_schemas/ caches. -->
 <full-backup-content>
-    <exclude domain="file" path="regions/" />
-    <exclude domain="file" path="offline_schemas/" />
+    <include domain="database" path="app_meta.db" />
+    <include domain="sharedpref" path="spojka_transit_passes.xml" />
+    <include domain="sharedpref" path="spojka_starred_trips.xml" />
 </full-backup-content>

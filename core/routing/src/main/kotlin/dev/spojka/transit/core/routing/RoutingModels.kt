@@ -111,6 +111,7 @@ data class RoutingPreferences(
     val maxWalkDistanceMeters: Int = 600,
     val walkSpeedMps: Double = 1.35,
     val wheelchairOnly: Boolean = false,
+    val bikesOnly: Boolean = false,
     /**
      * When `false` (default), access/egress walking legs from GPS/address to the boarding stop
      * and from the alighting stop to the destination are excluded so itinerary departure/arrival
@@ -227,6 +228,7 @@ sealed interface ItineraryLeg {
         val intermediateStops: List<IntermediateStop> = emptyList(),
         val wheelchairAccessible: Boolean = false,
         val bikesAllowed: Boolean = false,
+        val bikesAllowedCode: Int = if (bikesAllowed) 1 else 0,
         val scheduledStartTimeSec: Int = startTimeSec,
         val scheduledEndTimeSec: Int = endTimeSec,
         val delaySeconds: Int? = null,

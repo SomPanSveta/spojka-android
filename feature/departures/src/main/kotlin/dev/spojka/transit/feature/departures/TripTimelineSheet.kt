@@ -33,6 +33,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -47,7 +48,10 @@ import dev.spojka.transit.core.model.VehiclePositionSource
 import dev.spojka.transit.core.ui.components.DelayBadge
 import dev.spojka.transit.core.ui.components.LineBadge
 import dev.spojka.transit.core.ui.components.PulsingLiveDot
+import dev.spojka.transit.core.ui.components.RemainingStopsPill
 import dev.spojka.transit.core.ui.components.SkeletonList
+import dev.spojka.transit.core.ui.components.StopIndexBadge
+import dev.spojka.transit.core.ui.components.StopProgressFormatter
 import dev.spojka.transit.core.ui.components.VehicleSourceBadge
 import dev.spojka.transit.core.ui.theme.TransportModeStyles
 
@@ -109,12 +113,32 @@ fun TripTimelineBottomSheet(
                 VehicleSourceBadge(source = state.vehicleSource)
             }
 
-            if (state.occupancyStatus != OccupancyStatus.UNKNOWN) {
+            val currentOrNextIndex = remember(state.rows) {
+                state.rows.indexOfFirst { it.status == TripStopStatus.CURRENT }.takeIf { it >= 0 }
+                    ?: state.rows.indexOfFirst { it.status != TripStopStatus.PASSED }.takeIf { it >= 0 }
+            }
+            val remainingStops = remember(state.rows.size, currentOrNextIndex) {
+                if (state.rows.isNotEmpty() && currentOrNextIndex != null) {
+                    StopProgressFormatter.remainingStopsCount(state.rows.size, currentOrNextIndex)
+                } else {
+                    null
+                }
+            }
+            if (remainingStops != null || state.occupancyStatus != OccupancyStatus.UNKNOWN) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    DepartureOccupancyBadge(status = state.occupancyStatus)
+                    if (remainingStops != null) {
+                        RemainingStopsPill(
+                            remainingStops = remainingStops,
+                            isLive = state.vehicleSource == VehiclePositionSource.LIVE_GPS,
+                        )
+                    }
+                    if (state.occupancyStatus != OccupancyStatus.UNKNOWN) {
+                        DepartureOccupancyBadge(status = state.occupancyStatus)
+                    }
                 }
             }
 
@@ -213,6 +237,15 @@ fun TripTimelineBottomSheet(
                                         )
                                     }
                                 }
+
+                                Spacer(Modifier.width(6.dp))
+
+                                StopIndexBadge(
+                                    stopNumber = StopProgressFormatter.stopNumber(idx),
+                                    accentColor = modeStyle.badgeColor,
+                                    isHighlighted = isCurrent,
+                                    isPassed = isPassed,
+                                )
 
                                 Spacer(Modifier.width(8.dp))
 

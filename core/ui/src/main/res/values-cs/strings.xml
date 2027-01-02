@@ -112,4 +112,14 @@
     <string name="quick_region_switch_title">Aktivní jízdní řád</string>
     <string name="quick_region_manage_all">Přidat nebo spravovat jízdní řády</string>
     <string name="quick_region_switch_cd">Přepnout aktivní region</string>
+
+    <!-- Stop Progress & Numbered Stops -->
+    <string name="stops_remaining_final">Cílová zastávka</string>
+    <string name="stops_remaining_one">Zbývá 1 zastávka</string>
+    <string name="stops_remaining_few">Zbývají %1$d zastávky</string>
+    <string name="stops_remaining_other">Zbývá %1$d zastávek</string>
+    <string name="stops_total_one">1 zastávka</string>
+    <string name="stops_total_few">%1$d zastávky</string>
+    <string name="stops_total_other">%1$d zastávek</string>
+    <string name="stop_index_cd">Zastávka %1$d</string>
 </resources>

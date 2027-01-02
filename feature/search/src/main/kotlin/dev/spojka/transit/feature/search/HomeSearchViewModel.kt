@@ -116,6 +116,9 @@ data class HomeSearchUiState(
 ) {
     val canSearch: Boolean
         get() = activeRegion != null && (origin != null || (useMyLocationAsOrigin && currentLocation != null)) && destination != null
+
+    val bikesOnly: Boolean
+        get() = preferences.bikesOnly
 }
 
 class HomeSearchViewModel(
@@ -177,6 +180,7 @@ class HomeSearchViewModel(
                             minTransferTimeSec = settings.minTransferTimeSec,
                             walkSpeedMps = settings.walkingSpeedMps,
                             wheelchairOnly = settings.wheelchairAccessibleOnly,
+                            bikesOnly = settings.bikesOnly,
                             includeWalkingTime = settings.includeWalkingTime,
                         ),
                     )
@@ -558,6 +562,10 @@ class HomeSearchViewModel(
 
     fun toggleWheelchairOnly() {
         updatePreferences { it.copy(wheelchairOnly = !it.wheelchairOnly) }
+    }
+
+    fun toggleBikesOnly() {
+        updatePreferences { it.copy(bikesOnly = !it.bikesOnly) }
     }
 
     fun getCarrierApps(regionId: String): List<CarrierAppLink> =

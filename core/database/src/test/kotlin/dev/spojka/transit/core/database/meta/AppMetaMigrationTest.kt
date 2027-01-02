@@ -434,6 +434,43 @@ class AppMetaMigrationTest {
         }
     }
 
+    @Test
+    fun `MIGRATION_6_7 adds bikes_only defaulting to false without losing preferences`() {
+        DriverManager.getConnection("jdbc:sqlite::memory:").use { conn ->
+            createV1Schema(conn)
+            seedV1UserData(conn)
+
+            val proxyDb = createExecSqlProxy(conn)
+            AppMetaDatabase.MIGRATION_1_2.migrate(proxyDb)
+            AppMetaDatabase.MIGRATION_2_3.migrate(proxyDb)
+            AppMetaDatabase.MIGRATION_3_4.migrate(proxyDb)
+            AppMetaDatabase.MIGRATION_4_5.migrate(proxyDb)
+            AppMetaDatabase.MIGRATION_5_6.migrate(proxyDb)
+
+            assertEquals(6, AppMetaDatabase.MIGRATION_6_7.startVersion)
+            assertEquals(7, AppMetaDatabase.MIGRATION_6_7.endVersion)
+            AppMetaDatabase.MIGRATION_6_7.migrate(proxyDb)
+
+            conn.createStatement().use { st ->
+                st.executeQuery("SELECT active_region_id, bikes_only FROM user_preferences WHERE id = 1").use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals("cz_brno_jmk", rs.getString(1))
+                    assertEquals(0, rs.getInt(2))
+                }
+                st.execute("UPDATE user_preferences SET bikes_only = 1 WHERE id = 1")
+                st.executeQuery("SELECT bikes_only FROM user_preferences WHERE id = 1").use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals(1, rs.getInt(1))
+                }
+            }
+
+            val roundTrip = UserPreferencesEntity.fromAppSettings(AppSettings(bikesOnly = true))
+            assertTrue(roundTrip.bikesOnly)
+            assertTrue(roundTrip.toAppSettings().bikesOnly)
+            assertTrue(roundTrip.toModel().bikesOnly)
+        }
+    }
+
     private fun createV1Schema(conn: Connection) {
         conn.createStatement().use { st ->
             st.execute(

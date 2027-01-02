@@ -96,6 +96,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import dev.spojka.transit.core.database.region.StopDisambiguationFormatter
 import dev.spojka.transit.core.database.region.StopGroup
 import dev.spojka.transit.core.model.ElevatorOutage
 import dev.spojka.transit.core.model.GtfsTime
@@ -440,8 +441,21 @@ fun DeparturesBoardContent(
                         }
                     }
                     if (state.searchResults.isNotEmpty()) {
+                        val visibleResults = state.searchResults.take(6)
+                        val duplicateNames = remember(visibleResults) {
+                            StopDisambiguationFormatter.findDuplicateNormalizedNames(visibleResults)
+                        }
+                        val platformPrefix = stringResource(R.string.dep_disambig_platform_short)
+                        val directionPrefix = stringResource(R.string.dep_disambig_direction_prefix)
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            state.searchResults.take(6).forEach { group ->
+                            visibleResults.forEach { group ->
+                                val isDuplicate = StopDisambiguationFormatter.normalizedNameKey(group.primaryStop) in duplicateNames
+                                val disambigSubtitle = StopDisambiguationFormatter.formatGroupSubtitle(
+                                    group = group,
+                                    isDuplicateName = isDuplicate,
+                                    platformPrefix = platformPrefix,
+                                    directionPrefix = directionPrefix,
+                                )
                                 Surface(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -453,11 +467,27 @@ fun DeparturesBoardContent(
                                     shape = RoundedCornerShape(12.dp),
                                     color = MaterialTheme.colorScheme.surfaceContainer,
                                 ) {
-                                    Text(
-                                        text = group.primaryStop.stopName,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                    )
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Text(
+                                            text = group.primaryStop.stopName,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (disambigSubtitle != null) {
+                                            Text(
+                                                text = disambigSubtitle,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

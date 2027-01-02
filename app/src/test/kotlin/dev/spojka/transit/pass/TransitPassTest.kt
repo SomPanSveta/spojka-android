@@ -106,5 +106,60 @@ class TransitPassTest {
         assertEquals("Žiak / Študent – Trenčín", decoded[0].name)
         assertEquals("id-1", decoded[1].id)
         assertEquals("Električenka\tZóna 100+101\\Brno", decoded[1].name)
+        assertNull(decoded[0].mediaPath)
+        assertNull(decoded[1].mediaPath)
+    }
+
+    @Test
+    fun `serialization supports optional mediaPath and stays backwards-compatible with old 3-column passes`() {
+        val legacyRaw = "old-1\tStarý mesačník\t2026-07-01"
+        val legacyDecoded = TransitPassLogic.deserializePasses(legacyRaw)
+        assertEquals(1, legacyDecoded.size)
+        assertEquals("old-1", legacyDecoded[0].id)
+        assertEquals("Starý mesačník", legacyDecoded[0].name)
+        assertNull(legacyDecoded[0].mediaPath)
+
+        val mixed = listOf(
+            TransitPass("p-1", "Bratislava IDS BK", LocalDate.of(2026, 9, 1), "/data/user/0/dev.spojka.transit/files/pass_media/p-1.jpg"),
+            TransitPass("p-2", "Brno Šalinkarta", LocalDate.of(2026, 8, 1), null),
+        )
+        val decoded = TransitPassLogic.deserializePasses(TransitPassLogic.serializePasses(mixed))
+        assertEquals(2, decoded.size)
+        assertEquals("p-2", decoded[0].id)
+        assertNull(decoded[0].mediaPath)
+        assertEquals("p-1", decoded[1].id)
+        assertEquals("/data/user/0/dev.spojka.transit/files/pass_media/p-1.jpg", decoded[1].mediaPath)
+    }
+
+    @Test
+    fun `storage deletes cached media file when pass is deleted or media is removed`() {
+        val deletedPaths = mutableListOf<String>()
+        val storage = TransitPassStorage(
+            store = FakeKeyValueStore(),
+            onDeleteMedia = { deletedPaths += it },
+        )
+
+        storage.upsert(TransitPass("p-1", "IDS BK", LocalDate.of(2026, 10, 1), "/tmp/pass_media/p-1.jpg"))
+        assertTrue(deletedPaths.isEmpty())
+
+        // Removing image deletes the old cached file
+        storage.upsert(TransitPass("p-1", "IDS BK", LocalDate.of(2026, 10, 1), null))
+        assertEquals(listOf("/tmp/pass_media/p-1.jpg"), deletedPaths)
+
+        // Attaching again then deleting the pass deletes the cached file
+        storage.upsert(TransitPass("p-1", "IDS BK", LocalDate.of(2026, 10, 1), "/tmp/pass_media/p-1-new.jpg"))
+        storage.delete("p-1")
+        assertEquals(listOf("/tmp/pass_media/p-1.jpg", "/tmp/pass_media/p-1-new.jpg"), deletedPaths)
+    }
+
+    @Test
+    fun `computeInSampleSize and computeScaledDimensions bound images to 2048px`() {
+        assertEquals(1, TransitPassLogic.computeInSampleSize(1024, 768))
+        assertEquals(2, TransitPassLogic.computeInSampleSize(4096, 3072))
+        assertEquals(4, TransitPassLogic.computeInSampleSize(8192, 4096))
+
+        assertEquals(1200 to 900, TransitPassLogic.computeScaledDimensions(1200, 900))
+        assertEquals(2048 to 1536, TransitPassLogic.computeScaledDimensions(4096, 3072))
+        assertEquals(1024 to 2048, TransitPassLogic.computeScaledDimensions(2000, 4000))
     }
 }

@@ -418,6 +418,7 @@ fun ConnectionDetailScreen(
                             activeLeg = leg,
                             carouselLegs = carouselItems,
                             liveVehicleStops = liveVehicleStops,
+                            currentEffectiveNowSec = currentEffectiveNowSec,
                             expanded = expandedIntermediates[idx] == true,
                             isShifting = shiftingLegIndex == idx,
                             showSwipeHint = hasTransfers,

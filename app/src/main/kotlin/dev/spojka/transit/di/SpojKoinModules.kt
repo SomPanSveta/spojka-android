@@ -35,6 +35,9 @@ import dev.spojka.transit.feature.regions.RegionsRepository
 import dev.spojka.transit.feature.regions.RegionsViewModel
 import dev.spojka.transit.feature.search.featureSearchModule
 import dev.spojka.transit.feature.widget.featureWidgetModule
+import dev.spojka.transit.backup.AndroidSpojkaBackupDataSource
+import dev.spojka.transit.backup.SpojkaBackupDataSource
+import dev.spojka.transit.backup.SpojkaBackupManager
 import dev.spojka.transit.billing.BillingGateway
 import dev.spojka.transit.billing.BillingGatewayFactory
 import dev.spojka.transit.billing.EntitlementPreferences
@@ -256,6 +259,17 @@ val appShellModule = module {
         )
     }
     single<EntitlementChecker> { get<SpojkaPlusController>() }
+    single<SpojkaBackupDataSource> {
+        AndroidSpojkaBackupDataSource(
+            context = androidContext(),
+            appMetaDatabase = get(),
+            favoriteStopDao = get(),
+            pinnedShortcutDao = get(),
+            pinnedRouteDao = get(),
+            userPreferencesDao = get(),
+        )
+    }
+    single { SpojkaBackupManager(dataSource = get()) }
     viewModel {
         MoreOverviewViewModel(
             installedRegionDao = get(),

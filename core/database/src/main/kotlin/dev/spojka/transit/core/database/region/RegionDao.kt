@@ -40,6 +40,8 @@ data class StopGroup(
     val primaryStop: Stop,
     val platforms: List<Stop>,
     val routeTypes: List<RouteType> = emptyList(),
+    val typicalHeadsigns: List<String> = emptyList(),
+    val platformHeadsigns: Map<String, List<String>> = emptyMap(),
 ) {
     val allStopIds: List<String>
         get() = (listOf(primaryStop.stopId) + platforms.map { it.stopId }).distinct()
@@ -124,6 +126,27 @@ data class BatchTripMeta(
 class RegionDao(
     private val db: ReadOnlySqlDatabase,
 ) {
+
+    /**
+     * Checks `PRAGMA table_info(trips)` once per DAO/connection so older prebuilt SQLite DBs
+     * lacking `bikes_allowed` never crash on bike-aware queries.
+     */
+    val hasBikesAllowedColumn: Boolean by lazy(LazyThreadSafetyMode.NONE) {
+        runCatching {
+            db.rawQuery("PRAGMA table_info(trips)").use { cursor ->
+                while (cursor.moveToNext()) {
+                    val colName = cursor.getString(1)
+                    if (colName.equals("bikes_allowed", ignoreCase = true)) {
+                        return@use true
+                    }
+                }
+                false
+            }
+        }.getOrDefault(false)
+    }
+
+    private val bikesAllowedSelectExpr: String
+        get() = if (hasBikesAllowedColumn) "COALESCE(t.bikes_allowed, 0)" else "0"
 
     fun getFeedMeta(): FeedMeta {
         val map = mutableMapOf<String, String>()
@@ -326,7 +349,92 @@ class RegionDao(
         }
 
         val topGroups = groups.take(limit)
-        return enrichStopGroupsWithRouteTypes(topGroups)
+        val withModes = enrichStopGroupsWithRouteTypes(topGroups)
+        return enrichStopGroupsWithHeadsigns(withModes)
+    }
+
+    /**
+     * Returns up to [limit] distinct non-blank `trip_headsign` values departing from [stopId]
+     * (excluding drop-off-only stops and preferring destinations distinct from [excludeStopName]).
+     */
+    fun getTypicalHeadsignsForStop(
+        stopId: String,
+        limit: Int = 2,
+        excludeStopName: String? = null,
+    ): List<String> {
+        if (stopId.isBlank() || limit <= 0) return emptyList()
+        val fetchLimit = (limit + 1).coerceAtLeast(limit)
+        val sql = """
+            SELECT DISTINCT t.trip_headsign
+            FROM stop_times st
+            JOIN trips t ON t.trip_id = st.trip_id
+            WHERE st.stop_id = ?
+              AND t.trip_headsign IS NOT NULL
+              AND trim(t.trip_headsign) != ''
+              AND st.pickup_type != 1
+            LIMIT ?
+        """.trimIndent()
+        val raw = runCatching {
+            db.rawQuery(sql, arrayOf(stopId, fetchLimit.toString())).use { cursor ->
+                buildList(fetchLimit) {
+                    while (cursor.moveToNext()) {
+                        cursor.getString(0)?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
+                    }
+                }
+            }
+        }.getOrDefault(emptyList())
+
+        if (raw.isEmpty()) return emptyList()
+        val excluded = excludeStopName?.trim()?.takeIf { it.isNotEmpty() }
+        val filtered = if (excluded != null) {
+            raw.filterNot { it.equals(excluded, ignoreCase = true) }
+        } else {
+            raw
+        }
+        return (filtered.ifEmpty { raw }).distinct().take(limit)
+    }
+
+    private fun enrichStopGroupsWithHeadsigns(groups: List<StopGroup>): List<StopGroup> {
+        if (groups.isEmpty()) return groups
+        return groups.map { group ->
+            val stopName = group.primaryStop.stopName
+            val perPlatform = LinkedHashMap<String, List<String>>()
+            val groupHeadsigns = LinkedHashSet<String>()
+
+            val platformsToProbe = group.platforms.take(MAX_PLATFORMS_FOR_HEADSIGN_PROBE)
+            for (platform in platformsToProbe) {
+                val headsigns = getTypicalHeadsignsForStop(
+                    stopId = platform.stopId,
+                    limit = 2,
+                    excludeStopName = stopName,
+                )
+                if (headsigns.isNotEmpty()) {
+                    perPlatform[platform.stopId] = headsigns
+                    for (hs in headsigns) {
+                        if (groupHeadsigns.size < 2) {
+                            groupHeadsigns.add(hs)
+                        }
+                    }
+                }
+            }
+
+            if (groupHeadsigns.isEmpty() && group.primaryStop.locationType == 0 && group.primaryStop.stopId !in perPlatform) {
+                val primaryHeadsigns = getTypicalHeadsignsForStop(
+                    stopId = group.primaryStop.stopId,
+                    limit = 2,
+                    excludeStopName = stopName,
+                )
+                if (primaryHeadsigns.isNotEmpty()) {
+                    perPlatform[group.primaryStop.stopId] = primaryHeadsigns
+                    groupHeadsigns.addAll(primaryHeadsigns.take(2))
+                }
+            }
+
+            group.copy(
+                typicalHeadsigns = groupHeadsigns.toList(),
+                platformHeadsigns = perPlatform,
+            )
+        }
     }
 
     /**
@@ -763,7 +871,7 @@ class RegionDao(
                 SELECT t.trip_id, st1.stop_sequence, st2.stop_sequence,
                        st1.departure_sec, st2.arrival_sec,
                        COALESCE(t.trip_headsign, ''), t.shape_id,
-                       t.wheelchair_accessible, t.bikes_allowed
+                       t.wheelchair_accessible, $bikesAllowedSelectExpr
                 FROM trips t
                 JOIN stop_times st1 ON st1.trip_id = t.trip_id
                   AND st1.stop_id IN ($fromPh)
@@ -1167,7 +1275,7 @@ class RegionDao(
             SELECT st.trip_id, t.route_id, r.route_short_name, r.route_type,
                    r.route_color, r.route_text_color, COALESCE(t.trip_headsign, r.route_long_name, ''),
                    st.stop_id, s.platform_code, st.departure_sec,
-                   t.wheelchair_accessible, t.bikes_allowed
+                   t.wheelchair_accessible, $bikesAllowedSelectExpr
             FROM stop_times st
             JOIN trips t ON t.trip_id = st.trip_id
             JOIN routes r ON r.route_id = t.route_id
@@ -1383,6 +1491,7 @@ class RegionDao(
 
     companion object {
         private const val GROUP_PROXIMITY_METERS = 250.0
+        private const val MAX_PLATFORMS_FOR_HEADSIGN_PROBE = 12
 
         fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double =
             GeoCoordinates.haversineMeters(lat1, lon1, lat2, lon2)

@@ -18,6 +18,8 @@
     <string name="dep_action_from_here">Odtiaľto</string>
     <string name="dep_action_to_here">Sem</string>
     <string name="dep_platform_label">Nást. %1$s</string>
+    <string name="dep_disambig_platform_short">Nást.</string>
+    <string name="dep_disambig_direction_prefix">smer</string>
     <string name="dep_countdown_now">&lt; 1 min</string>
     <string name="dep_countdown_minutes">o %1$d min</string>
     <string name="dep_countdown_hours_min">o %1$d h %2$d min</string>

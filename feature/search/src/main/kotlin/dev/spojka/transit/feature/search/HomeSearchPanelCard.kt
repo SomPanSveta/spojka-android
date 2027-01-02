@@ -29,6 +29,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Accessible
+import androidx.compose.material.icons.automirrored.rounded.DirectionsBike
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
@@ -115,6 +116,7 @@ internal fun HomeSearchPanelCard(
     onQuickPlusMin: (Int) -> Unit,
     onTomorrowMorning: () -> Unit,
     onToggleWheelchair: () -> Unit,
+    onToggleBikes: () -> Unit = {},
     onOpenParameters: () -> Unit,
     onSearchClick: () -> Unit,
     onCrossRegionPlacePicked: (regionId: String, place: RoutePlace) -> Unit = { _, _ -> },
@@ -630,11 +632,27 @@ internal fun HomeSearchPanelCard(
                 },
                 label = { Text(stringResource(R.string.search_chip_wheelchair)) },
             )
+            FilterChip(
+                selected = state.preferences.bikesOnly,
+                onClick = onToggleBikes,
+                shape = RoundedCornerShape(50),
+                border = null,
+                colors = filterChipColors,
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.DirectionsBike,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                label = { Text(stringResource(R.string.search_chip_bikes)) },
+            )
         }
 
         // Compact bottom action bar: circular Tune button + stadium pill Primary Search CTA
         val hasActiveCustomFilters = state.preferences.maxTransfers < 3 ||
             state.preferences.wheelchairOnly ||
+            state.preferences.bikesOnly ||
             state.preferences.allowedRouteTypes.isNotEmpty()
         Row(
             modifier = Modifier.fillMaxWidth(),

@@ -5,6 +5,18 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.36.0] - 2027-01-02
+
+### Added
+- **Numbered stops (1, 2, 3…) & remaining stops countdown (`StopProgressFormatter`, `StopProgressComponents`, `ConnectionDetailScreen`, `TripTimelineSheet`, `MapBottomSheets`):** numbered every stop on transit legs, trip timelines, and the live vehicle bottom sheet, with proper SK/CS pluralized *"Zostáva X zastávok"* / *"Zbývá X zastávek"* pills.
+- **Offline Ticket Wallet (*Peňaženka na môj lístok*, `TransitPass`, `TransitPassStorage`, `TransitPassCard`):** attach a QR code or ticket screenshot to any saved transit pass (safely downscaled and stored in offline internal storage `pass_media/`), with a 1-tap full-screen high-contrast viewer that temporarily boosts screen brightness for underground/offline ticket inspections.
+- **"S bicyklom" (`bikes_allowed`) search filter (`UserModels`, `AppMetaDatabase` `MIGRATION_6_7`, `RegionDao`, `RaptorForwardSearch`, `RaptorReverseSearch`, `HomeSearchPanelCard`, `HomeSearchDialogs`):** added a bike-friendly filter toggle in search parameters and quick chips, defensive `PRAGMA table_info(trips)` reading for legacy region DBs, and forward/reverse RAPTOR filtering.
+- **1-tap JSON Backup / Restore & Google Drive backup (`SpojkaBackupManager`, `SpojkaBackupCard`, `SpojAppShell`, `backup_rules.xml`, `data_extraction_rules.xml`):** export/import favorites, Home/Work shortcuts, pinned routes, starred trips, transit passes, and preferences via Android SAF (native Google Drive support) or 1-tap share, plus explicit Android Cloud Auto Backup allowlist rules.
+- **Same-name stop disambiguation (`StopDisambiguationFormatter`, `RegionDao`, `PlaceSearchSheet`, `HomeSearchScreen`, `DeparturesScreen`):** displays concise platform and typical direction/headsign subtitles (e.g. `Nást. A · smer Centrum`) when searching stops with identical names.
+
+### Fixed
+- **Stop nagging for GPS permission on every launch (`StartupLocationPermissionGate`, `MainActivity`):** remembers that startup location permission was already requested and only prompts again when the user explicitly taps a GPS button.
+
 ## [0.35.1] - 2027-01-02
 
 ### Added

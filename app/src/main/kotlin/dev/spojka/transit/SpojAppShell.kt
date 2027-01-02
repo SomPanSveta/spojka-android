@@ -137,6 +137,7 @@ import dev.spojka.transit.feature.regions.RegionsScreen
 import dev.spojka.transit.feature.regions.RegionsViewModel
 import dev.spojka.transit.feature.regions.SettingsScreen
 import dev.spojka.transit.feature.regions.launchApkInstaller
+import dev.spojka.transit.backup.SpojkaBackupCard
 import dev.spojka.transit.billing.SpojkaPlusController
 import dev.spojka.transit.billing.SpojkaPlusDialog
 import dev.spojka.transit.billing.SpojkaPlusEntryCard
@@ -1140,30 +1141,36 @@ private fun MoreHubScreen(
                 onDismissDelete = regionsViewModel::dismissDeleteRegion,
             )
 
-            MoreSubTab.SETTINGS -> SettingsScreen(
-                settings = regionsState.settings,
-                onThemeModeChange = regionsViewModel::updateThemeMode,
-                onDynamicColorChange = regionsViewModel::updateDynamicColor,
-                onSearchBarAtBottomChange = regionsViewModel::updateSearchBarAtBottom,
-                onLanguageChange = { newLang ->
-                    regionsViewModel.updateAppLanguage(newLang)
-                    LocaleHelper.applyLanguage(context, newLang)
-                },
-                onAutoUpdateChange = regionsViewModel::updateAutoUpdateEnabled,
-                onWifiOnlyChange = regionsViewModel::updateWifiOnlyUpdates,
-                onIncludeWalkingTimeChange = regionsViewModel::updateIncludeWalkingTime,
-                onWheelchairOnlyChange = regionsViewModel::updateWheelchairOnly,
-                onMaxTransfersChange = regionsViewModel::updateMaxTransfers,
-                onMinTransferTimeChange = regionsViewModel::updateMinTransferTimeSec,
-                onWalkingSpeedChange = regionsViewModel::updateWalkingSpeedMps,
-                currentVersionName = regionsState.currentVersionName,
-                appUpdateState = regionsState.appUpdateState,
-                onCheckAppUpdate = regionsViewModel::checkForAppUpdate,
-                apkDownloadState = regionsState.apkDownloadState,
-                onDownloadApk = regionsViewModel::downloadAppUpdate,
-                onResetApkDownload = regionsViewModel::resetApkDownload,
-                showAppUpdateSection = BuildConfig.ENABLE_SELF_UPDATE,
-            )
+            MoreSubTab.SETTINGS -> Column(modifier = Modifier.fillMaxSize()) {
+                SpojkaBackupCard(
+                    modifier = Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 4.dp),
+                )
+                SettingsScreen(
+                    settings = regionsState.settings,
+                    onThemeModeChange = regionsViewModel::updateThemeMode,
+                    onDynamicColorChange = regionsViewModel::updateDynamicColor,
+                    onSearchBarAtBottomChange = regionsViewModel::updateSearchBarAtBottom,
+                    onLanguageChange = { newLang ->
+                        regionsViewModel.updateAppLanguage(newLang)
+                        LocaleHelper.applyLanguage(context, newLang)
+                    },
+                    onAutoUpdateChange = regionsViewModel::updateAutoUpdateEnabled,
+                    onWifiOnlyChange = regionsViewModel::updateWifiOnlyUpdates,
+                    onIncludeWalkingTimeChange = regionsViewModel::updateIncludeWalkingTime,
+                    onWheelchairOnlyChange = regionsViewModel::updateWheelchairOnly,
+                    onMaxTransfersChange = regionsViewModel::updateMaxTransfers,
+                    onMinTransferTimeChange = regionsViewModel::updateMinTransferTimeSec,
+                    onWalkingSpeedChange = regionsViewModel::updateWalkingSpeedMps,
+                    currentVersionName = regionsState.currentVersionName,
+                    appUpdateState = regionsState.appUpdateState,
+                    onCheckAppUpdate = regionsViewModel::checkForAppUpdate,
+                    apkDownloadState = regionsState.apkDownloadState,
+                    onDownloadApk = regionsViewModel::downloadAppUpdate,
+                    onResetApkDownload = regionsViewModel::resetApkDownload,
+                    showAppUpdateSection = BuildConfig.ENABLE_SELF_UPDATE,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 }

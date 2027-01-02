@@ -15,6 +15,7 @@ data class RaptorTripMeta(
     val shapeId: String?,
     val wheelchairAccessible: Boolean,
     val bikesAllowed: Boolean,
+    val bikesAllowedCode: Int = if (bikesAllowed) 1 else 0,
 )
 
 /**
@@ -45,9 +46,24 @@ class RaptorPattern(
     fun isDropOffAllowed(tripIdx: Int, stopPos: Int): Boolean =
         (pickupDropFlags[tripIdx * stopCount + stopPos].toInt() and FLAG_NO_DROPOFF) == 0
 
+    fun isTripAllowed(
+        tripIdx: Int,
+        wheelchairOnly: Boolean,
+        bikesOnly: Boolean = false,
+        requireExplicitBikeAllowed: Boolean = false,
+    ): Boolean {
+        val trip = trips[tripIdx]
+        if (wheelchairOnly && !trip.wheelchairAccessible) return false
+        if (bikesOnly) {
+            if (trip.bikesAllowedCode == 2) return false
+            if (requireExplicitBikeAllowed && !trip.bikesAllowed && trip.bikesAllowedCode != 1) return false
+        }
+        return true
+    }
+
     /**
      * Finds the earliest trip index `t` in this pattern departing at [stopPos] at or after
-     * [earliestBoardSec] that allows pickup and satisfies [wheelchairOnly].
+     * [earliestBoardSec] that allows pickup and satisfies [wheelchairOnly] and [bikesOnly].
      *
      * Uses O(log T) binary search when [isFifo] is true, falling back to an exact scan on
      * overtaking patterns.
@@ -57,6 +73,8 @@ class RaptorPattern(
         earliestBoardSec: Int,
         wheelchairOnly: Boolean,
         maxTripExclusive: Int = tripCount,
+        bikesOnly: Boolean = false,
+        requireExplicitBikeAllowed: Boolean = false,
     ): Int {
         val upper = maxTripExclusive.coerceAtMost(tripCount)
         if (upper <= 0 || stopPos >= stopCount - 1) return -1
@@ -76,7 +94,9 @@ class RaptorPattern(
             }
             var t = firstCandidate
             while (t < upper) {
-                if (isPickupAllowed(t, stopPos) && (!wheelchairOnly || trips[t].wheelchairAccessible)) {
+                if (isPickupAllowed(t, stopPos) &&
+                    isTripAllowed(t, wheelchairOnly, bikesOnly, requireExplicitBikeAllowed)
+                ) {
                     return t
                 }
                 t++
@@ -88,7 +108,7 @@ class RaptorPattern(
         var bestTrip = -1
         var bestDep = Int.MAX_VALUE
         for (t in 0 until upper) {
-            if (wheelchairOnly && !trips[t].wheelchairAccessible) continue
+            if (!isTripAllowed(t, wheelchairOnly, bikesOnly, requireExplicitBikeAllowed)) continue
             if (!isPickupAllowed(t, stopPos)) continue
             val dep = departureSec(t, stopPos)
             if (dep >= earliestBoardSec && dep < bestDep) {
@@ -101,13 +121,15 @@ class RaptorPattern(
 
     /**
      * Reverse-RAPTOR counterpart: finds the latest trip index `t` arriving at [stopPos] at or
-     * before [latestAlightSec] that allows drop-off and satisfies [wheelchairOnly].
+     * before [latestAlightSec] that allows drop-off and satisfies [wheelchairOnly] and [bikesOnly].
      */
     fun findLatestCatchableTrip(
         stopPos: Int,
         latestAlightSec: Int,
         wheelchairOnly: Boolean,
         minTripExclusive: Int = -1,
+        bikesOnly: Boolean = false,
+        requireExplicitBikeAllowed: Boolean = false,
     ): Int {
         if (tripCount <= 0 || stopPos <= 0) return -1
         val lower = (minTripExclusive + 1).coerceAtLeast(0)
@@ -128,7 +150,9 @@ class RaptorPattern(
             }
             var t = lastCandidate
             while (t >= lower) {
-                if (isDropOffAllowed(t, stopPos) && (!wheelchairOnly || trips[t].wheelchairAccessible)) {
+                if (isDropOffAllowed(t, stopPos) &&
+                    isTripAllowed(t, wheelchairOnly, bikesOnly, requireExplicitBikeAllowed)
+                ) {
                     return t
                 }
                 t--
@@ -140,7 +164,7 @@ class RaptorPattern(
         var bestTrip = -1
         var bestArr = Int.MIN_VALUE
         for (t in lower until tripCount) {
-            if (wheelchairOnly && !trips[t].wheelchairAccessible) continue
+            if (!isTripAllowed(t, wheelchairOnly, bikesOnly, requireExplicitBikeAllowed)) continue
             if (!isDropOffAllowed(t, stopPos)) continue
             val arr = arrivalSec(t, stopPos)
             if (arr <= latestAlightSec && arr > bestArr) {
@@ -199,6 +223,15 @@ class RaptorGraph(
 ) {
     val stopCount: Int get() = stops.size
     val patternCount: Int get() = patterns.size
+
+    /**
+     * True when at least one active trip in the graph explicitly advertises `bikes_allowed = 1`.
+     * When false (e.g. feeds lacking `bikes_allowed` data or containing only 0s), `bikesOnly`
+     * still excludes explicit `bikes_allowed = 2` trips without wiping out all connections.
+     */
+    val hasExplicitBikeAllowedTrips: Boolean = patterns.any { pattern ->
+        pattern.trips.any { it.bikesAllowed || it.bikesAllowedCode == 1 }
+    }
 
     fun findNearbyStops(lat: Double, lon: Double, radiusMeters: Double): List<Pair<Int, Double>> {
         if (!GeoUtils.isValidCoordinate(lat, lon) || radiusMeters <= 0.0) return emptyList()
@@ -310,6 +343,7 @@ object RaptorGraphBuilder {
             flags: ByteArray,
             count: Int,
             timeOffsetSec: Int = 0,
+            bikesAllowedCode: Int = if (bikesAllowed) 1 else 0,
         ) {
             if (count < 2) return
             val route = routesById[routeId]
@@ -342,7 +376,8 @@ object RaptorGraphBuilder {
                 headsign = resolvedHeadsign,
                 shapeId = shapeId,
                 wheelchairAccessible = wheelchairAccessible,
-                bikesAllowed = bikesAllowed,
+                bikesAllowed = bikesAllowed || bikesAllowedCode == 1,
+                bikesAllowedCode = bikesAllowedCode,
             )
 
             val key = IntArrayPatternKey(route?.routeId ?: routeId, finalStops)
@@ -755,6 +790,7 @@ object RaptorGraphBuilder {
                 flags = scratchFlags,
                 count = validCount,
                 timeOffsetSec = schedule.timeOffsetSec,
+                bikesAllowedCode = schedule.trip.bikesAllowed,
             )
         }
 

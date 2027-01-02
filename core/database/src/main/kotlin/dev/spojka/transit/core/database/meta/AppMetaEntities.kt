@@ -294,6 +294,7 @@ data class AppSettings(
     val autoUpdateEnabled: Boolean = true,
     val showEstimatedVehicles: Boolean = true,
     val wheelchairAccessibleOnly: Boolean = false,
+    val bikesOnly: Boolean = false,
     val expiryWarningDays: Int = 3,
     val themeMode: String = "SYSTEM",
     val dynamicColor: Boolean = false,
@@ -337,6 +338,8 @@ data class UserPreferencesEntity(
     val searchBarAtBottom: Boolean = false,
     @ColumnInfo(name = "include_walking_time", defaultValue = "0")
     val includeWalkingTime: Boolean = false,
+    @ColumnInfo(name = "bikes_only", defaultValue = "0")
+    val bikesOnly: Boolean = false,
 ) {
     fun toModel(): UserPreferences = UserPreferences(
         activeRegionId = activeRegionId,
@@ -344,6 +347,7 @@ data class UserPreferencesEntity(
         autoUpdateEnabled = autoUpdateEnabled,
         showEstimatedVehicles = showEstimatedVehicles,
         wheelchairAccessibleOnly = wheelchairAccessibleOnly,
+        bikesOnly = bikesOnly,
         expiryWarningDays = expiryWarningDays,
     )
 
@@ -353,6 +357,7 @@ data class UserPreferencesEntity(
         autoUpdateEnabled = autoUpdateEnabled,
         showEstimatedVehicles = showEstimatedVehicles,
         wheelchairAccessibleOnly = wheelchairAccessibleOnly,
+        bikesOnly = bikesOnly,
         expiryWarningDays = expiryWarningDays,
         themeMode = themeMode,
         dynamicColor = dynamicColor,
@@ -374,6 +379,7 @@ data class UserPreferencesEntity(
             autoUpdateEnabled = model.autoUpdateEnabled,
             showEstimatedVehicles = model.showEstimatedVehicles,
             wheelchairAccessibleOnly = model.wheelchairAccessibleOnly,
+            bikesOnly = model.bikesOnly,
             expiryWarningDays = model.expiryWarningDays,
         )
 
@@ -384,6 +390,7 @@ data class UserPreferencesEntity(
             autoUpdateEnabled = settings.autoUpdateEnabled,
             showEstimatedVehicles = settings.showEstimatedVehicles,
             wheelchairAccessibleOnly = settings.wheelchairAccessibleOnly,
+            bikesOnly = settings.bikesOnly,
             expiryWarningDays = settings.expiryWarningDays,
             themeMode = settings.themeMode,
             dynamicColor = settings.dynamicColor,

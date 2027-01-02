@@ -2,13 +2,48 @@
 
 **Spojka** (`dev.spojka.transit`) je moderná, rýchla, offline-first Android aplikácia pre cestovné poriadky verejnej dopravy v **Českej republike a na Slovensku** (MHD, regionálne autobusy a vlaky). Inšpiruje sa rýchlosťou a ergonómiou Pubtranu, pričom prináša prémiový **Material 3** dizajn, živé GPS meškania a polohy vozidiel, odsaturovanú vektorovú mapu bez poplatkov a okamžité 100 % offline vyhľadávanie spojení bez reklám.
 
-> **Aktuálna verzia:** `v0.16.2` · **Stiahnuť APK:** [GitHub Releases](https://github.com/SomPanSveta/spojka-android/releases/latest) · **Dokumentácia:** [GitHub Wiki](https://github.com/SomPanSveta/spojka-android/wiki)
+> **Aktuálna verzia:** `v0.33.1` · **Web:** [sompansveta.github.io/spojka](https://sompansveta.github.io/spojka/) · **Stiahnuť APK:** [GitHub Releases](https://github.com/SomPanSveta/spojka/releases/latest) · **Dokumentácia:** [GitHub Wiki](https://github.com/SomPanSveta/spojka/wiki)
+
+---
+
+## Ukážky aplikácie
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/01-spojenie.png" alt="Spojenia za zlomok sekundy" width="260" /><br />
+      <sub><b>Spojenie &amp; Domov / Práca</b></sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/02-vysledky.png" alt="Jasný prehľad celej cesty" width="260" /><br />
+      <sub><b>Výsledky &amp; prestupy</b></sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/03-odchody.png" alt="Presné odchody naživo" width="260" /><br />
+      <sub><b>Tabuľa odchodov</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/04-mapa.png" alt="Sleduj vozidlá v pohybe" width="260" /><br />
+      <sub><b>Živá GPS mapa</b></sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/05-linky.png" alt="Všetky linky prehľadne" width="260" /><br />
+      <sub><b>Linky a poriadky</b></sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/06-schemy.png" alt="Mapy MHD uložené offline" width="260" /><br />
+      <sub><b>Oficiálne offline PDF schémy</b></sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
 ## Stiahnutie a aktualizácie
 
-- **Release APK (`arm64-v8a`, R8 optimalizovaný):** [GitHub Releases](https://github.com/SomPanSveta/spojka-android/releases/latest) (`spojka-vX.Y.Z-arm64-v8a-release.apk`)
+- **Release APK (`arm64-v8a`, R8 optimalizovaný):** [GitHub Releases](https://github.com/SomPanSveta/spojka/releases/latest) (`spojka-vX.Y.Z-arm64-v8a-release.apk`)
 - **Automatické aktualizácie v aplikácii:** V **Viac → Nastavenia → Aktualizácia aplikácie** dokáže Spojka priamo stiahnuť najnovší podpísaný APK balíček z GitHub Releases a spustiť inštaláciu bez straty obľúbených zastávok či stiahnutých regiónov.
 - **Požiadavky:** Android 8.0+ (API 26+), odporúčané `arm64-v8a`.
 

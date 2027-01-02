@@ -5,6 +5,11 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **3D Pixel 11 Pro screenshot gallery (`docs/screenshots/01-spojenie.png` – `06-schemy.png`) & `README.md` showcase:** generated 6 angled 3D Pixel 11 Pro mockups (`1080×1920` PNG) for Google Play Store and embedded a 3×2 showcase gallery in `README.md` with updated `SomPanSveta/spojka` and GitHub Pages links.
+
 ## [0.33.1] - 2027-01-02
 
 ### Fixed

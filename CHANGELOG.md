@@ -5,6 +5,11 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.41.0] - 2027-01-02
+
+### Added
+- **Google Play In-App Updates — Flexible flow (`play` flavor only, `PlayInAppUpdateController`, `MainActivity`):** checks Google Play on launch for newer builds (including Internal Testing releases), prompts with Google Play's native Flexible update dialog while letting users continue using the app, and shows a 1-tap *Reštartovať* banner once downloaded. The `github` flavor uses a zero-dependency no-op implementation.
+
 ## [0.40.2] - 2027-01-02
 
 ### Improved

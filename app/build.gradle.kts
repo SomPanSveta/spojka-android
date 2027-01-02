@@ -12,8 +12,8 @@ android {
         applicationId = "dev.spojka.transit"
         minSdk = 26
         targetSdk = 36
-        versionCode = 119
-        versionName = "0.40.2"
+        versionCode = 120
+        versionName = "0.41.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -133,6 +133,7 @@ dependencies {
     implementation(libs.koin.androidx.workmanager)
 
     "playImplementation"(libs.play.billing.ktx)
+    "playImplementation"(libs.play.app.update.ktx)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 

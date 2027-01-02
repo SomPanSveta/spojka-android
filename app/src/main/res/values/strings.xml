@@ -38,6 +38,8 @@
     <string name="app_update_notif_channel">Aktualizácie aplikácie</string>
     <string name="app_update_notif_title">Dostupná nová verzia Spojky</string>
     <string name="app_update_notif_body">Verzia %1$s je pripravená na stiahnutie a inštaláciu.</string>
+    <string name="play_update_ready_banner">Nová verzia Spojky je pripravená</string>
+    <string name="play_update_restart_action">Reštartovať</string>
 
     <string name="spojka_plus_card_title">Spojka+ a podpora vývoja</string>
     <string name="spojka_plus_card_subtitle">Bez reklám navždy • Voliteľná podpora a pripravované pluskové funkcie</string>

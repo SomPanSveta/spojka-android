@@ -11,8 +11,26 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.spojka.transit.core.database.meta.AppSettings
@@ -22,6 +40,8 @@ import dev.spojka.transit.core.ui.locale.AppLanguage
 import dev.spojka.transit.core.ui.locale.LocaleHelper
 import dev.spojka.transit.core.ui.theme.SpojTheme
 import dev.spojka.transit.core.ui.theme.SpojThemeMode
+import dev.spojka.transit.update.PlayInAppUpdateController
+import dev.spojka.transit.update.PlayInAppUpdateFactory
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import org.koin.android.ext.android.inject
@@ -30,10 +50,15 @@ class MainActivity : ComponentActivity() {
 
     private val userPreferencesDao: UserPreferencesDao by inject()
     private val deepLinkFlow = MutableStateFlow<SpojDeepLink?>(null)
+    private lateinit var playUpdateController: PlayInAppUpdateController
 
     private val permissionsLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { /* Permissions are optional — FOSS LocationManager & notifications degrade gracefully when denied. */ }
+
+    private val playUpdateLauncher = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { /* User accepted or dismissed the Google Play Flexible update prompt. */ }
 
     override fun attachBaseContext(newBase: Context) {
         // Android 13+ localizes via LocaleManager; on Android 8–12 wrap the context with the saved language.
@@ -50,12 +75,15 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         handleDeepLinkIntent(intent)
         requestOptionalPermissionsIfNeeded()
+        playUpdateController = PlayInAppUpdateFactory.create(this)
+        playUpdateController.checkForUpdate(this, playUpdateLauncher)
 
         val settingsFlow = userPreferencesDao.observe().map { it?.toAppSettings() ?: AppSettings() }
         setContent {
             val loadedSettings by settingsFlow.collectAsStateWithLifecycle(initialValue = null)
             val settings = loadedSettings ?: AppSettings()
             val pendingDeepLink by deepLinkFlow.collectAsStateWithLifecycle()
+            val isPlayUpdateReady by playUpdateController.isUpdateDownloaded.collectAsStateWithLifecycle()
 
             // Only sync LocaleManager AFTER Room has emitted the persisted language —
             // otherwise the initial placeholder AppSettings(appLanguage="system") would
@@ -69,13 +97,68 @@ class MainActivity : ComponentActivity() {
                 themeMode = SpojThemeMode.fromStored(settings.themeMode),
                 dynamicColor = false,
             ) {
-                SpojAppShell(
-                    settings = settings,
-                    deepLinkTarget = pendingDeepLink,
-                    onDeepLinkConsumed = { deepLinkFlow.value = null },
-                )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    SpojAppShell(
+                        settings = settings,
+                        deepLinkTarget = pendingDeepLink,
+                        onDeepLinkConsumed = { deepLinkFlow.value = null },
+                    )
+                    if (isPlayUpdateReady) {
+                        Surface(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .statusBarsPadding()
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                                .fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            shadowElevation = 8.dp,
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.play_update_ready_banner),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(
+                                    onClick = { playUpdateController.completeUpdate() },
+                                    colors = ButtonDefaults.textButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.primary,
+                                    ),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.play_update_restart_action),
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::playUpdateController.isInitialized) {
+            playUpdateController.onResume(this)
+        }
+    }
+
+    override fun onDestroy() {
+        if (::playUpdateController.isInitialized) {
+            playUpdateController.onDestroy()
+        }
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {

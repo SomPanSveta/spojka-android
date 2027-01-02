@@ -76,4 +76,6 @@
     <string name="schemas_download_error_title">Schému sa nepodarilo načítať</string>
     <string name="schemas_download_error_fallback">Skontrolujte pripojenie k internetu a skúste to znova.</string>
     <string name="schemas_download_button">Stiahnuť offline (%1$s)</string>
+    <string name="settings_section_advanced">Pokročilé nastavenia</string>
+    <string name="settings_section_advanced_subtitle">Jazyk, väčšie časy odchodov, Wi-Fi a parametre vyhľadávania</string>
 </resources>

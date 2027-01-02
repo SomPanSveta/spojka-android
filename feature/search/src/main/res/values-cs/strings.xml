@@ -243,6 +243,14 @@
     <string name="home_radar_title">Radar nejbližších linek</string>
     <string name="home_radar_now">teď</string>
     <string name="home_radar_in_min">za %1$d min</string>
+    <string name="home_nearby_mode_radar">Radar</string>
+    <string name="home_nearby_mode_stops">Zastávky</string>
+
+    <!-- Compact Detail Action Row -->
+    <string name="detail_action_remind">Připomenout</string>
+    <string name="detail_action_remind_active">%1$d min</string>
+    <string name="detail_action_eta_short">Příjezd %1$s</string>
+    <string name="detail_action_ticket_short">Jízdenka</string>
 
     <!-- #6 & #7 Fare Estimate & 1-Tap Ticket CTA -->
     <string name="detail_ticket_cta_with_price">%1$s • %2$s</string>

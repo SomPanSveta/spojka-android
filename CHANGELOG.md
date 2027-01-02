@@ -5,6 +5,15 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.40.0] - 2027-01-02
+
+### Improved
+- **Unified Home Nearby Stops & Radar (`HomeSearchScreen`, `NearbyDeparturesRadar`):** merged the duplicate *Radar najbližších liniek* and *Blízke zastávky* blocks into a single clean section with a 1-tap `Radar` / `Zastávky` toggle chip in the section header.
+- **More compact Departures header (`DeparturesScreen`):** tucked the region switcher into the expanded stop switcher and condensed the stop header to show the active region as a subtle 1-line subtitle, revealing 2–3 more departures above the fold without scrolling.
+- **Floating bottom bar fade (`SpojAppShell`):** added a vertical background gradient fade behind the floating navigation pill, increased pill opacity (`0.99f`), and added a subtle border so scrolled content never clashes behind navigation icons.
+- **Compact 3-button Connection Detail action row (`ConnectionDetailScreen`):** kept *Idem týmto spojom* as the single full-width primary CTA and grouped *Pripomenúť*, *Príchod (ETA)*, and *Lístok* into one sleek 3-column horizontal action strip (with expandable reminder picker).
+- **Decluttered Settings with collapsible *Pokročilé nastavenia* (`RegionsScreen`):** surfaced the 4 everyday essentials (Theme, One-hand search bar, Auto-updates, Backup) at the top and moved secondary/power-user controls (Larger departure times, Language, Wi-Fi only, Routing defaults) into a collapsed *Pokročilé nastavenia* card.
+
 ## [0.39.0] - 2027-01-02
 
 ### Added

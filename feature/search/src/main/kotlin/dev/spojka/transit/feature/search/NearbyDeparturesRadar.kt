@@ -106,6 +106,7 @@ object NearbyRadarBuilder {
 fun NearbyDeparturesRadarStrip(
     items: List<NearbyRadarItem>,
     onOpenStop: (stopId: String) -> Unit,
+    showHeader: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     if (items.isEmpty()) return
@@ -118,12 +119,14 @@ fun NearbyDeparturesRadarStrip(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
-            text = stringResource(R.string.home_radar_title),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.semantics { heading() },
-        )
+        if (showHeader) {
+            Text(
+                text = stringResource(R.string.home_radar_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.semantics { heading() },
+            )
+        }
 
         if (items.size == 1) {
             val item = items.first()

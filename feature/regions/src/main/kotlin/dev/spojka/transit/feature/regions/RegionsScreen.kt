@@ -3,6 +3,7 @@ package dev.spojka.transit.feature.regions
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -26,6 +27,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
@@ -63,6 +66,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -920,6 +924,7 @@ fun SettingsScreen(
 
     val currentTheme = SpojThemeMode.fromStored(settings.themeMode)
     val currentLanguage = AppLanguage.fromStored(settings.appLanguage)
+    var advancedExpanded by rememberSaveable { mutableStateOf(false) }
     val floatingPillBottomClearance =
         108.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
@@ -931,16 +936,10 @@ fun SettingsScreen(
             end = 16.dp,
             bottom = floatingPillBottomClearance,
         ),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        if (backupContent != null) {
-            item(key = "settings_backup_card") {
-                backupContent()
-            }
-        }
-
-        // Appearance section
-        item {
+        // 1. Everyday essentials: Appearance + One-hand mode + Auto-updates + Backup
+        item(key = "settings_essentials") {
             SectionHeader(stringResource(R.string.settings_section_appearance))
             Spacer(Modifier.height(8.dp))
             Text(
@@ -971,114 +970,152 @@ fun SettingsScreen(
                 checked = settings.searchBarAtBottom,
                 onCheckedChange = onSearchBarAtBottomChange,
             )
-
-            SettingSwitchRow(
-                title = stringResource(dev.spojka.transit.feature.regions.R.string.settings_large_departure_times),
-                subtitle = stringResource(dev.spojka.transit.feature.regions.R.string.settings_large_departure_times_desc),
-                checked = settings.largeDepartureTimes,
-                onCheckedChange = onLargeDepartureTimesChange,
-            )
-
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = stringResource(R.string.settings_language_label),
-                style = MaterialTheme.typography.titleSmall,
-            )
-            Spacer(Modifier.height(6.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val languageLabels = listOf(
-                    AppLanguage.SYSTEM to R.string.settings_language_system,
-                    AppLanguage.SK to R.string.settings_language_sk,
-                    AppLanguage.CS to R.string.settings_language_cs,
-                )
-                languageLabels.forEach { (lang, resId) ->
-                    FilterChip(
-                        selected = currentLanguage == lang,
-                        onClick = { onLanguageChange(lang) },
-                        label = { Text(stringResource(resId)) },
-                    )
-                }
-            }
-        }
-
-        item { HorizontalDivider() }
-
-        // Offline updates section
-        item {
-            SectionHeader(stringResource(R.string.settings_section_updates))
-            Spacer(Modifier.height(6.dp))
             SettingSwitchRow(
                 title = stringResource(R.string.settings_auto_update),
                 checked = settings.autoUpdateEnabled,
                 onCheckedChange = onAutoUpdateChange,
             )
-            SettingSwitchRow(
-                title = stringResource(R.string.settings_wifi_only),
-                checked = settings.wifiOnlyUpdates,
-                onCheckedChange = onWifiOnlyChange,
-            )
         }
 
-        item { HorizontalDivider() }
+        if (backupContent != null) {
+            item(key = "settings_backup_card") {
+                backupContent()
+            }
+        }
 
-        // Routing defaults section
-        item {
-            SectionHeader(stringResource(R.string.settings_section_routing))
-            Spacer(Modifier.height(6.dp))
-            SettingSwitchRow(
-                title = stringResource(R.string.settings_include_walking_time),
-                subtitle = stringResource(R.string.settings_include_walking_time_desc),
-                checked = settings.includeWalkingTime,
-                onCheckedChange = onIncludeWalkingTimeChange,
-            )
-            SettingSwitchRow(
-                title = stringResource(R.string.settings_wheelchair_only),
-                checked = settings.wheelchairAccessibleOnly,
-                onCheckedChange = onWheelchairOnlyChange,
-            )
+        // 2. Collapsible Advanced settings (language, larger departure times, Wi-Fi only, routing defaults)
+        item(key = "settings_advanced_section") {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                ),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(role = Role.Button) { advancedExpanded = !advancedExpanded },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(RegionsR.string.settings_section_advanced),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = stringResource(RegionsR.string.settings_section_advanced_subtitle),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Icon(
+                            imageVector = if (advancedExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
 
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = stringResource(R.string.settings_max_transfers, settings.maxTransfers),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Slider(
-                value = settings.maxTransfers.toFloat(),
-                onValueChange = { onMaxTransfersChange(it.roundToInt()) },
-                valueRange = 0f..5f,
-                steps = 4,
-            )
+                    if (advancedExpanded) {
+                        HorizontalDivider()
 
-            val transferMin = (settings.minTransferTimeSec / 60).coerceIn(1, 10)
-            Text(
-                text = stringResource(R.string.settings_min_transfer_time, transferMin),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Slider(
-                value = transferMin.toFloat(),
-                onValueChange = { onMinTransferTimeChange(it.roundToInt() * 60) },
-                valueRange = 1f..10f,
-                steps = 8,
-            )
+                        SettingSwitchRow(
+                            title = stringResource(RegionsR.string.settings_large_departure_times),
+                            subtitle = stringResource(RegionsR.string.settings_large_departure_times_desc),
+                            checked = settings.largeDepartureTimes,
+                            onCheckedChange = onLargeDepartureTimesChange,
+                        )
 
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = stringResource(R.string.settings_walking_speed),
-                style = MaterialTheme.typography.titleSmall,
-            )
-            Spacer(Modifier.height(6.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val speeds = listOf(
-                    1.0 to R.string.settings_walk_slow,
-                    1.35 to R.string.settings_walk_normal,
-                    1.65 to R.string.settings_walk_fast,
-                )
-                speeds.forEach { (mps, resId) ->
-                    FilterChip(
-                        selected = kotlin.math.abs(settings.walkingSpeedMps - mps) < 0.15,
-                        onClick = { onWalkingSpeedChange(mps) },
-                        label = { Text(stringResource(resId)) },
-                    )
+                        SettingSwitchRow(
+                            title = stringResource(R.string.settings_wifi_only),
+                            checked = settings.wifiOnlyUpdates,
+                            onCheckedChange = onWifiOnlyChange,
+                        )
+
+                        Text(
+                            text = stringResource(R.string.settings_language_label),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val languageLabels = listOf(
+                                AppLanguage.SYSTEM to R.string.settings_language_system,
+                                AppLanguage.SK to R.string.settings_language_sk,
+                                AppLanguage.CS to R.string.settings_language_cs,
+                            )
+                            languageLabels.forEach { (lang, resId) ->
+                                FilterChip(
+                                    selected = currentLanguage == lang,
+                                    onClick = { onLanguageChange(lang) },
+                                    label = { Text(stringResource(resId)) },
+                                )
+                            }
+                        }
+
+                        HorizontalDivider()
+
+                        SectionHeader(stringResource(R.string.settings_section_routing))
+                        SettingSwitchRow(
+                            title = stringResource(R.string.settings_include_walking_time),
+                            subtitle = stringResource(R.string.settings_include_walking_time_desc),
+                            checked = settings.includeWalkingTime,
+                            onCheckedChange = onIncludeWalkingTimeChange,
+                        )
+                        SettingSwitchRow(
+                            title = stringResource(R.string.settings_wheelchair_only),
+                            checked = settings.wheelchairAccessibleOnly,
+                            onCheckedChange = onWheelchairOnlyChange,
+                        )
+
+                        Text(
+                            text = stringResource(R.string.settings_max_transfers, settings.maxTransfers),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Slider(
+                            value = settings.maxTransfers.toFloat(),
+                            onValueChange = { onMaxTransfersChange(it.roundToInt()) },
+                            valueRange = 0f..5f,
+                            steps = 4,
+                        )
+
+                        val transferMin = (settings.minTransferTimeSec / 60).coerceIn(1, 10)
+                        Text(
+                            text = stringResource(R.string.settings_min_transfer_time, transferMin),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Slider(
+                            value = transferMin.toFloat(),
+                            onValueChange = { onMinTransferTimeChange(it.roundToInt() * 60) },
+                            valueRange = 1f..10f,
+                            steps = 8,
+                        )
+
+                        Text(
+                            text = stringResource(R.string.settings_walking_speed),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val speeds = listOf(
+                                1.0 to R.string.settings_walk_slow,
+                                1.35 to R.string.settings_walk_normal,
+                                1.65 to R.string.settings_walk_fast,
+                            )
+                            speeds.forEach { (mps, resId) ->
+                                FilterChip(
+                                    selected = kotlin.math.abs(settings.walkingSpeedMps - mps) < 0.15,
+                                    onClick = { onWalkingSpeedChange(mps) },
+                                    label = { Text(stringResource(resId)) },
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

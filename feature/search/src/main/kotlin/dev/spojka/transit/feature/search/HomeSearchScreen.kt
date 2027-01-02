@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +51,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -499,6 +501,7 @@ private fun HomeQuickStartContent(
     }
 
     val useBottomDock = searchBarAtBottom && activeRegionId != null
+    var showNearbyRadarMode by rememberSaveable { mutableStateOf(false) }
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
     val listBottomClearance = if (useBottomDock) 16.dp else (108.dp + navBarBottom)
@@ -674,17 +677,6 @@ private fun HomeQuickStartContent(
                 }
             }
 
-            // 3a. 0-click Nearby Departures Radar ("Radar najbližších liniek")
-            val radarItems = NearbyRadarBuilder.build(state.nearbyStops, maxItems = 6)
-            if (radarItems.isNotEmpty()) {
-                item(key = "nearby_departures_radar") {
-                    NearbyDeparturesRadarStrip(
-                        items = radarItems,
-                        onOpenStop = { stopId -> onOpenStopDepartures(activeRegionId, stopId) },
-                    )
-                }
-            }
-
             // 3a2. Starred / Pinned Specific Trips ("Pripnuté spoje")
             if (activeStarredTrips.isNotEmpty()) {
                 item(key = "starred_trips_section") {
@@ -741,14 +733,45 @@ private fun HomeQuickStartContent(
                 }
             }
 
-            // 5. Nearby Stops (Distance + Compass Direction + Next Departures)
+            // 5. Unified Nearby Stops / Nearby Radar section (1-tap view toggle, no duplicate list)
+            val radarItems = NearbyRadarBuilder.build(state.nearbyStops, maxItems = 6)
             item(key = "nearby_header") {
-                Text(
-                    text = stringResource(R.string.home_nearby_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.semantics { heading() },
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (showNearbyRadarMode && radarItems.isNotEmpty()) {
+                                R.string.home_radar_title
+                            } else {
+                                R.string.home_nearby_title
+                            },
+                        ),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    if (radarItems.isNotEmpty()) {
+                        FilterChip(
+                            selected = showNearbyRadarMode,
+                            onClick = { showNearbyRadarMode = !showNearbyRadarMode },
+                            label = {
+                                Text(
+                                    text = stringResource(
+                                        if (showNearbyRadarMode) {
+                                            R.string.home_nearby_mode_stops
+                                        } else {
+                                            R.string.home_nearby_mode_radar
+                                        },
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            },
+                        )
+                    }
+                }
             }
             if (state.nearbyStops.isEmpty()) {
                 item(key = "nearby_empty") {
@@ -796,6 +819,14 @@ private fun HomeQuickStartContent(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                }
+            } else if (showNearbyRadarMode && radarItems.isNotEmpty()) {
+                item(key = "nearby_departures_radar") {
+                    NearbyDeparturesRadarStrip(
+                        items = radarItems,
+                        onOpenStop = { stopId -> onOpenStopDepartures(activeRegionId, stopId) },
+                        showHeader = false,
+                    )
                 }
             } else {
                 items(state.nearbyStops, key = { "nearby_${it.stop.stopId}" }) { nearby ->

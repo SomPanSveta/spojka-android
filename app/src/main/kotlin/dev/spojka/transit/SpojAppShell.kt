@@ -31,6 +31,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -94,6 +95,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -1182,11 +1184,19 @@ private fun SpojFloatingPillBottomBar(
     onSelectMore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val bgFadeColor = MaterialTheme.colorScheme.background
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    0.0f to Color.Transparent,
+                    0.35f to bgFadeColor.copy(alpha = 0.85f),
+                    1.0f to bgFadeColor,
+                ),
+            )
             .navigationBarsPadding()
-            .padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
@@ -1194,9 +1204,13 @@ private fun SpojFloatingPillBottomBar(
                 .widthIn(max = 440.dp)
                 .fillMaxWidth(),
             shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
-            tonalElevation = 4.dp,
-            shadowElevation = 10.dp,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.99f),
+            border = BorderStroke(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+            ),
+            tonalElevation = 6.dp,
+            shadowElevation = 12.dp,
         ) {
             Row(
                 modifier = Modifier

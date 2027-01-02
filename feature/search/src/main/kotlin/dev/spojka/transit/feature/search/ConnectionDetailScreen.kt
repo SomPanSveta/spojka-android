@@ -146,6 +146,7 @@ fun ConnectionDetailScreen(
     var selectedReminderLeadMin by remember(itinerary, serviceDate) { mutableStateOf<Int?>(null) }
     var reminderFeedbackText by remember(itinerary, serviceDate) { mutableStateOf<String?>(null) }
     var pendingReminderLeadMin by remember { mutableStateOf<Int?>(null) }
+    var showReminderPicker by remember(itinerary, serviceDate) { mutableStateOf(false) }
 
     fun applyReminderSelection(leadMin: Int) {
         if (selectedReminderLeadMin == leadMin) {
@@ -499,34 +500,7 @@ fun ConnectionDetailScreen(
                 }
             }
 
-            // One-tap Departure Reminder ("Pripomenúť 5 / 10 min pred")
-            if (itinerary.transitLegs.isNotEmpty()) {
-                item(key = "departure_reminder_card") {
-                    Box(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp)) {
-                        DepartureReminderCard(
-                            selectedLeadMinutes = selectedReminderLeadMin,
-                            feedbackText = reminderFeedbackText,
-                            onSelectLeadMinutes = { leadMin ->
-                                val isToggleOff = selectedReminderLeadMin == leadMin
-                                if (!isToggleOff &&
-                                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                    ContextCompat.checkSelfPermission(
-                                        context,
-                                        Manifest.permission.POST_NOTIFICATIONS,
-                                    ) != PackageManager.PERMISSION_GRANTED
-                                ) {
-                                    pendingReminderLeadMin = leadMin
-                                    reminderPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                } else {
-                                    applyReminderSelection(leadMin)
-                                }
-                            },
-                        )
-                    }
-                }
-            }
-
-            // "Idem týmto spojom" Trip Companion CTA below the map
+            // Primary CTA: "Idem týmto spojom" Trip Companion
             item(key = "trip_companion_cta") {
                 Box(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp)) {
                     if (isTrackingThis) {
@@ -591,23 +565,7 @@ fun ConnectionDetailScreen(
                 }
             }
 
-            // 1-Tap Share ETA ("Prídem o 14:32") CTA for WhatsApp / SMS / Messenger
-            item(key = "share_eta_cta") {
-                val arrivalTimeLabel = GtfsTime.formatToDisplayTime(itinerary.arrivalTimeSec)
-                OutlinedButton(
-                    onClick = { shareEta(context, itinerary, summaryLocale) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .defaultMinSize(minHeight = 48.dp),
-                ) {
-                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.detail_share_eta_cta, arrivalTimeLabel))
-                }
-            }
-
-            // Bottom SMS ticket & Official Carrier App CTA (whenever either is configured on region)
+            // Compact 3-action secondary row: Remind · Share ETA · Ticket
             val fareEstimate = FareEstimateEngine.estimate(
                 regionId = regionId,
                 durationSec = itinerary.totalDurationSec,
@@ -616,30 +574,113 @@ fun ConnectionDetailScreen(
                 isRailOnly = itinerary.transitLegs.isNotEmpty() &&
                     itinerary.transitLegs.all { it.routeType == RouteType.RAIL },
             )
-            if (smsTickets.isNotEmpty() || carrierApps.isNotEmpty() || fareEstimate != null) {
-                item(key = "sms_ticket_cta") {
-                    val baseLabel = stringResource(
-                        if (smsTickets.isNotEmpty() && carrierApps.isEmpty()) {
-                            R.string.detail_sms_ticket
-                        } else {
-                            R.string.detail_tickets_and_apps
-                        }
-                    )
-                    val ctaText = if (fareEstimate != null) {
-                        stringResource(R.string.detail_ticket_cta_with_price, baseLabel, fareEstimate.priceLabel)
-                    } else {
-                        baseLabel
-                    }
-                    FilledTonalButton(
-                        onClick = { showSmsSheet = true },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .defaultMinSize(minHeight = 48.dp),
+            val hasTickets = smsTickets.isNotEmpty() || carrierApps.isNotEmpty() || fareEstimate != null
+            item(key = "compact_secondary_actions") {
+                val arrivalTimeLabel = GtfsTime.formatToDisplayTime(itinerary.arrivalTimeSec)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.Rounded.Sms, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(text = ctaText)
+                        if (itinerary.transitLegs.isNotEmpty()) {
+                            val remindLabel = selectedReminderLeadMin?.let {
+                                stringResource(R.string.detail_action_remind_active, it)
+                            } ?: stringResource(R.string.detail_action_remind)
+                            FilledTonalButton(
+                                onClick = { showReminderPicker = !showReminderPicker },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 46.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.NotificationsActive,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = remindLabel,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = { shareEta(context, itinerary, summaryLocale) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 46.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.Share,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = stringResource(R.string.detail_action_eta_short, arrivalTimeLabel),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                        if (hasTickets) {
+                            val ticketShortLabel = fareEstimate?.priceLabel
+                                ?: stringResource(R.string.detail_action_ticket_short)
+                            FilledTonalButton(
+                                onClick = { showSmsSheet = true },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 46.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Sms,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = ticketShortLabel,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
+                        }
+                    }
+
+                    if (showReminderPicker && itinerary.transitLegs.isNotEmpty()) {
+                        DepartureReminderCard(
+                            selectedLeadMinutes = selectedReminderLeadMin,
+                            feedbackText = reminderFeedbackText,
+                            onSelectLeadMinutes = { leadMin ->
+                                val isToggleOff = selectedReminderLeadMin == leadMin
+                                if (!isToggleOff &&
+                                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                    ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.POST_NOTIFICATIONS,
+                                    ) != PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    pendingReminderLeadMin = leadMin
+                                    reminderPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    applyReminderSelection(leadMin)
+                                }
+                            },
+                        )
                     }
                 }
             }

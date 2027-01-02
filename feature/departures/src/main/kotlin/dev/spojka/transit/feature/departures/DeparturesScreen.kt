@@ -314,18 +314,9 @@ fun DeparturesBoardContent(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                if (!activeRegionDisplayName.isNullOrBlank() && onOpenRegions != null) {
-                    ActiveRegionSwitcherBar(
-                        activeRegionId = state.activeRegionId,
-                        activeRegionName = activeRegionDisplayName,
-                        installedRegions = installedRegionOptions,
-                        onSelectRegion = onSwitchRegion,
-                        onOpenRegionsManager = onOpenRegions,
-                    )
-                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -333,14 +324,15 @@ fun DeparturesBoardContent(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp)
+                            .defaultMinSize(minHeight = 44.dp)
                             .clickable(role = Role.Button) { showStopSwitcher = !showStopSwitcher },
                         verticalArrangement = Arrangement.Center,
                     ) {
                         Text(
                             text = state.selectedStopGroup?.primaryStop?.stopName
                                 ?: stringResource(R.string.dep_stop_search_placeholder),
-                            style = MaterialTheme.typography.headlineSmall,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.semantics { heading() },
@@ -351,10 +343,14 @@ fun DeparturesBoardContent(
                             ?.distinct()
                             ?.joinToString(" • ")
                             .orEmpty()
-                        if (platformSummary.isNotEmpty()) {
+                        val subtitleLine = listOfNotNull(
+                            platformSummary.takeIf { it.isNotEmpty() },
+                            activeRegionDisplayName?.takeIf { it.isNotBlank() },
+                        ).joinToString(" · ")
+                        if (subtitleLine.isNotEmpty()) {
                             Text(
-                                text = platformSummary,
-                                style = MaterialTheme.typography.labelMedium,
+                                text = subtitleLine,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -396,8 +392,17 @@ fun DeparturesBoardContent(
                     }
                 }
 
-                // Inline stop switcher search bar + favorite quick pills
+                // Inline stop switcher search bar + region switcher + favorite quick pills
                 if (isStopSwitcherExpanded) {
+                    if (!activeRegionDisplayName.isNullOrBlank() && onOpenRegions != null) {
+                        ActiveRegionSwitcherBar(
+                            activeRegionId = state.activeRegionId,
+                            activeRegionName = activeRegionDisplayName,
+                            installedRegions = installedRegionOptions,
+                            onSelectRegion = onSwitchRegion,
+                            onOpenRegionsManager = onOpenRegions,
+                        )
+                    }
                     OutlinedTextField(
                         value = state.searchQuery,
                         onValueChange = onSearchQueryChange,

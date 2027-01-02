@@ -5,6 +5,19 @@ All notable changes to **Spojka** (`dev.spojka.transit`) will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.35.0] - 2027-01-02
+
+### Added
+- **GTFS-RT canceled trips (`GtfsRtProtoDecoder`, `GtfsRtRealtimeProvider`, `RealtimeItineraryOverlay`, `DelayBadge`, `DeparturesScreen`, `ConnectionResultsScreen`):** propagated `ScheduleRelationship.CANCELED` (`isCanceled`) from GTFS-RT `TripUpdate` feeds (including canceled trips without GPS `VehiclePosition`), rendering a red error badge (*Odrieknutý* / *Zrušeno*) and strikethrough scheduled times on departure boards and connection itineraries.
+- **Local Transit Pass / Električenka Validity Guardian (`TransitPass`, `TransitPassStorage`, `TransitPassExpiryWorker`, `TransitPassCard`, `MoreHubScreen`):** added 100% offline local pass tracking in *Viac → Prehľad* with +30d/+90d/+365d presets, countdown badges, and a daily WorkManager check notifying when `<= 3` days remain.
+- **Star / Pin specific train or line trip (*Hviezdička na spoj*, `StarredTripsStore`, `ConnectionDetailScreen`, `TransitLegCarousel`, `TransitLegCardBody`, `HomeSearchScreen`):** added 1-tap starring on transit legs and a compact *Pripnuté spoje* strip on Home opening the stop's departures board in one tap.
+- **Transport mode icons in Favorites & Pinned Routes (`HomeSearchComponents`, `TransportModeHeuristics`):** added mode-aware Train, Tram, Bus, and Subway icons to `FavoriteStopCard` and `PinnedRouteCard`.
+- **Huawei support (no Google Play Services) on website (`docs/index.html`):** highlighted full Huawei / HMS-free compatibility across SK, CS, and EN hero badge, feature card, FAQ, and JSON-LD `FAQPage`.
+
+### Fixed
+- **Never block offline results on weak signal / EDGE (`DeparturesViewModel`, `ConnectionResultsViewModel`):** offline SQLite departures and offline RAPTOR connection results (initial search, earlier/later, silent refresh) now always emit immediately first while live GTFS-RT delay/cancellation overlays run asynchronously under a non-blocking `4.5s` timeout.
+- **Reliable `ON_RESUME` refresh (`SpojAppShell`):** returning to the app after `>= 30s` in the background automatically refreshes departures (unless browsing a custom time) and triggers a fresh live vehicle map refresh when the Map tab has been visited.
+
 ## [0.34.0] - 2027-01-02
 
 ### Added

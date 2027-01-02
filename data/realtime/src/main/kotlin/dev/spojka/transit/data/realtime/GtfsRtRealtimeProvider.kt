@@ -4,6 +4,7 @@ import dev.spojka.transit.core.model.BoundingBox
 import dev.spojka.transit.core.model.GtfsStopIdNormalizer
 import dev.spojka.transit.core.model.RouteType
 import dev.spojka.transit.core.model.ServiceAlert
+import dev.spojka.transit.core.model.TripDelayUpdate
 import dev.spojka.transit.core.model.VehiclePosition
 import dev.spojka.transit.core.model.VehiclePositionSource
 import io.ktor.client.HttpClient
@@ -94,7 +95,16 @@ class GtfsRtRealtimeProvider(
         val liveResult = runCatching {
             val feed = fetchFeedCached(url)
             rawFeedVehicleCount = feed.vehiclePositions.size
-            val delaysByTripId = loadTripDelaysSafe(feed, url)
+            val tripUpdates = loadTripUpdatesSafe(feed, url)
+            val delaysByTripId = tripUpdates.mapNotNull { tu ->
+                val tid = tu.tripId ?: return@mapNotNull null
+                val delay = tu.delaySeconds ?: return@mapNotNull null
+                tid to delay
+            }.toMap()
+            val canceledTripIds = tripUpdates
+                .filter { it.isCanceled }
+                .mapNotNull { it.tripId?.takeIf(String::isNotBlank) }
+                .toSet()
             val nowMs = System.currentTimeMillis()
 
             val feedTimestamp = feed.timestampEpochSec
@@ -159,6 +169,8 @@ class GtfsRtRealtimeProvider(
                         null
                     }
 
+                val isTripCanceled = vp.isCanceled || (vp.tripId != null && vp.tripId in canceledTripIds)
+
                 VehiclePosition(
                     vehicleId = vp.vehicleId ?: vp.entityId.ifBlank { "${shortName}_${vp.tripId ?: nowMs}" },
                     regionId = regionId,
@@ -179,6 +191,7 @@ class GtfsRtRealtimeProvider(
                     timestampEpochMs = vp.timestampEpochSec?.let { it * 1_000L } ?: nowMs,
                     occupancyStatus = vp.occupancyStatus,
                     vehicleLabel = vp.vehicleLabel?.trim()?.takeIf { it.isNotEmpty() },
+                    isCanceled = isTripCanceled,
                 )
             }
 
@@ -217,8 +230,28 @@ class GtfsRtRealtimeProvider(
     }
 
     suspend fun fetchTripUpdates(): Result<List<GtfsRtTripUpdate>> = runCatching {
-        val url = tripUpdatesUrl?.takeIf { it.isNotBlank() } ?: return@runCatching emptyList()
+        val url = tripUpdatesUrl?.takeIf { it.isNotBlank() }
+            ?: vehiclePositionsUrl?.takeIf { it.isNotBlank() }
+            ?: return@runCatching emptyList()
         fetchFeedCached(url).tripUpdates
+    }
+
+    suspend fun fetchTripDelayUpdates(): Result<List<TripDelayUpdate>> = runCatching {
+        val updates = fetchTripUpdates().getOrThrow()
+        val nowMs = System.currentTimeMillis()
+        updates.mapNotNull { tu ->
+            val tid = tu.tripId?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            if (!tu.isCanceled && tu.delaySeconds == null) return@mapNotNull null
+            TripDelayUpdate(
+                tripId = tid,
+                routeShortName = routeShortNameResolver(tu.routeId)?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: tu.routeId.orEmpty(),
+                delaySeconds = tu.delaySeconds ?: 0,
+                vehicleId = tu.vehicleId,
+                timestampEpochMs = tu.timestampEpochSec?.let { it * 1_000L } ?: nowMs,
+                isCanceled = tu.isCanceled,
+            )
+        }
     }
 
     override suspend fun fetchAlerts(): Result<List<ServiceAlert>> = runCatching {
@@ -243,17 +276,13 @@ class GtfsRtRealtimeProvider(
         }
     }
 
-    private suspend fun loadTripDelaysSafe(primaryFeed: GtfsRtFeedMessage, primaryUrl: String): Map<String, Int> {
-        val updates = when {
-            tripUpdatesUrl.isNullOrBlank() -> primaryFeed.tripUpdates
-            tripUpdatesUrl == primaryUrl -> primaryFeed.tripUpdates
-            else -> fetchTripUpdates().getOrDefault(emptyList())
-        }
-        return updates.mapNotNull { tu ->
-            val tid = tu.tripId ?: return@mapNotNull null
-            val delay = tu.delaySeconds ?: return@mapNotNull null
-            tid to delay
-        }.toMap()
+    private suspend fun loadTripUpdatesSafe(
+        primaryFeed: GtfsRtFeedMessage,
+        primaryUrl: String,
+    ): List<GtfsRtTripUpdate> = when {
+        tripUpdatesUrl.isNullOrBlank() -> primaryFeed.tripUpdates
+        tripUpdatesUrl == primaryUrl -> primaryFeed.tripUpdates
+        else -> fetchTripUpdates().getOrDefault(emptyList())
     }
 
     private suspend fun fetchFeedCached(url: String): GtfsRtFeedMessage = feedCacheMutex.withLock {

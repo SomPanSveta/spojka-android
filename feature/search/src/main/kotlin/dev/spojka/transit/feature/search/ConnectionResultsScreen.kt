@@ -85,6 +85,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -98,6 +99,7 @@ import dev.spojka.transit.core.routing.Itinerary
 import dev.spojka.transit.core.routing.ItineraryLeg
 import dev.spojka.transit.core.routing.TimelineSegmentType
 import dev.spojka.transit.core.routing.TransferRisk
+import dev.spojka.transit.core.ui.components.DelayBadge
 import dev.spojka.transit.core.ui.components.EmptyStateCard
 import dev.spojka.transit.core.ui.components.LineBadge
 import dev.spojka.transit.core.ui.components.ServiceAlertBanner
@@ -586,9 +588,14 @@ private fun ItineraryResultCard(
                             fontSize = 22.sp,
                             lineHeight = 26.sp,
                             fontFeatureSettings = "tnum",
+                            textDecoration = if (itinerary.hasCanceledLeg) TextDecoration.LineThrough else TextDecoration.None,
                         ),
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = if (itinerary.hasCanceledLeg) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
                         maxLines = 1,
                         softWrap = false,
                     )
@@ -674,9 +681,14 @@ private fun ItineraryResultCard(
                             fontSize = 22.sp,
                             lineHeight = 26.sp,
                             fontFeatureSettings = "tnum",
+                            textDecoration = if (itinerary.hasCanceledLeg) TextDecoration.LineThrough else TextDecoration.None,
                         ),
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = if (itinerary.hasCanceledLeg) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
                         maxLines = 1,
                         softWrap = false,
                     )
@@ -716,7 +728,7 @@ private fun ItineraryResultCard(
                 }
             }
 
-            if (leaveStatus != null && leaveStatus !is LeaveNowStatus.AlreadyBoarded) {
+            if (!itinerary.hasCanceledLeg && leaveStatus != null && leaveStatus !is LeaveNowStatus.AlreadyBoarded) {
                 ResultLeaveCountdownBadge(
                     status = leaveStatus,
                     cardBackgroundColor = cardBgColor,
@@ -782,6 +794,14 @@ private fun ItineraryResultCard(
                             routeColorHex = leg.routeColor,
                             routeTextColorHex = leg.routeTextColor,
                             showModeIcon = true,
+                        )
+                    }
+                    if (itinerary.hasCanceledLeg) {
+                        Spacer(Modifier.width(4.dp))
+                        DelayBadge(
+                            delaySeconds = null,
+                            isRealtime = true,
+                            isCanceled = true,
                         )
                     }
                 }

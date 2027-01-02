@@ -255,4 +255,10 @@
     <!-- Cross-region stop search -->
     <string name="picker_section_other_regions">Nájdené v iných poriadkoch</string>
     <string name="picker_switch_region_hint">%1$s · Prepnúť a použiť</string>
+
+    <!-- Starred / Pinned Specific Trips -->
+    <string name="home_starred_trips_title">Pripnuté spoje</string>
+    <string name="detail_star_trip_cd">Pripnúť tento spoj</string>
+    <string name="detail_unstar_trip_cd">Odopnúť tento spoj</string>
+    <string name="starred_trip_remove_cd">Odstrániť pripnutý spoj</string>
 </resources>

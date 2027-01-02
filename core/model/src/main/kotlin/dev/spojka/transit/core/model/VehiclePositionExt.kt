@@ -20,3 +20,14 @@ fun List<VehiclePosition>.liveGpsDelaysByTripId(): Map<String, Int> =
             null
         }
     }.toMap()
+
+/** Set of non-blank `tripId`s reported as canceled (`ScheduleRelationship.CANCELED`) by live telemetry. */
+fun List<VehiclePosition>.liveGpsCanceledTripIds(): Set<String> =
+    mapNotNull { v ->
+        val tripId = v.tripId
+        if (v.source == VehiclePositionSource.LIVE_GPS && v.isCanceled && !tripId.isNullOrBlank()) {
+            tripId
+        } else {
+            null
+        }
+    }.toSet()

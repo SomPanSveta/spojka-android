@@ -35,6 +35,48 @@ object RealtimeItineraryOverlay {
     ): List<Itinerary> = itineraries.map { applyDelays(it, delaysByTripId, minTransferTimeSec) }
 
     /**
+     * Applies both live delays ([delaysByTripId]) and canceled trips ([canceledTripIds],
+     * GTFS-RT `ScheduleRelationship.CANCELED`) to [itinerary]. Cancellations take precedence
+     * over delays when a trip appears in both maps.
+     */
+    fun applyDelaysAndCancellations(
+        itinerary: Itinerary,
+        delaysByTripId: Map<String, Int>,
+        canceledTripIds: Set<String>,
+        minTransferTimeSec: Int = 180,
+    ): Itinerary {
+        if (delaysByTripId.isEmpty() && canceledTripIds.isEmpty()) return itinerary
+        val updates = HashMap<String, RealtimeTripUpdate>(delaysByTripId.size + canceledTripIds.size)
+        for ((tripId, delay) in delaysByTripId) {
+            updates[tripId] = RealtimeTripUpdate(
+                tripId = tripId,
+                delaySeconds = delay,
+                status = RealtimeTripStatus.LIVE,
+            )
+        }
+        for (tripId in canceledTripIds) {
+            updates[tripId] = RealtimeTripUpdate(
+                tripId = tripId,
+                delaySeconds = 0,
+                status = RealtimeTripStatus.CANCELED,
+            )
+        }
+        return applyUpdates(itinerary, updates, minTransferTimeSec)
+    }
+
+    /**
+     * Applies both live delays and canceled trips to a list of itineraries.
+     */
+    fun applyDelaysAndCancellations(
+        itineraries: List<Itinerary>,
+        delaysByTripId: Map<String, Int>,
+        canceledTripIds: Set<String>,
+        minTransferTimeSec: Int = 180,
+    ): List<Itinerary> = itineraries.map {
+        applyDelaysAndCancellations(it, delaysByTripId, canceledTripIds, minTransferTimeSec)
+    }
+
+    /**
      * Applies rich [RealtimeTripUpdate]s (delays, `CANCELED`, `SKIPPED` stops) to [itinerary].
      */
     fun applyUpdates(

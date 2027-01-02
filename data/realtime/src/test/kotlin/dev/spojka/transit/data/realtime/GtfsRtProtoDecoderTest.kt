@@ -588,6 +588,135 @@ class GtfsRtProtoDecoderTest {
         assertEquals(VehiclePositionSource.LIVE_GPS, vehicles.first().source)
     }
 
+    @Test
+    fun `GtfsRtRealtimeProvider propagates ScheduleRelationship CANCELED onto VehiclePosition and TripDelayUpdate`() = runTest {
+        val vpFeed = protoMessage {
+            writeMessage(1) {
+                writeString(1, "2.0")
+                writeVarint(3, 1_767_100_500L)
+            }
+            writeRawField(
+                2,
+                protoMessage {
+                    writeString(1, "vp_canceled_by_tu")
+                    writeMessage(4) {
+                        writeMessage(1) {
+                            writeString(1, "TRIP_CANCEL_WITH_GPS")
+                            writeString(5, "R_S2")
+                        }
+                        writeMessage(2) {
+                            writeFloat(1, 49.190f)
+                            writeFloat(2, 16.612f)
+                        }
+                        writeVarint(5, 1_767_100_495L)
+                        writeMessage(8) { writeString(1, "V_S2") }
+                    }
+                },
+            )
+            writeRawField(
+                2,
+                protoMessage {
+                    writeString(1, "vp_normal")
+                    writeMessage(4) {
+                        writeMessage(1) {
+                            writeString(1, "TRIP_RUNNING")
+                            writeString(5, "R_S2")
+                        }
+                        writeMessage(2) {
+                            writeFloat(1, 49.195f)
+                            writeFloat(2, 16.615f)
+                        }
+                        writeVarint(5, 1_767_100_495L)
+                        writeMessage(8) { writeString(1, "V_RUN") }
+                    }
+                },
+            )
+        }
+        val tuFeed = protoMessage {
+            writeMessage(1) {
+                writeString(1, "2.0")
+                writeVarint(3, 1_767_100_500L)
+            }
+            // Canceled trip that also has a VehiclePosition
+            writeRawField(
+                2,
+                protoMessage {
+                    writeString(1, "tu_cancel_1")
+                    writeMessage(3) {
+                        writeMessage(1) {
+                            writeString(1, "TRIP_CANCEL_WITH_GPS")
+                            writeString(5, "R_S2")
+                            writeVarint(4, 3L) // ScheduleRelationship.CANCELED
+                        }
+                    }
+                },
+            )
+            // Canceled trip WITHOUT any VehiclePosition (typical for canceled trains)
+            writeRawField(
+                2,
+                protoMessage {
+                    writeString(1, "tu_cancel_2")
+                    writeMessage(3) {
+                        writeMessage(1) {
+                            writeString(1, "TRIP_CANCEL_NO_GPS")
+                            writeString(5, "R_R8")
+                            writeVarint(4, 3L) // ScheduleRelationship.CANCELED
+                        }
+                    }
+                },
+            )
+            // Delayed running trip
+            writeRawField(
+                2,
+                protoMessage {
+                    writeString(1, "tu_delay_1")
+                    writeMessage(3) {
+                        writeMessage(1) {
+                            writeString(1, "TRIP_RUNNING")
+                            writeString(5, "R_S2")
+                            writeVarint(4, 0L) // SCHEDULED
+                        }
+                        writeVarint(5, 180L)
+                    }
+                },
+            )
+        }
+
+        val engine = MockEngine { request ->
+            val payload = if (request.url.encodedPath.endsWith("tu.pb")) tuFeed else vpFeed
+            respond(
+                content = payload,
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, "application/x-protobuf"),
+            )
+        }
+
+        val provider = GtfsRtRealtimeProvider(
+            httpClient = SpojHttpClientFactory.create(engine),
+            regionId = "cz_brno_jmk",
+            vehiclePositionsUrl = "https://example.com/vp.pb",
+            tripUpdatesUrl = "https://example.com/tu.pb",
+            routeShortNameResolver = { id -> id?.removePrefix("R_") },
+        )
+
+        val vehicles = provider.fetchVehicles().getOrThrow()
+        assertEquals(2, vehicles.size)
+        val canceledVp = vehicles.first { it.tripId == "TRIP_CANCEL_WITH_GPS" }
+        val runningVp = vehicles.first { it.tripId == "TRIP_RUNNING" }
+        assertTrue(canceledVp.isCanceled)
+        assertTrue(!runningVp.isCanceled)
+        assertEquals(180, runningVp.delaySeconds)
+
+        val tripDelayUpdates = provider.fetchTripDelayUpdates().getOrThrow()
+        val byTrip = tripDelayUpdates.associateBy { it.tripId }
+        assertEquals(3, byTrip.size)
+        assertTrue(byTrip.getValue("TRIP_CANCEL_WITH_GPS").isCanceled)
+        assertTrue(byTrip.getValue("TRIP_CANCEL_NO_GPS").isCanceled)
+        assertEquals("R8", byTrip.getValue("TRIP_CANCEL_NO_GPS").routeShortName)
+        assertTrue(!byTrip.getValue("TRIP_RUNNING").isCanceled)
+        assertEquals(180, byTrip.getValue("TRIP_RUNNING").delaySeconds)
+    }
+
     private fun protoMessage(block: ProtoBuilder.() -> Unit): ByteArray =
         ProtoBuilder().apply(block).toByteArray()
 }

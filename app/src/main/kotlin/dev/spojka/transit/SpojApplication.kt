@@ -17,6 +17,7 @@ import dev.spojka.transit.data.realtime.RealtimeRegistry
 import dev.spojka.transit.di.spojModules
 import dev.spojka.transit.feature.map.MapStyleCache
 import dev.spojka.transit.feature.search.CommuteWatchScheduler
+import dev.spojka.transit.pass.TransitPassExpiryWorker
 import dev.spojka.transit.update.AppUpdateCheckWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -89,6 +90,9 @@ class SpojApplication : Application() {
         if (BuildConfig.ENABLE_PLAY_BILLING) {
             runCatching { get<SpojkaPlusController>().restorePurchases() }
         }
+
+        // Schedule daily offline check for expiring local transit passes (<= 3 days remaining)
+        runCatching { TransitPassExpiryWorker.schedulePeriodic(this@SpojApplication) }
 
         // Pre-warm MapLibre native engine & disk-cache OpenFreeMap vector style JSON so
         // the Map tab renders its basemap immediately without waiting on style HTTP fetch.

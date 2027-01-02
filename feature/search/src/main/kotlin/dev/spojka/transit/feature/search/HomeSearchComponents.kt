@@ -8,17 +8,21 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DirectionsBus
 import androidx.compose.material.icons.rounded.DirectionsTransit
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -29,6 +33,9 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Subway
+import androidx.compose.material.icons.rounded.Train
+import androidx.compose.material.icons.rounded.Tram
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -47,11 +54,13 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.spojka.transit.core.database.meta.CommuteWatchEntity
+import dev.spojka.transit.core.model.GtfsTime
 import dev.spojka.transit.core.model.PinnedRoute
 import dev.spojka.transit.core.model.Route
 import dev.spojka.transit.core.model.RouteType
@@ -90,6 +99,150 @@ internal fun spojNestedSurfaceColor(): Color =
 internal fun spojPillSurfaceColor(): Color =
     MaterialTheme.colorScheme.surfaceContainerHigh
 
+internal fun transportModeIconFor(routeType: RouteType?): ImageVector = when (routeType) {
+    RouteType.RAIL -> Icons.Rounded.Train
+    RouteType.TRAM, RouteType.CABLE_TRAM -> Icons.Rounded.Tram
+    RouteType.SUBWAY -> Icons.Rounded.Subway
+    RouteType.BUS, RouteType.TROLLEYBUS -> Icons.Rounded.DirectionsBus
+    else -> Icons.Rounded.DirectionsBus
+}
+
+@Composable
+internal fun StarredTripsSection(
+    trips: List<StarredTrip>,
+    onOpenTrip: (StarredTrip) -> Unit,
+    onUnstarTrip: (StarredTrip) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (trips.isEmpty()) return
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.home_starred_trips_title),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.semantics { heading() },
+        )
+
+        if (trips.size == 1) {
+            StarredTripCompactCard(
+                trip = trips.first(),
+                onOpenTrip = { onOpenTrip(trips.first()) },
+                onUnstarTrip = { onUnstarTrip(trips.first()) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(end = 4.dp),
+            ) {
+                items(
+                    items = trips,
+                    key = { "starred_trip_${it.id}" },
+                ) { trip ->
+                    StarredTripCompactCard(
+                        trip = trip,
+                        onOpenTrip = { onOpenTrip(trip) },
+                        onUnstarTrip = { onUnstarTrip(trip) },
+                        modifier = Modifier.width(216.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StarredTripCompactCard(
+    trip: StarredTrip,
+    onOpenTrip: () -> Unit,
+    onUnstarTrip: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val modeStyle = TransportModeStyles.resolve(
+        routeType = trip.routeType,
+        routeShortName = trip.routeShortName,
+    )
+    Card(
+        modifier = modifier
+            .defaultMinSize(minHeight = 76.dp)
+            .clickable(role = Role.Button, onClick = onOpenTrip),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = spojCardSurfaceColor()),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = modeStyle.badgeColor.copy(alpha = 0.14f),
+                    modifier = Modifier.size(24.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = transportModeIconFor(trip.routeType),
+                            contentDescription = stringResource(modeStyle.labelRes),
+                            tint = modeStyle.badgeColor,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                }
+                LineBadge(
+                    routeShortName = trip.routeShortName,
+                    routeType = trip.routeType,
+                )
+                Text(
+                    text = GtfsTime.formatToDisplayTime(trip.scheduledDepartureSec),
+                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(
+                    onClick = onUnstarTrip,
+                    modifier = Modifier.size(34.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Star,
+                        contentDescription = stringResource(R.string.starred_trip_remove_cd),
+                        tint = Color(0xFFF59E0B),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            Text(
+                text = trip.headsign,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(end = 8.dp),
+            )
+            Text(
+                text = trip.boardStopName,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(end = 8.dp),
+            )
+        }
+    }
+}
+
 @Composable
 internal fun PinnedRouteCard(
     route: PinnedRoute,
@@ -99,6 +252,12 @@ internal fun PinnedRouteCard(
     onRemove: () -> Unit,
 ) {
     val isWatchEnabled = watch?.enabled == true
+    val inferredMode = TransportModeHeuristics.inferForPinnedRoute(
+        regionId = route.regionId,
+        originLabel = route.originLabel,
+        destLabel = route.destLabel,
+    )
+    val modeStyle = TransportModeStyles.resolve(routeType = inferredMode)
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -116,14 +275,14 @@ internal fun PinnedRouteCard(
         ) {
             Surface(
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                color = modeStyle.badgeColor.copy(alpha = 0.14f),
                 modifier = Modifier.size(30.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = Icons.Rounded.Bookmark,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        imageVector = transportModeIconFor(inferredMode),
+                        contentDescription = stringResource(modeStyle.labelRes),
+                        tint = modeStyle.badgeColor,
                         modifier = Modifier.size(16.dp),
                     )
                 }
@@ -764,6 +923,12 @@ internal fun FavoriteStopCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val primaryRouteType = card.nextDepartures.firstOrNull()?.departure?.routeType
+        ?: TransportModeHeuristics.inferForStopName(
+            stopName = card.favorite.stopName,
+            regionId = card.favorite.regionId,
+        )
+    val modeStyle = primaryRouteType?.let { TransportModeStyles.resolve(routeType = it) }
     Card(
         modifier = modifier
             .fillMaxWidth()
@@ -780,20 +945,26 @@ internal fun FavoriteStopCard(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                    modifier = Modifier.size(26.dp),
+                    color = modeStyle?.badgeColor?.copy(alpha = 0.14f)
+                        ?: MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                    modifier = Modifier.size(28.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            Icons.Rounded.Star,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(15.dp),
+                            imageVector = if (primaryRouteType != null) {
+                                transportModeIconFor(primaryRouteType)
+                            } else {
+                                Icons.Rounded.Star
+                            },
+                            contentDescription = modeStyle?.let { stringResource(it.labelRes) },
+                            tint = modeStyle?.badgeColor ?: MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(16.dp),
                         )
                     }
                 }
@@ -802,7 +973,16 @@ internal fun FavoriteStopCard(
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
+                if (primaryRouteType != null) {
+                    Icon(
+                        imageVector = Icons.Rounded.Star,
+                        contentDescription = null,
+                        tint = Color(0xFFF59E0B),
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
             }
             card.nextDepartures.forEach { snippet ->
                 SnippetRow(snippet)

@@ -24,10 +24,13 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -83,8 +86,11 @@ internal fun TransitLegCardBody(
     onToggleExpanded: () -> Unit,
     onNavigateToStop: (lat: Double, lon: Double, stopName: String) -> Unit,
     onTrackVehicleClick: ((tripId: String) -> Unit)? = null,
+    isStarred: Boolean = false,
+    onToggleStar: (() -> Unit)? = null,
 ) {
     var compassExpanded by remember(leg.tripId) { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
 
     val resolvedBadgeColor = TransportModeStyles.resolve(
         routeType = leg.routeType,
@@ -163,6 +169,28 @@ internal fun TransitLegCardBody(
                 delaySeconds = leg.delaySeconds,
                 isRealtime = leg.realtimeStatus == RealtimeTripStatus.LIVE,
             )
+            if (onToggleStar != null) {
+                IconButton(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleStar()
+                    },
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Icon(
+                        imageVector = if (isStarred) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                        contentDescription = stringResource(
+                            if (isStarred) R.string.detail_unstar_trip_cd else R.string.detail_star_trip_cd,
+                        ),
+                        tint = if (isStarred) {
+                            Color(0xFFF59E0B)
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
         }
 
         if (isCurrentCard && liveVehicleStop != null) {

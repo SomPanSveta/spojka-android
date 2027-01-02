@@ -63,6 +63,7 @@ data class VehiclePosition(
     val timestampEpochMs: Long,
     val occupancyStatus: OccupancyStatus = OccupancyStatus.UNKNOWN,
     val vehicleLabel: String? = null,
+    val isCanceled: Boolean = false,
 )
 
 @Serializable
@@ -73,6 +74,7 @@ data class TripDelayUpdate(
     val vehicleId: String? = null,
     val lastStopId: String? = null,
     val timestampEpochMs: Long,
+    val isCanceled: Boolean = false,
 )
 
 @Serializable

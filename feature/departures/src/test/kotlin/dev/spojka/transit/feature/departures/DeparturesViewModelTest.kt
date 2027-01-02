@@ -13,16 +13,20 @@ import dev.spojka.transit.core.model.Route
 import dev.spojka.transit.core.model.RouteType
 import dev.spojka.transit.core.model.ServiceAlert
 import dev.spojka.transit.core.model.Stop
+import dev.spojka.transit.core.model.TripDelayUpdate
 import dev.spojka.transit.core.model.VehiclePosition
 import dev.spojka.transit.core.model.VehiclePositionSource
 import dev.spojka.transit.core.ui.theme.TransportVisualCategory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -78,6 +82,8 @@ class DeparturesViewModelTest {
         )
 
         var elevatorOutages: List<ElevatorOutage> = emptyList()
+        var tripUpdates: List<TripDelayUpdate> = emptyList()
+        var realtimeDelayMs: Long = 0L
         var stopGroupById: MutableMap<String, StopGroup?> = mutableMapOf()
         var nearestStopGroup: StopGroup? = null
         var searchResults: List<StopGroup> = listOf(group)
@@ -128,16 +134,27 @@ class DeparturesViewModelTest {
         override suspend fun loadRealtimeVehicles(
             regionId: String,
             routeShortNames: Set<String>?,
-        ): Result<List<VehiclePosition>> = Result.success(
-            realtimeVehicles.map { it.copy(regionId = regionId) }
-        )
-
-        override suspend fun loadServiceAlerts(regionId: String): Result<List<ServiceAlert>> = Result.success(
-            listOf(
-                ServiceAlert("A1", regionId, "Výluka linky 1", "Odklon", affectedRouteShortNames = listOf("1")),
-                ServiceAlert("A2", regionId, "Nesouvisející", "Info", affectedRouteShortNames = listOf("78")),
+        ): Result<List<VehiclePosition>> {
+            if (realtimeDelayMs > 0L) delay(realtimeDelayMs)
+            return Result.success(
+                realtimeVehicles.map { it.copy(regionId = regionId) }
             )
-        )
+        }
+
+        override suspend fun loadTripUpdates(regionId: String): Result<List<TripDelayUpdate>> {
+            if (realtimeDelayMs > 0L) delay(realtimeDelayMs)
+            return Result.success(tripUpdates)
+        }
+
+        override suspend fun loadServiceAlerts(regionId: String): Result<List<ServiceAlert>> {
+            if (realtimeDelayMs > 0L) delay(realtimeDelayMs)
+            return Result.success(
+                listOf(
+                    ServiceAlert("A1", regionId, "Výluka linky 1", "Odklon", affectedRouteShortNames = listOf("1")),
+                    ServiceAlert("A2", regionId, "Nesouvisející", "Info", affectedRouteShortNames = listOf("78")),
+                )
+            )
+        }
 
         override suspend fun loadElevatorOutages(regionId: String): Result<List<ElevatorOutage>> =
             Result.success(elevatorOutages)
@@ -637,5 +654,61 @@ class DeparturesViewModelTest {
         assertNull(vm.uiState.value.customDate)
         assertNull(vm.uiState.value.customTimeSec)
         assertTrue(vm.uiState.value.allDepartures.any { it.isRealtime })
+    }
+
+    @Test
+    fun `DeparturesViewModel propagates GTFS-RT CANCELED trips from TripUpdates without blocking other trips`() = runTest {
+        val repo = FakeDeparturesRepository()
+        repo.tripUpdates = listOf(
+            TripDelayUpdate(
+                tripId = "T2",
+                routeShortName = "12",
+                delaySeconds = 0,
+                timestampEpochMs = 2_000L,
+                isCanceled = true,
+            )
+        )
+
+        val vm = DeparturesViewModel(repo, fixedClock, pragueZone)
+        advanceUntilIdle()
+
+        val rows = vm.uiState.value.filteredDepartures
+        val t1 = rows.first { it.departure.tripId == "T1" }
+        val t2 = rows.first { it.departure.tripId == "T2" }
+
+        assertFalse("Running trip T1 must not be canceled", t1.isCanceled)
+        assertEquals(120, t1.delaySeconds)
+        assertTrue("Canceled trip T2 must be flagged isCanceled", t2.isCanceled)
+        assertTrue(t2.departure.isCanceled)
+        assertTrue(t2.isRealtime)
+        assertNull("Canceled trip should not show a live delay offset", t2.delaySeconds)
+    }
+
+    @Test
+    fun `DeparturesViewModel emits offline departures immediately and times out slow EDGE realtime after 4500ms`() = runTest {
+        val repo = FakeDeparturesRepository()
+        repo.realtimeDelayMs = 30_000L // Simulate hanging EDGE mobile data
+
+        val vm = DeparturesViewModel(repo, fixedClock, pragueZone)
+        runCurrent()
+
+        // Offline schedule MUST be emitted immediately without waiting for network
+        val immediate = vm.uiState.value
+        assertFalse("Offline board must not stay in loading skeleton", immediate.isLoadingInitial)
+        assertEquals(2, immediate.filteredDepartures.size)
+        assertTrue("Realtime overlay runs asynchronously in background", immediate.isRefreshingRealtime)
+
+        // Advance past the 4_500ms weak-signal timeout (well before the 30_000ms stalled request)
+        advanceTimeBy(DeparturesViewModel.REALTIME_OVERLAY_TIMEOUT_MS + 100L)
+        runCurrent()
+
+        val afterTimeout = vm.uiState.value
+        assertFalse("Timed-out realtime overlay must clear isRefreshingRealtime", afterTimeout.isRefreshingRealtime)
+        assertFalse("Timed-out realtime overlay must clear isRefreshing", afterTimeout.isRefreshing)
+        assertEquals(
+            "Offline departures must remain intact after realtime timeout",
+            2,
+            afterTimeout.filteredDepartures.size,
+        )
     }
 }

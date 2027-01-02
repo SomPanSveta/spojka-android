@@ -89,6 +89,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -780,6 +781,7 @@ private fun DepartureRowCard(
                     DelayBadge(
                         delaySeconds = row.delaySeconds,
                         isRealtime = row.isRealtime,
+                        isCanceled = row.isCanceled,
                     )
                     if (row.occupancyStatus != OccupancyStatus.UNKNOWN) {
                         DepartureOccupancyBadge(status = row.occupancyStatus)
@@ -797,7 +799,17 @@ private fun DepartureRowCard(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                if (isCustomTime) {
+                if (row.isCanceled) {
+                    Text(
+                        text = row.formattedClockTime,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFeatureSettings = "tnum",
+                            textDecoration = TextDecoration.LineThrough,
+                        ),
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                } else if (isCustomTime) {
                     Text(
                         text = row.formattedClockTime,
                         style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),

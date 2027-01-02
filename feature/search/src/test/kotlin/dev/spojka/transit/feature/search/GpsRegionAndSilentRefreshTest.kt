@@ -16,6 +16,7 @@ import dev.spojka.transit.core.model.SearchHistoryEntry
 import dev.spojka.transit.core.model.ServiceAlert
 import dev.spojka.transit.core.model.ShortcutType
 import dev.spojka.transit.core.model.Stop
+import dev.spojka.transit.core.model.TripDelayUpdate
 import dev.spojka.transit.core.model.VehiclePosition
 import dev.spojka.transit.core.model.VehiclePositionSource
 import dev.spojka.transit.core.network.GeocoderResult
@@ -31,12 +32,15 @@ import dev.spojka.transit.core.routing.TransferRisk
 import dev.spojka.transit.data.gtfs.RegionRegistry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -94,7 +98,9 @@ class GpsRegionAndSilentRefreshTest {
 
         var routeResult: RoutingResult = RoutingResult.NoRouteFound("none", RoutingSource.LOCAL_RAPTOR)
         var liveVehicles: List<VehiclePosition> = emptyList()
+        var tripUpdates: List<TripDelayUpdate> = emptyList()
         var alerts: List<ServiceAlert> = emptyList()
+        var realtimeDelayMs: Long = 0L
         var adjacentLegsProvider: ((ItineraryLeg.TransitLeg, Int, Int) -> List<ItineraryLeg.TransitLeg>)? = null
         val stopNamesById = mutableMapOf(
             "U1664Z1" to "Česká",
@@ -179,10 +185,20 @@ class GpsRegionAndSilentRefreshTest {
         override suspend fun loadRealtimeVehicles(
             regionId: String,
             routeShortNames: Set<String>?,
-        ): Result<List<VehiclePosition>> = Result.success(liveVehicles)
+        ): Result<List<VehiclePosition>> {
+            if (realtimeDelayMs > 0L) delay(realtimeDelayMs)
+            return Result.success(liveVehicles)
+        }
 
-        override suspend fun loadServiceAlerts(regionId: String): Result<List<ServiceAlert>> =
-            Result.success(alerts)
+        override suspend fun loadTripUpdates(regionId: String): Result<List<TripDelayUpdate>> {
+            if (realtimeDelayMs > 0L) delay(realtimeDelayMs)
+            return Result.success(tripUpdates)
+        }
+
+        override suspend fun loadServiceAlerts(regionId: String): Result<List<ServiceAlert>> {
+            if (realtimeDelayMs > 0L) delay(realtimeDelayMs)
+            return Result.success(alerts)
+        }
 
         override suspend fun planRoute(query: RouteQuery): RoutingResult = routeResult
 
@@ -538,5 +554,84 @@ class GpsRegionAndSilentRefreshTest {
         assertTrue(vm.uiState.value.relevantAlerts.isEmpty())
 
         collectJob.cancel()
+    }
+
+    @Test
+    fun `ConnectionResultsViewModel emits offline RAPTOR results immediately on slow EDGE signal and propagates CANCELED trips`() = runTest {
+        val repo = MultiRegionFakeSearchRepository()
+        val leg = ItineraryLeg.TransitLeg(
+            tripId = "T_CANCEL_1",
+            routeId = "R_S2",
+            routeShortName = "S2",
+            routeType = RouteType.RAIL,
+            headsign = "Blansko",
+            fromStopId = "S1",
+            fromStopName = "Hlavní nádraží",
+            toStopId = "S2",
+            toStopName = "Blansko",
+            startTimeSec = 36_000,
+            endTimeSec = 37_200,
+            fromLat = 49.190,
+            fromLon = 16.612,
+            toLat = 49.363,
+            toLon = 16.644,
+        )
+        val offlineItinerary = Itinerary(
+            legs = listOf(leg),
+            departureTimeSec = 36_000,
+            arrivalTimeSec = 37_200,
+            totalWalkMeters = 0,
+            transferCount = 0,
+            source = RoutingSource.LOCAL_RAPTOR,
+            serviceDateIso = "2026-12-30",
+        )
+        repo.routeResult = RoutingResult.Success(
+            itineraries = listOf(offlineItinerary),
+            source = RoutingSource.LOCAL_RAPTOR,
+            computeTimeMs = 8L,
+        )
+        repo.realtimeDelayMs = 30_000L // Simulate hanging EDGE network
+
+        val query = RouteQuery(
+            regionId = RegionRegistry.REGION_BRNO_JMK,
+            origin = RoutePlace.StopPlace("S1", "Hlavní nádraží", 49.190, 16.612),
+            destination = RoutePlace.StopPlace("S2", "Blansko", 49.363, 16.644),
+            serviceDate = LocalDate.of(2026, 12, 30),
+            departureTimeSec = 35_700,
+        )
+
+        val vm = ConnectionResultsViewModel(repo, fixedClock)
+        vm.search(query)
+        runCurrent()
+
+        // Offline RAPTOR results MUST emit immediately without blocking on network
+        assertFalse(vm.uiState.value.isLoading)
+        assertEquals(1, vm.uiState.value.itineraries.size)
+        assertFalse(vm.uiState.value.itineraries.single().hasCanceledLeg)
+
+        // Advance past 4_500ms timeout -> stalled EDGE overlay cancels cleanly without losing offline results
+        advanceTimeBy(ConnectionResultsViewModel.REALTIME_OVERLAY_TIMEOUT_MS + 100L)
+        runCurrent()
+        assertFalse(vm.uiState.value.isLoading)
+        assertEquals(1, vm.uiState.value.itineraries.size)
+
+        // Now network recovers and reports T_CANCEL_1 as CANCELED via GTFS-RT TripUpdate
+        repo.realtimeDelayMs = 0L
+        repo.tripUpdates = listOf(
+            TripDelayUpdate(
+                tripId = "T_CANCEL_1",
+                routeShortName = "S2",
+                delaySeconds = 0,
+                timestampEpochMs = 5_000L,
+                isCanceled = true,
+            )
+        )
+        vm.refreshRealtimeSilently()
+        advanceUntilIdle()
+
+        val updated = vm.uiState.value.itineraries.single()
+        assertTrue("Itinerary must reflect GTFS-RT CANCELED", updated.hasCanceledLeg)
+        assertTrue(updated.transitLegs.single().isCanceled)
+        assertEquals(RealtimeTripStatus.CANCELED, updated.transitLegs.single().realtimeStatus)
     }
 }

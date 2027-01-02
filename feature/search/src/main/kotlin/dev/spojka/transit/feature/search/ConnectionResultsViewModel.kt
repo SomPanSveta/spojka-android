@@ -2,6 +2,7 @@ package dev.spojka.transit.feature.search
 
 import androidx.compose.runtime.Immutable
 import dev.spojka.transit.core.model.associateByTripId
+import dev.spojka.transit.core.model.liveGpsCanceledTripIds
 import dev.spojka.transit.core.model.liveGpsDelaysByTripId
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -19,12 +20,15 @@ import dev.spojka.transit.core.routing.RouteQuery
 import dev.spojka.transit.core.routing.RoutingResult
 import dev.spojka.transit.core.routing.TransferRisk
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneId
@@ -80,6 +84,7 @@ class ConnectionResultsViewModel(
     val uiState: StateFlow<ConnectionResultsUiState> = _uiState.asStateFlow()
 
     private var searchJob: Job? = null
+    private var realtimeOverlayJob: Job? = null
     private var earlierJob: Job? = null
     private var laterJob: Job? = null
     private var pinnedObserveJob: Job? = null
@@ -208,6 +213,7 @@ class ConnectionResultsViewModel(
         excludeItineraryKey: String?,
     ) {
         searchJob?.cancel()
+        realtimeOverlayJob?.cancel()
         earlierJob?.cancel()
         laterJob?.cancel()
         liveStopsJob?.cancel()
@@ -257,7 +263,12 @@ class ConnectionResultsViewModel(
                         )
                     }
 
-                    overlayRealtimeForCurrentList(query)
+                    // Run live GTFS-RT delay/cancellation overlay in a separate non-blocking coroutine
+                    // so weak mobile data (EDGE) never stalls offline RAPTOR results.
+                    realtimeOverlayJob?.cancel()
+                    realtimeOverlayJob = viewModelScope.launch {
+                        overlayRealtimeForCurrentList(query)
+                    }
                 }
 
                 is RoutingResult.NoRouteFound -> {
@@ -387,9 +398,9 @@ class ConnectionResultsViewModel(
                 return@launch
             }
 
-            val overlaidNew = applyRealtimeToBatch(baseQuery, foundNew)
+            // Emit offline RAPTOR results immediately; never block on live network overlay
             _uiState.update { current ->
-                val merged = sortChronologically(deduplicateItineraries(overlaidNew + current.itineraries))
+                val merged = sortChronologically(deduplicateItineraries(foundNew + current.itineraries))
                 updateAnchorsFromList(merged, baseQuery)
                 current.copy(
                     isLoadingEarlier = false,
@@ -397,6 +408,10 @@ class ConnectionResultsViewModel(
                     hasMoreEarlier = true,
                     errorMessage = null,
                 )
+            }
+
+            viewModelScope.launch {
+                overlayRealtimeForBatch(baseQuery, foundNew)
             }
         }
     }
@@ -456,9 +471,9 @@ class ConnectionResultsViewModel(
                 return@launch
             }
 
-            val overlaidNew = applyRealtimeToBatch(baseQuery, foundNew)
+            // Emit offline RAPTOR results immediately; never block on live network overlay
             _uiState.update { current ->
-                val merged = sortChronologically(deduplicateItineraries(current.itineraries + overlaidNew))
+                val merged = sortChronologically(deduplicateItineraries(current.itineraries + foundNew))
                 updateAnchorsFromList(merged, baseQuery)
                 current.copy(
                     isLoadingLater = false,
@@ -466,6 +481,10 @@ class ConnectionResultsViewModel(
                     hasMoreLater = true,
                     errorMessage = null,
                 )
+            }
+
+            viewModelScope.launch {
+                overlayRealtimeForBatch(baseQuery, foundNew)
             }
         }
     }
@@ -762,8 +781,9 @@ class ConnectionResultsViewModel(
         val itinerary = _uiState.value.selectedItinerary ?: return
         elevatorOutagesJob?.cancel()
         elevatorOutagesJob = viewModelScope.launch {
-            val allOutages = runCatching { repository.loadElevatorOutages(query.regionId) }
-                .getOrDefault(emptyList())
+            val allOutages = withTimeoutOrNull(REALTIME_OVERLAY_TIMEOUT_MS) {
+                runCatching { repository.loadElevatorOutages(query.regionId) }.getOrDefault(emptyList())
+            }.orEmpty()
             val relevant = ItineraryElevatorOutageMatcher.matchForItinerary(itinerary, allOutages)
             _uiState.update { current ->
                 if (current.selectedItinerary == itinerary) {
@@ -806,16 +826,50 @@ class ConnectionResultsViewModel(
                 }
             }
 
-            val vehiclesResult = repository.loadRealtimeVehicles(
-                regionId = query.regionId,
-                routeShortNames = affectedLines.ifEmpty { null },
-            )
-            val alertsResult = repository.loadServiceAlerts(query.regionId)
-            if (vehiclesResult.isFailure && alertsResult.isFailure) return@launch
+            val fetched = withTimeoutOrNull(REALTIME_OVERLAY_TIMEOUT_MS) {
+                coroutineScope {
+                    val vehiclesDeferred = async {
+                        repository.loadRealtimeVehicles(
+                            regionId = query.regionId,
+                            routeShortNames = affectedLines.ifEmpty { null },
+                        )
+                    }
+                    val tripUpdatesDeferred = async {
+                        repository.loadTripUpdates(query.regionId)
+                    }
+                    val alertsDeferred = async {
+                        repository.loadServiceAlerts(query.regionId)
+                    }
+                    Triple(
+                        vehiclesDeferred.await(),
+                        tripUpdatesDeferred.await(),
+                        alertsDeferred.await(),
+                    )
+                }
+            } ?: return@launch
+
+            val (vehiclesResult, tripUpdatesResult, alertsResult) = fetched
+            if (vehiclesResult.isFailure && tripUpdatesResult.isFailure && alertsResult.isFailure) return@launch
 
             val vehicles = vehiclesResult.getOrNull()
-            val delaysByTripId = vehicles
-                ?.liveGpsDelaysByTripId()
+            val tripUpdates = tripUpdatesResult.getOrNull()
+            val delaysByTripId = buildMap<String, Int> {
+                tripUpdates?.forEach { tu ->
+                    val tid = tu.tripId
+                    if (!tu.isCanceled && !tid.isNullOrBlank()) {
+                        put(tid, tu.delaySeconds)
+                    }
+                }
+                vehicles?.liveGpsDelaysByTripId()?.let { putAll(it) }
+            }
+            val canceledTripIds = buildSet<String> {
+                vehicles?.liveGpsCanceledTripIds()?.let { addAll(it) }
+                tripUpdates?.forEach { tu ->
+                    val tid = tu.tripId
+                    if (tu.isCanceled && !tid.isNullOrBlank()) add(tid)
+                }
+            }
+            val hasRealtimeTripData = vehicles != null || tripUpdates != null
 
             val preUpdateState = _uiState.value
             if (preUpdateState.query != query || preUpdateState.isLoading) return@launch
@@ -831,22 +885,24 @@ class ConnectionResultsViewModel(
                 if (current.query != query || current.isLoading) return@update current
 
                 val minTransferSec = query.preferences.minTransferTimeSec
-                val updatedItineraries = if (delaysByTripId != null && current.itineraries.isNotEmpty()) {
+                val updatedItineraries = if (hasRealtimeTripData && current.itineraries.isNotEmpty()) {
                     val baseItineraries = current.itineraries.map(::stripRealtimeFromItinerary)
-                    RealtimeItineraryOverlay.applyDelays(
+                    RealtimeItineraryOverlay.applyDelaysAndCancellations(
                         itineraries = baseItineraries,
                         delaysByTripId = delaysByTripId,
+                        canceledTripIds = canceledTripIds,
                         minTransferTimeSec = minTransferSec,
                     )
                 } else {
                     current.itineraries
                 }
 
-                val updatedSelected = if (delaysByTripId != null && current.selectedItinerary != null) {
+                val updatedSelected = if (hasRealtimeTripData && current.selectedItinerary != null) {
                     val baseSelected = stripRealtimeFromItinerary(current.selectedItinerary)
-                    RealtimeItineraryOverlay.applyDelays(
+                    RealtimeItineraryOverlay.applyDelaysAndCancellations(
                         itinerary = baseSelected,
                         delaysByTripId = delaysByTripId,
+                        canceledTripIds = canceledTripIds,
                         minTransferTimeSec = minTransferSec,
                     )
                 } else {
@@ -910,9 +966,11 @@ class ConnectionResultsViewModel(
         liveStopsJob?.cancel()
         liveStopsJob = viewModelScope.launch {
             val lines = activeLegs.map { it.routeShortName }.toSet()
-            val vehicles = repository
-                .loadRealtimeVehicles(query.regionId, lines.ifEmpty { null })
-                .getOrDefault(emptyList())
+            val vehicles = withTimeoutOrNull(REALTIME_OVERLAY_TIMEOUT_MS) {
+                repository
+                    .loadRealtimeVehicles(query.regionId, lines.ifEmpty { null })
+                    .getOrDefault(emptyList())
+            } ?: return@launch
 
             val resolved = resolveLiveVehicleStopsMap(query.regionId, itinerary, vehicles)
 
@@ -959,8 +1017,17 @@ class ConnectionResultsViewModel(
             .map { it.routeShortName }
             .toSet()
 
-        val overlaid = applyRealtimeToBatch(query, currentList)
-        val alerts = repository.loadServiceAlerts(query.regionId).getOrDefault(emptyList())
+        val result = withTimeoutOrNull(REALTIME_OVERLAY_TIMEOUT_MS) {
+            coroutineScope {
+                val overlaidDeferred = async { applyRealtimeToBatch(query, currentList) }
+                val alertsDeferred = async {
+                    repository.loadServiceAlerts(query.regionId).getOrDefault(emptyList())
+                }
+                overlaidDeferred.await() to alertsDeferred.await()
+            }
+        } ?: return
+
+        val (overlaid, alerts) = result
         val relevantAlerts = alerts.filter { alert ->
             alert.affectedRouteShortNames.any { it in affectedLines }
         }
@@ -981,6 +1048,26 @@ class ConnectionResultsViewModel(
         }
     }
 
+    private suspend fun overlayRealtimeForBatch(
+        query: RouteQuery,
+        batch: List<Itinerary>,
+    ) {
+        if (batch.isEmpty()) return
+        val overlaid = applyRealtimeToBatch(query, batch)
+        if (overlaid == batch) return
+        val overlaidByKey = overlaid.associateBy { itineraryStableKey(it) }
+        _uiState.update { current ->
+            if (current.query == query) {
+                val updated = current.itineraries.map { existing ->
+                    overlaidByKey[itineraryStableKey(existing)] ?: existing
+                }
+                current.copy(itineraries = updated)
+            } else {
+                current
+            }
+        }
+    }
+
     private suspend fun applyRealtimeToBatch(
         query: RouteQuery,
         batch: List<Itinerary>,
@@ -990,14 +1077,42 @@ class ConnectionResultsViewModel(
             .flatMap { it.transitLegs }
             .map { it.routeShortName }
             .toSet()
-        val vehicles = repository
-            .loadRealtimeVehicles(query.regionId, affectedLines.ifEmpty { null })
-            .getOrDefault(emptyList())
-        val delaysByTripId = vehicles.liveGpsDelaysByTripId()
-        return if (delaysByTripId.isNotEmpty()) {
-            RealtimeItineraryOverlay.applyDelays(
+        val fetched = withTimeoutOrNull(REALTIME_OVERLAY_TIMEOUT_MS) {
+            coroutineScope {
+                val vehiclesDeferred = async {
+                    repository
+                        .loadRealtimeVehicles(query.regionId, affectedLines.ifEmpty { null })
+                        .getOrDefault(emptyList())
+                }
+                val tripUpdatesDeferred = async {
+                    repository.loadTripUpdates(query.regionId).getOrDefault(emptyList())
+                }
+                vehiclesDeferred.await() to tripUpdatesDeferred.await()
+            }
+        } ?: return batch
+
+        val (vehicles, tripUpdates) = fetched
+        val delaysByTripId = buildMap<String, Int> {
+            tripUpdates.forEach { tu ->
+                val tid = tu.tripId
+                if (!tu.isCanceled && !tid.isNullOrBlank()) {
+                    put(tid, tu.delaySeconds)
+                }
+            }
+            putAll(vehicles.liveGpsDelaysByTripId())
+        }
+        val canceledTripIds = buildSet<String> {
+            addAll(vehicles.liveGpsCanceledTripIds())
+            tripUpdates.forEach { tu ->
+                val tid = tu.tripId
+                if (tu.isCanceled && !tid.isNullOrBlank()) add(tid)
+            }
+        }
+        return if (delaysByTripId.isNotEmpty() || canceledTripIds.isNotEmpty()) {
+            RealtimeItineraryOverlay.applyDelaysAndCancellations(
                 itineraries = batch,
                 delaysByTripId = delaysByTripId,
+                canceledTripIds = canceledTripIds,
                 minTransferTimeSec = query.preferences.minTransferTimeSec,
             )
         } else {
@@ -1094,6 +1209,7 @@ class ConnectionResultsViewModel(
     companion object {
         private const val SECONDS_PER_DAY = 86_400
         private const val CAROUSEL_WINDOW_SIDE = 5
+        internal const val REALTIME_OVERLAY_TIMEOUT_MS = 4_500L
 
         fun legIdentityKey(leg: ItineraryLeg.TransitLeg): String =
             "${leg.tripId}_${leg.scheduledStartTimeSec}"

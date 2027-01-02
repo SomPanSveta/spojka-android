@@ -234,7 +234,10 @@ sealed interface ItineraryLeg {
         override val transferRisk: TransferRisk = TransferRisk.SAFE,
         val transferMarginSec: Int? = null,
         val polylineCoordinates: List<GeoPoint> = emptyList(),
-    ) : ItineraryLeg
+    ) : ItineraryLeg {
+        val isCanceled: Boolean
+            get() = realtimeStatus == RealtimeTripStatus.CANCELED
+    }
 
     @Serializable
     data class TransferLeg(

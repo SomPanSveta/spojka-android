@@ -195,32 +195,39 @@ fun DelayBadge(
     delaySeconds: Int?,
     isRealtime: Boolean,
     modifier: Modifier = Modifier,
+    isCanceled: Boolean = false,
 ) {
     val isScheduledOnly = !isRealtime || delaySeconds == null
-    val (bg, fg, label) = if (isScheduledOnly) {
-        Triple(
+    val (bg, fg, label) = when {
+        isCanceled -> Triple(
+            Color(0xFFC62828),
+            Color.White,
+            stringResource(R.string.delay_canceled),
+        )
+        isScheduledOnly -> Triple(
             MaterialTheme.colorScheme.surfaceContainerHigh,
             MaterialTheme.colorScheme.onSurfaceVariant,
             stringResource(R.string.delay_scheduled),
         )
-    } else {
-        val delayMin = ((delaySeconds ?: 0) / 60.0).roundToInt()
-        when {
-            delayMin > 0 -> Triple(
-                Color(0xFFC62828),
-                Color.White,
-                stringResource(R.string.delay_late_min, delayMin),
-            )
-            delayMin < 0 -> Triple(
-                Color(0xFF0D47A1),
-                Color.White,
-                stringResource(R.string.delay_early_min, abs(delayMin)),
-            )
-            else -> Triple(
-                Color(0xFF1B5E20),
-                Color.White,
-                stringResource(R.string.delay_on_time),
-            )
+        else -> {
+            val delayMin = ((delaySeconds ?: 0) / 60.0).roundToInt()
+            when {
+                delayMin > 0 -> Triple(
+                    Color(0xFFC62828),
+                    Color.White,
+                    stringResource(R.string.delay_late_min, delayMin),
+                )
+                delayMin < 0 -> Triple(
+                    Color(0xFF0D47A1),
+                    Color.White,
+                    stringResource(R.string.delay_early_min, abs(delayMin)),
+                )
+                else -> Triple(
+                    Color(0xFF1B5E20),
+                    Color.White,
+                    stringResource(R.string.delay_on_time),
+                )
+            }
         }
     }
 

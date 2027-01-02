@@ -56,4 +56,35 @@
     <string name="spojka_plus_active_badge">Spojka+ je aktivní</string>
     <string name="spojka_plus_restore">Obnovit nákupy</string>
     <string name="spojka_plus_close">Zavřít</string>
+
+    <string name="pass_card_title">Předplatné / Šalinkarta</string>
+    <string name="pass_card_subtitle">Upozornění 3 dny před koncem platnosti • 100 % offline</string>
+    <string name="pass_empty_hint">Uložte si měsíčník, čtvrtletní nebo roční jízdenku — Spojka vás včas upozorní před koncem platnosti.</string>
+    <string name="pass_add_action">Přidat jízdenku</string>
+    <string name="pass_dialog_add_title">Přidat předplatní jízdenku</string>
+    <string name="pass_dialog_edit_title">Upravit předplatní jízdenku</string>
+    <string name="pass_name_label">Název jízdenky</string>
+    <string name="pass_name_placeholder">Měsíčník MHD Brno</string>
+    <string name="pass_presets_label">Rychlá platnost od dneška</string>
+    <string name="pass_preset_30d">+30 dní</string>
+    <string name="pass_preset_90d">+90 dní</string>
+    <string name="pass_preset_365d">+365 dní</string>
+    <string name="pass_expiry_label">Platí do</string>
+    <string name="pass_expiry_hint">Formát DD.MM.RRRR nebo RRRR-MM-DD</string>
+    <string name="pass_expiry_invalid">Zadejte platné datum (např. 31.12.2026)</string>
+    <string name="pass_valid_until">Platí do %1$s</string>
+    <string name="pass_status_expired">Vypršelo</string>
+    <string name="pass_status_today">Vyprší dnes</string>
+    <string name="pass_status_one_day">Zbývá 1 den</string>
+    <string name="pass_status_few_days">Zbývají %1$d dny</string>
+    <string name="pass_status_many_days">Zbývá %1$d dní</string>
+    <string name="pass_save_action">Uložit</string>
+    <string name="pass_cancel_action">Zrušit</string>
+    <string name="pass_delete_action">Smazat</string>
+    <string name="pass_delete_cd">Smazat jízdenku</string>
+    <string name="pass_notif_channel">Platnost předplatného</string>
+    <string name="pass_notif_title">Blíží se konec platnosti jízdenky</string>
+    <string name="pass_notif_body_today">%1$s vyprší dnes.</string>
+    <string name="pass_notif_body_one_day">%1$s vyprší zítra (zbývá 1 den).</string>
+    <string name="pass_notif_body_days">%1$s vyprší za %2$d dny.</string>
 </resources>

@@ -23,6 +23,7 @@
     <string name="delay_late_min">+%1$d min</string>
     <string name="delay_early_min">-%1$d min</string>
     <string name="delay_scheduled">JŘ</string>
+    <string name="delay_canceled">Zrušeno</string>
     <string name="vehicle_source_live_gps">Živá GPS</string>
     <string name="vehicle_source_estimated">Odhad dle JŘ</string>
 

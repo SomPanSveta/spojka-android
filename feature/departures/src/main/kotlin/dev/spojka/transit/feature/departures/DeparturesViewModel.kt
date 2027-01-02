@@ -9,6 +9,7 @@ import dev.spojka.transit.core.model.ElevatorOutage
 import dev.spojka.transit.core.model.FavoriteStop
 import dev.spojka.transit.core.model.ServiceAlert
 import dev.spojka.transit.core.model.VehiclePosition
+import dev.spojka.transit.core.model.liveGpsCanceledTripIds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneId
@@ -68,9 +70,11 @@ class DeparturesViewModel(
 
     private var scheduledCache: List<Departure> = emptyList()
     private var vehiclesCache: List<VehiclePosition> = emptyList()
+    private var canceledTripIdsCache: Set<String> = emptySet()
     private var favoriteObserveJob: Job? = null
     private var favoritesListJob: Job? = null
     private var refreshJob: Job? = null
+    private var realtimeOverlayJob: Job? = null
     private var searchJob: Job? = null
     private var explicitStopSelection: Pair<String, String>? = null
     private var lastUserLocation: Pair<Double, Double>? = null
@@ -348,6 +352,7 @@ class DeparturesViewModel(
         showPullToRefresh: Boolean,
     ) {
         refreshJob?.cancel()
+        realtimeOverlayJob?.cancel()
         refreshJob = viewModelScope.launch {
             val zoned = clock.instant().atZone(zoneId)
             val currentCustomDate = _uiState.value.customDate
@@ -364,7 +369,7 @@ class DeparturesViewModel(
             }
 
             try {
-                // Phase 1: Instant local SQLite schedule render
+                // Phase 1: Instant local SQLite schedule render (never blocked by network)
                 val scheduled = repository.loadDepartures(
                     regionId = regionId,
                     stopIds = group.allStopIds,
@@ -374,9 +379,15 @@ class DeparturesViewModel(
                 scheduledCache = scheduled
                 if (showSkeleton || isCustom) {
                     vehiclesCache = emptyList()
+                    canceledTripIdsCache = emptySet()
                 }
 
-                val initialRows = DeparturesLogic.mergeLiveDelays(scheduled, vehiclesCache, nowSec)
+                val initialRows = DeparturesLogic.mergeLiveDelays(
+                    scheduled = scheduled,
+                    vehicles = vehiclesCache,
+                    nowSec = nowSec,
+                    canceledTripIds = canceledTripIdsCache,
+                )
                 val lines = scheduled.map { it.routeShortName }.distinct()
                 val headsigns = scheduled.map { it.headsign }.filter { it.isNotBlank() }.distinct()
                 val platforms = scheduled.mapNotNull { it.platformCode?.takeIf(String::isNotBlank) }.distinct().sorted()
@@ -412,46 +423,99 @@ class DeparturesViewModel(
                     )
                 }
 
-                // Phase 2: Concurrent async overlay of live vehicle delays, service alerts & elevator outages
+                // Phase 2: Separate non-blocking async overlay with short timeout so weak EDGE
+                // mobile data never stalls or freezes the offline departure board.
                 val lineSet = lines.toSet()
-                val (vehicles, alerts, allElevatorOutages) = coroutineScope {
-                    val vehiclesDeferred = async {
-                        repository.loadRealtimeVehicles(regionId, lineSet.ifEmpty { null }).getOrDefault(emptyList())
-                    }
-                    val alertsDeferred = async {
-                        repository.loadServiceAlerts(regionId).getOrDefault(emptyList())
-                    }
-                    val outagesDeferred = async {
-                        repository.loadElevatorOutages(regionId).getOrDefault(emptyList())
-                    }
-                    Triple(
-                        vehiclesDeferred.await(),
-                        alertsDeferred.await(),
-                        outagesDeferred.await(),
-                    )
-                }
-                vehiclesCache = vehicles
+                realtimeOverlayJob = viewModelScope.launch {
+                    try {
+                        val overlayData = withTimeoutOrNull(REALTIME_OVERLAY_TIMEOUT_MS) {
+                            coroutineScope {
+                                val vehiclesDeferred = async {
+                                    repository.loadRealtimeVehicles(regionId, lineSet.ifEmpty { null })
+                                        .getOrDefault(emptyList())
+                                }
+                                val tripUpdatesDeferred = async {
+                                    repository.loadTripUpdates(regionId).getOrDefault(emptyList())
+                                }
+                                val alertsDeferred = async {
+                                    repository.loadServiceAlerts(regionId).getOrDefault(emptyList())
+                                }
+                                val outagesDeferred = async {
+                                    repository.loadElevatorOutages(regionId).getOrDefault(emptyList())
+                                }
+                                RealtimeBoardOverlay(
+                                    vehicles = vehiclesDeferred.await(),
+                                    canceledTripIds = tripUpdatesDeferred.await()
+                                        .filter { it.isCanceled }
+                                        .mapNotNull { it.tripId?.takeIf(String::isNotBlank) }
+                                        .toSet(),
+                                    alerts = alertsDeferred.await(),
+                                    elevatorOutages = outagesDeferred.await(),
+                                )
+                            }
+                        }
 
-                val overlaidRows = DeparturesLogic.mergeLiveDelays(scheduled, vehicles, nowSec)
-                val relevantAlerts = DeparturesLogic.filterRelevantAlerts(
-                    alerts = alerts,
-                    stopIds = group.allStopIds.toSet(),
-                    departingLines = lineSet,
-                )
-                val matchingElevatorOutages = DeparturesLogic.filterElevatorOutagesForStop(
-                    outages = allElevatorOutages,
-                    stopName = group.primaryStop.stopName,
-                )
+                        if (overlayData != null) {
+                            val combinedCanceledIds = overlayData.canceledTripIds +
+                                overlayData.vehicles.liveGpsCanceledTripIds()
+                            vehiclesCache = overlayData.vehicles
+                            canceledTripIdsCache = combinedCanceledIds
 
-                _uiState.update { current ->
-                    current.copy(
-                        isRefreshing = false,
-                        isRefreshingRealtime = false,
-                        allDepartures = overlaidRows,
-                        filteredDepartures = DeparturesLogic.applyFilters(overlaidRows, current.filter),
-                        relevantAlerts = relevantAlerts,
-                        elevatorOutages = matchingElevatorOutages,
-                    )
+                            val overlaidRows = DeparturesLogic.mergeLiveDelays(
+                                scheduled = scheduled,
+                                vehicles = overlayData.vehicles,
+                                nowSec = nowSec,
+                                canceledTripIds = combinedCanceledIds,
+                            )
+                            val relevantAlerts = DeparturesLogic.filterRelevantAlerts(
+                                alerts = overlayData.alerts,
+                                stopIds = group.allStopIds.toSet(),
+                                departingLines = lineSet,
+                            )
+                            val matchingElevatorOutages = DeparturesLogic.filterElevatorOutagesForStop(
+                                outages = overlayData.elevatorOutages,
+                                stopName = group.primaryStop.stopName,
+                            )
+
+                            _uiState.update { current ->
+                                if (current.activeRegionId == regionId &&
+                                    current.selectedStopGroup?.primaryStop?.stopId == group.primaryStop.stopId &&
+                                    !current.isCustomTime
+                                ) {
+                                    current.copy(
+                                        isRefreshing = false,
+                                        isRefreshingRealtime = false,
+                                        allDepartures = overlaidRows,
+                                        filteredDepartures = DeparturesLogic.applyFilters(overlaidRows, current.filter),
+                                        relevantAlerts = relevantAlerts,
+                                        elevatorOutages = matchingElevatorOutages,
+                                    )
+                                } else {
+                                    current.copy(
+                                        isRefreshing = false,
+                                        isRefreshingRealtime = false,
+                                    )
+                                }
+                            }
+                        } else {
+                            // Timed out on weak signal — keep offline departure board intact
+                            _uiState.update { current ->
+                                current.copy(
+                                    isRefreshing = false,
+                                    isRefreshingRealtime = false,
+                                )
+                            }
+                        }
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (_: Throwable) {
+                        _uiState.update { current ->
+                            current.copy(
+                                isRefreshing = false,
+                                isRefreshingRealtime = false,
+                            )
+                        }
+                    }
                 }
             } catch (ce: CancellationException) {
                 throw ce
@@ -486,7 +550,15 @@ class DeparturesViewModel(
         }
     }
 
+    private data class RealtimeBoardOverlay(
+        val vehicles: List<VehiclePosition>,
+        val canceledTripIds: Set<String>,
+        val alerts: List<ServiceAlert>,
+        val elevatorOutages: List<ElevatorOutage>,
+    )
+
     companion object {
         private const val SECONDS_PER_DAY = 86_400
+        internal const val REALTIME_OVERLAY_TIMEOUT_MS = 4_500L
     }
 }

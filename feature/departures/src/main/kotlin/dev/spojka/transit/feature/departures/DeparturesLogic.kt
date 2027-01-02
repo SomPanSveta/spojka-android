@@ -41,6 +41,7 @@ data class DepartureRowUiModel(
     val bikesAllowed: Boolean = departure.bikesAllowed,
     val hasWifi: Boolean = false,
     val occupancyStatus: OccupancyStatus = departure.occupancyStatus,
+    val isCanceled: Boolean = departure.isCanceled,
 )
 
 enum class DepartureOccupancyLevel {
@@ -97,15 +98,17 @@ object DeparturesLogic {
         scheduled: List<Departure>,
         vehicles: List<VehiclePosition>,
         nowSec: Int,
+        canceledTripIds: Set<String> = emptySet(),
     ): List<DepartureRowUiModel> {
         val vehiclesByTripId = vehicles.associateByTripId()
 
         val liveGpsByLine = vehicles
-            .filter { it.source == VehiclePositionSource.LIVE_GPS }
+            .filter { it.source == VehiclePositionSource.LIVE_GPS && !it.isCanceled }
             .groupBy { it.routeShortName }
 
         return scheduled.mapIndexed { index, dep ->
-            val matchedVehicle = vehiclesByTripId[dep.tripId]
+            val exactTripVehicle = vehiclesByTripId[dep.tripId]
+            val matchedVehicle = exactTripVehicle
                 ?: liveGpsByLine[dep.routeShortName]?.let { candidates ->
                     val depHeadsignNorm = TextNormalizer.toAsciiLowercase(dep.headsign)
                     candidates.firstOrNull { v ->
@@ -115,23 +118,32 @@ object DeparturesLogic {
                     }
                 }
 
+            val isCanceled = dep.isCanceled ||
+                dep.tripId in canceledTripIds ||
+                (exactTripVehicle?.source == VehiclePositionSource.LIVE_GPS && exactTripVehicle.isCanceled)
             val isLiveGps = matchedVehicle?.source == VehiclePositionSource.LIVE_GPS
-            val delaySec = if (isLiveGps) matchedVehicle?.delaySeconds else dep.delaySeconds
-            val isRealtime = (isLiveGps && delaySec != null) || dep.isRealtime
-            val liveEffectiveSec = dep.effectiveTimeSec + (delaySec ?: 0)
+            val delaySec = if (isCanceled) null else if (isLiveGps) matchedVehicle?.delaySeconds else dep.delaySeconds
+            val isRealtime = isCanceled || (isLiveGps && delaySec != null) || dep.isRealtime
+            val liveEffectiveSec = if (isCanceled) dep.effectiveTimeSec else dep.effectiveTimeSec + (delaySec ?: 0)
             val remainingSec = liveEffectiveSec - nowSec
             val countdownMin = if (remainingSec <= 0) 0 else remainingSec / 60
-            val resolvedOccupancy = if (isLiveGps) {
+            val resolvedOccupancy = if (isLiveGps && !isCanceled) {
                 matchedVehicle?.occupancyStatus
                     ?.takeIf { it != OccupancyStatus.UNKNOWN }
                     ?: dep.occupancyStatus
             } else {
                 dep.occupancyStatus
             }
-            val enrichedDeparture = if (resolvedOccupancy != dep.occupancyStatus || delaySec != dep.delaySeconds || isRealtime != dep.isRealtime) {
+            val enrichedDeparture = if (
+                resolvedOccupancy != dep.occupancyStatus ||
+                delaySec != dep.delaySeconds ||
+                isRealtime != dep.isRealtime ||
+                isCanceled != dep.isCanceled
+            ) {
                 dep.copy(
                     delaySeconds = delaySec,
                     isRealtime = isRealtime,
+                    isCanceled = isCanceled,
                     occupancyStatus = resolvedOccupancy,
                 )
             } else {
@@ -152,6 +164,7 @@ object DeparturesLogic {
                     isLowFloor = matchedVehicle?.isLowFloor ?: dep.wheelchairAccessible,
                     bikesAllowed = dep.bikesAllowed,
                     occupancyStatus = resolvedOccupancy,
+                    isCanceled = isCanceled,
                 ),
             )
         }

@@ -11,6 +11,7 @@ import android.location.LocationManager
 import android.os.Build
 import android.os.CancellationSignal
 import android.os.Looper
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -140,6 +141,7 @@ import dev.spojka.transit.billing.SpojkaPlusController
 import dev.spojka.transit.billing.SpojkaPlusDialog
 import dev.spojka.transit.billing.SpojkaPlusEntryCard
 import dev.spojka.transit.core.model.EntitlementSnapshot
+import dev.spojka.transit.pass.TransitPassCard
 import dev.spojka.transit.update.AppAutoUpdateController
 import dev.spojka.transit.update.AppUpdateDialog
 import dev.spojka.transit.feature.search.ActiveRegionDownloadUi
@@ -538,6 +540,39 @@ fun SpojAppShell(
     val context = LocalContext.current
     val view = LocalView.current
     val haptics = LocalHapticFeedback.current
+    val mainLifecycleOwner = LocalLifecycleOwner.current
+    var lastPausedElapsedMs by rememberSaveable { mutableLongStateOf(0L) }
+
+    // Refresh Departures (when in NOW mode) and Map live vehicles when returning from background >= 30s.
+    DisposableEffect(mainLifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> {
+                    lastPausedElapsedMs = SystemClock.elapsedRealtime()
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    val pausedAt = lastPausedElapsedMs
+                    if (pausedAt > 0L) {
+                        val backgroundMs = SystemClock.elapsedRealtime() - pausedAt
+                        lastPausedElapsedMs = 0L
+                        if (backgroundMs >= FOREGROUND_RESUME_REFRESH_THRESHOLD_MS) {
+                            if (!departuresViewModel.uiState.value.isCustomTime) {
+                                departuresViewModel.resetToNow()
+                            }
+                            if (hasVisitedMap) {
+                                mapViewModel.refreshVehiclesOnce(forceFresh = true)
+                            }
+                        }
+                    }
+                }
+                else -> Unit
+            }
+        }
+        mainLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            mainLifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
     val systemDark = isSystemInDarkTheme()
     val isDarkAppTheme = when (SpojThemeMode.fromStored(settings.themeMode)) {
         SpojThemeMode.LIGHT -> false
@@ -973,6 +1008,10 @@ private fun MoreHubScreen(
                     }
                 }
 
+                item(key = "transit_pass_card") {
+                    TransitPassCard()
+                }
+
                 item(key = "alerts_header") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1273,6 +1312,8 @@ private fun SpojFloatingPillNavItem(
         }
     }
 }
+
+private const val FOREGROUND_RESUME_REFRESH_THRESHOLD_MS = 30_000L
 
 @Composable
 private fun MoreHubTab(

@@ -345,6 +345,11 @@ private fun HomeQuickStartContent(
 ) {
     val activeRegionId = state.activeRegion?.regionId
     val context = LocalContext.current
+    val starredStore = remember(context) { StarredTripsStore.getInstance(context) }
+    val allStarredTrips by starredStore.trips.collectAsStateWithLifecycle()
+    val activeStarredTrips = remember(allStarredTrips, activeRegionId) {
+        if (activeRegionId == null) emptyList() else allStarredTrips.filter { it.regionId == activeRegionId }
+    }
     val myLocationLabel = stringResource(R.string.search_my_location)
     val searchState by placeSearchViewModel.uiState.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
@@ -659,6 +664,17 @@ private fun HomeQuickStartContent(
                     NearbyDeparturesRadarStrip(
                         items = radarItems,
                         onOpenStop = { stopId -> onOpenStopDepartures(activeRegionId, stopId) },
+                    )
+                }
+            }
+
+            // 3a2. Starred / Pinned Specific Trips ("Pripnuté spoje")
+            if (activeStarredTrips.isNotEmpty()) {
+                item(key = "starred_trips_section") {
+                    StarredTripsSection(
+                        trips = activeStarredTrips,
+                        onOpenTrip = { trip -> onOpenStopDepartures(trip.regionId, trip.boardStopId) },
+                        onUnstarTrip = { trip -> starredStore.remove(trip.id) },
                     )
                 }
             }

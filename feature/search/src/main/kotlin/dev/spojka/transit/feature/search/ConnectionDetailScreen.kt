@@ -129,6 +129,9 @@ fun ConnectionDetailScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val latestOnRefreshRealtime by rememberUpdatedState(onRefreshRealtime)
+    val starredStore = remember(context) { StarredTripsStore.getInstance(context) }
+    val starredTrips by starredStore.trips.collectAsStateWithLifecycle()
+    val starredTripIds = remember(starredTrips) { starredTrips.mapTo(HashSet()) { it.id } }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) {
@@ -433,6 +436,17 @@ fun ConnectionDetailScreen(
                                 if (tripId.isNotBlank()) {
                                     onTrackVehicleOnMap(tripId)
                                 }
+                            },
+                            isLegStarred = { transitLeg ->
+                                StarredTrip.buildId(
+                                    regionId = regionId,
+                                    routeShortName = transitLeg.routeShortName,
+                                    boardStopId = transitLeg.fromStopId,
+                                    scheduledDepartureSec = transitLeg.scheduledStartTimeSec,
+                                ) in starredTripIds
+                            },
+                            onToggleStarLeg = { transitLeg ->
+                                starredStore.toggle(StarredTrip.fromTransitLeg(regionId, transitLeg))
                             },
                         )
                     }

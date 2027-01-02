@@ -17,6 +17,7 @@ import dev.spojka.transit.core.model.GtfsDate
 import dev.spojka.transit.core.model.Route
 import dev.spojka.transit.core.model.ServiceAlert
 import dev.spojka.transit.core.model.Stop
+import dev.spojka.transit.core.model.TripDelayUpdate
 import dev.spojka.transit.core.model.VehiclePosition
 import dev.spojka.transit.data.gtfs.RegionRegistry
 import dev.spojka.transit.data.realtime.ElevatorOutageProvider
@@ -53,6 +54,9 @@ interface DeparturesRepository {
     ): Result<List<VehiclePosition>>
 
     suspend fun loadServiceAlerts(regionId: String): Result<List<ServiceAlert>>
+
+    suspend fun loadTripUpdates(regionId: String): Result<List<TripDelayUpdate>> =
+        Result.success(emptyList())
 
     suspend fun loadElevatorOutages(regionId: String): Result<List<ElevatorOutage>> =
         Result.success(emptyList())
@@ -202,6 +206,9 @@ class DefaultDeparturesRepository(
 
     override suspend fun loadServiceAlerts(regionId: String): Result<List<ServiceAlert>> =
         realtimeRegistry.getAlerts(regionId)
+
+    override suspend fun loadTripUpdates(regionId: String): Result<List<TripDelayUpdate>> =
+        realtimeRegistry.getTripUpdates(regionId)
 
     override suspend fun loadElevatorOutages(regionId: String): Result<List<ElevatorOutage>> {
         val provider = elevatorOutageProvider ?: return Result.success(emptyList())

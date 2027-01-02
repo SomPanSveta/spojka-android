@@ -36,6 +36,7 @@ data class GtfsRtVehiclePosition(
     val isAtStop: Boolean = false,
     val timestampEpochSec: Long? = null,
     val occupancyStatus: OccupancyStatus = OccupancyStatus.UNKNOWN,
+    val isCanceled: Boolean = false,
 )
 
 data class GtfsRtStopTimeUpdate(
@@ -57,7 +58,10 @@ data class GtfsRtTripUpdate(
     val delaySeconds: Int? = null,
     val stopTimeUpdates: List<GtfsRtStopTimeUpdate> = emptyList(),
     val timestampEpochSec: Long? = null,
-)
+) {
+    val isCanceled: Boolean
+        get() = scheduleRelationship == GtfsRtScheduleRelationship.CANCELED
+}
 
 data class GtfsRtActivePeriod(
     val startEpochSec: Long? = null,
@@ -320,6 +324,7 @@ object GtfsRtProtoDecoder {
             isAtStop = isAtStop,
             timestampEpochSec = timestamp ?: fallbackTimestamp,
             occupancyStatus = occupancyStatus,
+            isCanceled = trip?.scheduleRelationship == GtfsRtScheduleRelationship.CANCELED,
         )
     }
 

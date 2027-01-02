@@ -58,6 +58,8 @@ internal fun TransitLegCarousel(
     onToggleExpanded: () -> Unit,
     onNavigateToStop: (lat: Double, lon: Double, stopName: String) -> Unit,
     onTrackVehicleClick: ((tripId: String) -> Unit)? = null,
+    isLegStarred: (ItineraryLeg.TransitLeg) -> Boolean = { false },
+    onToggleStarLeg: ((ItineraryLeg.TransitLeg) -> Unit)? = null,
 ) {
     val haptic = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
@@ -217,6 +219,8 @@ internal fun TransitLegCarousel(
                     onToggleExpanded = onToggleExpanded,
                     onNavigateToStop = onNavigateToStop,
                     onTrackVehicleClick = onTrackVehicleClick,
+                    isStarred = isLegStarred(cardLeg),
+                    onToggleStar = onToggleStarLeg?.let { toggle -> { toggle(cardLeg) } },
                 )
             }
         }

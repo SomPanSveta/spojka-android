@@ -56,4 +56,35 @@
     <string name="spojka_plus_active_badge">Spojka+ je aktívne</string>
     <string name="spojka_plus_restore">Obnoviť nákupy</string>
     <string name="spojka_plus_close">Zavrieť</string>
+
+    <string name="pass_card_title">Električenka / Predplatné</string>
+    <string name="pass_card_subtitle">Upozornenie 3 dni pred koncom platnosti • 100 % offline</string>
+    <string name="pass_empty_hint">Uložte si mesačník, štvrťročný alebo ročný lístok — Spojka vás včas upozorní pred koncom platnosti.</string>
+    <string name="pass_add_action">Pridať lístok</string>
+    <string name="pass_dialog_add_title">Pridať predplatný lístok</string>
+    <string name="pass_dialog_edit_title">Upraviť predplatný lístok</string>
+    <string name="pass_name_label">Názov lístka</string>
+    <string name="pass_name_placeholder">Mesačník MHD Trenčín</string>
+    <string name="pass_presets_label">Rýchla platnosť od dnes</string>
+    <string name="pass_preset_30d">+30 dní</string>
+    <string name="pass_preset_90d">+90 dní</string>
+    <string name="pass_preset_365d">+365 dní</string>
+    <string name="pass_expiry_label">Platí do</string>
+    <string name="pass_expiry_hint">Formát DD.MM.RRRR alebo RRRR-MM-DD</string>
+    <string name="pass_expiry_invalid">Zadajte platný dátum (napr. 31.12.2026)</string>
+    <string name="pass_valid_until">Platí do %1$s</string>
+    <string name="pass_status_expired">Vypršal</string>
+    <string name="pass_status_today">Vyprší dnes</string>
+    <string name="pass_status_one_day">Zostáva 1 deň</string>
+    <string name="pass_status_few_days">Zostávajú %1$d dni</string>
+    <string name="pass_status_many_days">Zostáva %1$d dní</string>
+    <string name="pass_save_action">Uložiť</string>
+    <string name="pass_cancel_action">Zrušiť</string>
+    <string name="pass_delete_action">Zmazať</string>
+    <string name="pass_delete_cd">Zmazať lístok</string>
+    <string name="pass_notif_channel">Platnosť električenky</string>
+    <string name="pass_notif_title">Blíži sa koniec platnosti lístka</string>
+    <string name="pass_notif_body_today">%1$s vyprší dnes.</string>
+    <string name="pass_notif_body_one_day">%1$s vyprší zajtra (zostáva 1 deň).</string>
+    <string name="pass_notif_body_days">%1$s vyprší o %2$d dni.</string>
 </resources>

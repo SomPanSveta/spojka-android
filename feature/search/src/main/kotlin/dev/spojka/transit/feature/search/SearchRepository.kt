@@ -35,6 +35,7 @@ import dev.spojka.transit.core.model.SearchHistoryEntry
 import dev.spojka.transit.core.model.ServiceAlert
 import dev.spojka.transit.core.model.ShortcutType
 import dev.spojka.transit.core.model.SmsTicketOption
+import dev.spojka.transit.core.model.TripDelayUpdate
 import dev.spojka.transit.core.model.VehiclePosition
 import dev.spojka.transit.core.network.AddressGeocoder
 import dev.spojka.transit.core.network.GeocoderResult
@@ -140,6 +141,7 @@ interface SearchRepository {
     suspend fun loadDeparturesForStop(regionId: String, stopId: String, serviceDate: LocalDate, nowSec: Int, limit: Int = 3): List<Departure>
     suspend fun resolveStopName(regionId: String, rawStopId: String): String?
     suspend fun loadRealtimeVehicles(regionId: String, routeShortNames: Set<String>? = null): Result<List<VehiclePosition>>
+    suspend fun loadTripUpdates(regionId: String): Result<List<TripDelayUpdate>> = Result.success(emptyList())
     suspend fun loadServiceAlerts(regionId: String): Result<List<ServiceAlert>>
     suspend fun planRoute(query: RouteQuery): RoutingResult
     suspend fun preloadRoutingGraph(regionId: String, serviceDate: LocalDate) {}
@@ -367,6 +369,9 @@ class DefaultSearchRepository(
         routeShortNames: Set<String>?,
     ): Result<List<VehiclePosition>> =
         realtimeRegistry.getVehicles(regionId, routeShortNames = routeShortNames, allowEstimatedFallback = true)
+
+    override suspend fun loadTripUpdates(regionId: String): Result<List<TripDelayUpdate>> =
+        realtimeRegistry.getTripUpdates(regionId)
 
     override suspend fun loadServiceAlerts(regionId: String): Result<List<ServiceAlert>> =
         realtimeRegistry.getAlerts(regionId)

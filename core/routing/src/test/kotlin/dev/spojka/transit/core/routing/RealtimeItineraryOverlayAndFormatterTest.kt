@@ -166,6 +166,22 @@ class RealtimeItineraryOverlayAndFormatterTest {
         assertTrue(skipped.hasCanceledLeg)
         assertTrue(skipped.hasAtRiskTransfer)
         assertEquals(RealtimeTripStatus.SKIPPED, (skipped.legs[0] as ItineraryLeg.TransitLeg).realtimeStatus)
+
+        // Convenience applyDelaysAndCancellations: cancellation takes precedence over delay
+        val merged = RealtimeItineraryOverlay.applyDelaysAndCancellations(
+            itinerary = base,
+            delaysByTripId = mapOf("TRAM_1" to 120, "BUS_302" to 240),
+            canceledTripIds = setOf("BUS_302"),
+        )
+        assertTrue(merged.hasCanceledLeg)
+        assertTrue(merged.hasAtRiskTransfer)
+        val firstLeg = merged.legs[0] as ItineraryLeg.TransitLeg
+        val secondLeg = merged.legs[2] as ItineraryLeg.TransitLeg
+        assertEquals(120, firstLeg.delaySeconds)
+        assertFalse(firstLeg.isCanceled)
+        assertTrue(secondLeg.isCanceled)
+        assertEquals(RealtimeTripStatus.CANCELED, secondLeg.realtimeStatus)
+        assertEquals(TransferRisk.MISSED, secondLeg.transferRisk)
     }
 
     @Test

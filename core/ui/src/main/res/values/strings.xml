@@ -23,6 +23,7 @@
     <string name="delay_late_min">+%1$d min</string>
     <string name="delay_early_min">-%1$d min</string>
     <string name="delay_scheduled">Plán</string>
+    <string name="delay_canceled">Odrieknutý</string>
     <string name="vehicle_source_live_gps">Živá GPS</string>
     <string name="vehicle_source_estimated">Odhad podľa CP</string>
 

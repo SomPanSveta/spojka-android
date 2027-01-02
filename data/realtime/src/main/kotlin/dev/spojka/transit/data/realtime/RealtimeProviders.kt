@@ -2,6 +2,7 @@ package dev.spojka.transit.data.realtime
 
 import dev.spojka.transit.core.model.BoundingBox
 import dev.spojka.transit.core.model.ServiceAlert
+import dev.spojka.transit.core.model.TripDelayUpdate
 import dev.spojka.transit.core.model.VehiclePosition
 import dev.spojka.transit.core.model.VehiclePositionSource
 
@@ -80,5 +81,11 @@ class RealtimeRegistry(
     suspend fun getAlerts(regionId: String): Result<List<ServiceAlert>> {
         val provider = alertsByRegion[regionId] ?: return Result.success(emptyList())
         return provider.fetchAlerts()
+    }
+
+    suspend fun getTripUpdates(regionId: String): Result<List<TripDelayUpdate>> {
+        val provider = liveByRegion[regionId] as? GtfsRtRealtimeProvider
+            ?: return Result.success(emptyList())
+        return provider.fetchTripDelayUpdates()
     }
 }

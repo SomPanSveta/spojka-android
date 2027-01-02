@@ -151,6 +151,7 @@ data class Departure(
     val effectiveTimeSec: Int,
     val delaySeconds: Int? = null,
     val isRealtime: Boolean = false,
+    val isCanceled: Boolean = false,
     val wheelchairAccessible: Boolean = false,
     val bikesAllowed: Boolean = false,
     val occupancyStatus: OccupancyStatus = OccupancyStatus.UNKNOWN,

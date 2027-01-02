@@ -336,10 +336,82 @@
     .footer-links { display: flex; flex-wrap: wrap; gap: 18px; }
     .disclaimer { font-size: 12.5px; color: rgba(182, 196, 216, 0.78); }
 
+    /* Screenshots Gallery */
+    .shots-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 20px;
+    }
+    .shot-card {
+      position: relative;
+      display: block;
+      padding: 0;
+      border-radius: 22px;
+      overflow: hidden;
+      background: #070D1A;
+      border: 1px solid rgba(96, 165, 250, 0.22);
+      box-shadow: 0 18px 42px rgba(2, 6, 23, 0.55);
+      cursor: zoom-in;
+      transition: transform 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+    }
+    .shot-card:hover {
+      transform: translateY(-6px);
+      border-color: rgba(147, 197, 253, 0.55);
+      box-shadow: 0 24px 54px rgba(37, 99, 235, 0.28);
+    }
+    .shot-card img {
+      width: 100%;
+      height: auto;
+      display: block;
+      aspect-ratio: 9 / 16;
+      object-fit: cover;
+    }
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: rgba(4, 9, 20, 0.88);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      cursor: zoom-out;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img {
+      max-width: min(92vw, 520px);
+      max-height: 90vh;
+      border-radius: 24px;
+      border: 1px solid rgba(147, 197, 253, 0.35);
+      box-shadow: 0 30px 80px rgba(0, 0, 0, 0.7);
+    }
+    .lightbox-close {
+      position: fixed;
+      top: 20px;
+      right: 24px;
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      background: rgba(15, 23, 42, 0.85);
+      color: #F8FAFC;
+      font-size: 24px;
+      line-height: 1;
+      cursor: pointer;
+    }
+
+    @media (max-width: 920px) {
+      .shots-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
     @media (max-width: 860px) {
       .hero-grid, .grid-3, .grid-2 { grid-template-columns: 1fr; }
       .nav-links { display: none; }
       .hero { padding-top: 44px; }
+    }
+    @media (max-width: 540px) {
+      .shots-grid { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -351,6 +423,7 @@
         <span>Spojka</span>
       </a>
       <nav class="nav-links">
+        <a href="#screenshots" data-i18n="nav_shots">Ukážky</a>
         <a href="#features" data-i18n="nav_features">Funkcie</a>
         <a href="#regions" data-i18n="nav_regions">Regióny</a>
         <a href="#faq">FAQ</a>
@@ -424,6 +497,31 @@
             <span class="delay-ok">Offline CP</span>
           </div>
         </div>
+      </div>
+    </section>
+
+    <section id="screenshots">
+      <h2 data-i18n="shots_heading">Ukážky aplikácie</h2>
+      <p class="section-sub" data-i18n="shots_sub">Čistý dizajn Nordic Cobalt pre rýchle každodenné cestovanie — kliknutím na obrázok zobrazíte plnú veľkosť.</p>
+      <div class="shots-grid">
+        <button class="shot-card" type="button" data-shot="screenshots/01-spojenie.png" aria-label="Spojenia za zlomok sekundy">
+          <img src="screenshots/01-spojenie.png" alt="Spojenia za zlomok sekundy" loading="lazy" />
+        </button>
+        <button class="shot-card" type="button" data-shot="screenshots/02-vysledky.png" aria-label="Jasný prehľad celej cesty">
+          <img src="screenshots/02-vysledky.png" alt="Jasný prehľad celej cesty" loading="lazy" />
+        </button>
+        <button class="shot-card" type="button" data-shot="screenshots/03-odchody.png" aria-label="Presné odchody naživo">
+          <img src="screenshots/03-odchody.png" alt="Presné odchody naživo" loading="lazy" />
+        </button>
+        <button class="shot-card" type="button" data-shot="screenshots/04-mapa.png" aria-label="Sleduj vozidlá v pohybe">
+          <img src="screenshots/04-mapa.png" alt="Sleduj vozidlá v pohybe" loading="lazy" />
+        </button>
+        <button class="shot-card" type="button" data-shot="screenshots/05-linky.png" aria-label="Všetky linky prehľadne">
+          <img src="screenshots/05-linky.png" alt="Všetky linky prehľadne" loading="lazy" />
+        </button>
+        <button class="shot-card" type="button" data-shot="screenshots/06-schemy.png" aria-label="Mapy MHD uložené offline">
+          <img src="screenshots/06-schemy.png" alt="Mapy MHD uložené offline" loading="lazy" />
+        </button>
       </div>
     </section>
 
@@ -525,10 +623,17 @@
     </div>
   </footer>
 
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Screenshot preview">
+    <button class="lightbox-close" id="lightboxClose" type="button" aria-label="Close">&times;</button>
+    <img id="lightboxImg" src="" alt="" />
+  </div>
+
   <script>
     const I18N = {
       sk: {
-        nav_features: "Funkcie", nav_regions: "Regióny", nav_privacy: "Súkromie", nav_terms: "Podmienky",
+        nav_shots: "Ukážky", nav_features: "Funkcie", nav_regions: "Regióny", nav_privacy: "Súkromie", nav_terms: "Podmienky",
+        shots_heading: "Ukážky aplikácie",
+        shots_sub: "Čistý dizajn Nordic Cobalt pre rýchle každodenné cestovanie — kliknutím na obrázok zobrazíte plnú veľkosť.",
         hero_badge: "Android 8.0+ • 100 % offline • Bez reklám",
         hero_title: "Offline MHD a vlaky pre Slovensko a Česko",
         hero_lead: "Rýchle vyhľadávanie spojení, živá mapa vozidiel s tmavým režimom, reálne meškania a oficiálne PDF schémy — bez reklám, bez účtu a bez platenia za každý cestovný poriadok zvlášť.",
@@ -557,7 +662,9 @@
         footer_disclaimer: "Spojka je nezávislá aplikácia založená na verejne dostupných otvorených dátach dopravcov (GTFS / GTFS-RT). Nie je oficiálnou aplikáciou žiadneho štátneho úradu ani dopravného podniku."
       },
       cs: {
-        nav_features: "Funkce", nav_regions: "Regiony", nav_privacy: "Soukromí", nav_terms: "Podmínky",
+        nav_shots: "Ukázky", nav_features: "Funkce", nav_regions: "Regiony", nav_privacy: "Soukromí", nav_terms: "Podmínky",
+        shots_heading: "Ukázky aplikace",
+        shots_sub: "Čistý design Nordic Cobalt pro rychlé každodenní cestování — kliknutím na obrázek zobrazíte plnou velikost.",
         hero_badge: "Android 8.0+ • 100 % offline • Bez reklam",
         hero_title: "Offline MHD a vlaky pro Česko a Slovensko",
         hero_lead: "Rychlé vyhledávání spojení, živá mapa vozidel s tmavým režimem, reálná zpoždění a oficiální PDF schémata — bez reklam, bez účtu a bez placení za každý jízdní řád zvlášť.",
@@ -586,7 +693,9 @@
         footer_disclaimer: "Spojka je nezávislá aplikace založená na veřejně dostupných otevřených datech dopravců (GTFS / GTFS-RT). Není oficiální aplikací žádného státního úřadu ani dopravního podniku."
       },
       en: {
-        nav_features: "Features", nav_regions: "Regions", nav_privacy: "Privacy", nav_terms: "Terms",
+        nav_shots: "Screenshots", nav_features: "Features", nav_regions: "Regions", nav_privacy: "Privacy", nav_terms: "Terms",
+        shots_heading: "App Screenshots",
+        shots_sub: "Clean Nordic Cobalt interface built for fast daily commuting — click any screen to inspect full size.",
         hero_badge: "Android 8.0+ • 100% offline • Ad-free",
         hero_title: "Offline CZ & SK Public Transit and Trains",
         hero_lead: "Fast offline connection search, live vehicle map with light/dark toggle, real-time delays, and official PDF transit schemas — ad-free, no account, and no paying per timetable.",
@@ -642,6 +751,29 @@
       else if (nav.startsWith("sk")) applyLang("sk");
       else applyLang("en");
     })();
+
+    const lightbox = document.getElementById("lightbox");
+    const lightboxImg = document.getElementById("lightboxImg");
+    const lightboxClose = document.getElementById("lightboxClose");
+
+    document.querySelectorAll(".shot-card").forEach(card => {
+      card.addEventListener("click", () => {
+        lightboxImg.src = card.getAttribute("data-shot");
+        lightboxImg.alt = card.getAttribute("aria-label") || "";
+        lightbox.classList.add("open");
+      });
+    });
+
+    function closeLightbox() {
+      lightbox.classList.remove("open");
+      lightboxImg.src = "";
+    }
+    lightbox.addEventListener("click", (e) => {
+      if (e.target === lightbox || e.target === lightboxClose) closeLightbox();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && lightbox.classList.contains("open")) closeLightbox();
+    });
   </script>
 </body>
 </html>

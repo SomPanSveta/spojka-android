@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- **3D Pixel 11 Pro screenshot gallery (`docs/screenshots/01-spojenie.png` – `06-schemy.png`) & `README.md` showcase:** generated 6 angled 3D Pixel 11 Pro mockups (`1080×1920` PNG) for Google Play Store and embedded a 3×2 showcase gallery in `README.md` with updated `SomPanSveta/spojka` and GitHub Pages links.
+- **3D Pixel 11 Pro screenshot gallery (`docs/screenshots/01-spojenie.png` – `06-schemy.png`), `README.md` & GitHub Pages website (`docs/index.html`, `.github/workflows/pages.yml`):** generated 6 angled 3D Pixel 11 Pro mockups (`1080×1920` PNG) for Google Play Store, embedded a 3×2 showcase gallery in `README.md`, and added an interactive click-to-zoom screenshot gallery to `https://sompansveta.github.io/spojka/`.
 
 ## [0.33.1] - 2027-01-02
 
